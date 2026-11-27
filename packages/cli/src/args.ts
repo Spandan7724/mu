@@ -379,6 +379,7 @@ Files:
 Environment:
   NO_COLOR                 disable color
   MU_FORCE_COLOR           truecolor | ansi256 | ansi16 | none
+  MU_BACKGROUND            light | dark | #rrggbb (default: asked from the terminal)
   MU_HOME                  state directory for \`mu agents\` (default ~/.mu)
 
 Exit codes (-p): 0 done · 1 error · 2 usage · 3 turn, cost or token budget hit · 130 aborted

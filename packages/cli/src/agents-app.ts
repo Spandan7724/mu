@@ -8,6 +8,7 @@ import {
   composerContentWidth,
   composerRule,
   detectColorDepth,
+  detectTerminalBackground,
   Editor,
   FullScreenRenderer,
   footer,
@@ -15,10 +16,12 @@ import {
   InputDecoder,
   type InputEvent,
   MARGIN,
+  nodeBackgroundProbeIo,
   type RendererRegistry,
   type RenderFrame,
   type SelectItem,
   SelectList,
+  setTerminalBackground,
   styleText,
   Terminal,
   terminalRows,
@@ -897,6 +900,11 @@ export async function runAgentView(
     client.close();
   };
   terminal.start();
+  const backgroundProbe =
+    depth === "none"
+      ? undefined
+      : await detectTerminalBackground(process.env, nodeBackgroundProbeIo());
+  setTerminalBackground(backgroundProbe?.background);
   terminal.setTitle(`mu agents - ${basename(cwd) || cwd}`);
   if (options.initialSessionId) await openAttachment(options.initialSessionId);
   const stopResize = terminal.onResize(() => {
@@ -909,6 +917,10 @@ export async function runAgentView(
   });
   const decoder = new InputDecoder();
   let escapeTimer: ReturnType<typeof setTimeout> | undefined;
+  for (const event of decoder.push(backgroundProbe?.leftover ?? "")) {
+    if (active) active.app.handleInput(event);
+    else app.handleInput(event);
+  }
   paint();
   try {
     for await (const chunk of process.stdin) {

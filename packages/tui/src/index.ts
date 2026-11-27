@@ -81,7 +81,7 @@ export {
 } from "./registry.ts";
 export type { RenderFrame } from "./renderer.ts";
 export { FullScreenRenderer } from "./renderer.ts";
-export type { ColorDepth, Style, SyntaxRole } from "./style.ts";
+export type { ColorDepth, RGB, Style, SyntaxRole } from "./style.ts";
 export {
   AGENT_LABEL,
   detectColorDepth,
@@ -89,11 +89,17 @@ export {
   hyperlink,
   INDENT,
   MARGIN,
+  setTerminalBackground,
   stripAnsi,
   styleText,
 } from "./style.ts";
 export { highlightCode } from "./syntax-highlight.ts";
 export type { TerminalIo } from "./terminal.ts";
 export { CURSOR, nodeTerminalIo, Terminal } from "./terminal.ts";
+export type { BackgroundProbe, BackgroundProbeIo } from "./terminal-background.ts";
+export {
+  detectTerminalBackground,
+  nodeBackgroundProbeIo,
+} from "./terminal-background.ts";
 export { charWidth, graphemes, padToWidth, stringWidth, truncateToWidth } from "./width.ts";
 export { terminalRows, wrapLine, wrapText } from "./wrap.ts";

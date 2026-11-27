@@ -8,6 +8,7 @@ import {
   CTRL_C_EXIT_WINDOW_MS,
   checkpointCell,
   detectColorDepth,
+  detectTerminalBackground,
   diffCell,
   diffLinesFromHunks,
   FullScreenRenderer,
@@ -15,9 +16,11 @@ import {
   formatKeybindings,
   hyperlink,
   InputDecoder,
+  nodeBackgroundProbeIo,
   type PickerRequest,
   type RenderFrame,
   type Style,
+  setTerminalBackground,
   styleText,
   Terminal,
   terminalRows,
@@ -1800,6 +1803,12 @@ export async function runInteractive(
     }
   };
   terminal.start();
+  // Before the first paint: the user band and text follow the terminal's background.
+  const backgroundProbe =
+    depth === "none"
+      ? undefined
+      : await detectTerminalBackground(process.env, nodeBackgroundProbeIo());
+  setTerminalBackground(backgroundProbe?.background);
   terminal.setTitle(formatTerminalTitle(process.cwd()));
   stopGitBranch = await observeGitBranch(process.cwd(), (branch) => {
     app.setFooterStatus(branch);
@@ -1879,6 +1888,7 @@ export async function runInteractive(
     ctrlCHintTimer = setTimeout(paint, CTRL_C_EXIT_WINDOW_MS + 10);
   };
 
+  for (const event of decoder.push(backgroundProbe?.leftover ?? "")) app.handleInput(event);
   paint();
 
   try {

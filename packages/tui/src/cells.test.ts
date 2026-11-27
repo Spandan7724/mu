@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
   agentCell,
   type CompactionProgressState,
@@ -29,7 +29,7 @@ import {
   SelectList,
   Spinner,
 } from "./components.ts";
-import { stripAnsi, styleText } from "./style.ts";
+import { setTerminalBackground, stripAnsi, styleText } from "./style.ts";
 import { stringWidth } from "./width.ts";
 import { terminalRows } from "./wrap.ts";
 
@@ -49,6 +49,8 @@ const footerData = {
 const visible = (lines: string[]) => lines.map(stripAnsi);
 
 describe("transcript cells (golden lines)", () => {
+  afterEach(() => setTerminalBackground(undefined));
+
   test("user turn", () => {
     expect(visible(userCell("add retry logic to the api client", plain))).toEqual([
       "   add retry logic to the api client",
@@ -64,6 +66,24 @@ describe("transcript cells (golden lines)", () => {
     expect(composerBox([], 80, "none")[0]).toHaveLength(78);
     expect(visible([row ?? ""])).toEqual(["   add retries"]);
     expect(userCell("add retries", { ...plain, depth: "ansi16" })[0]).not.toContain("\u001b[48");
+  });
+
+  test("on a light terminal the band darkens the background and the text turns deep teal", () => {
+    setTerminalBackground([250, 250, 250]);
+    const [row] = userCell("add retries", { ...plain, width: 80, depth: "truecolor" });
+    expect(row).toContain("\u001b[48;2;235;235;235m");
+    expect(row).toContain("\u001b[38;2;15;118;110m");
+    const [row256] = userCell("add retries", { ...plain, width: 80, depth: "ansi256" });
+    expect(row256).toContain("\u001b[48;5;255m");
+    expect(row256).toContain("\u001b[38;5;30m");
+    expect(userCell("add retries", { ...plain, depth: "ansi16" })[0]).toContain("\u001b[36m");
+  });
+
+  test("a dark terminal's band is its own background lifted slightly", () => {
+    setTerminalBackground([30, 30, 46]);
+    const [row] = userCell("add retries", { ...plain, width: 80, depth: "truecolor" });
+    expect(row).toContain("\u001b[48;2;49;49;64m");
+    expect(row).toContain("\u001b[38;2;108;224;209m");
   });
 
   test("wrapped rows and rows after a newline share the user turn's column", () => {

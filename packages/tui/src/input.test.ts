@@ -17,6 +17,23 @@ describe("InputDecoder", () => {
     ]);
   });
 
+  test("a terminal's late reply to a query is swallowed, never typed", () => {
+    const decoder = new InputDecoder();
+    const first = decoder.push(`a${ESC}]11;rgb:fafa/fa`);
+    const rest = decoder.push(`fa/fafa${ESC}\\${ESC}[?1;2;4c${ESC}]11;rgb:0/0/0\u0007b`);
+    const keys = [...first, ...rest].filter((event) => event.type === "key");
+    expect(keys.map((event) => event.type === "key" && event.key.text)).toEqual(["a", "b"]);
+    expect([...first, ...rest].filter((event) => event.type === "unknown")).toHaveLength(3);
+  });
+
+  test("alt+] is still a key press", () => {
+    const [event] = new InputDecoder().push(`${ESC}]`);
+    expect(event).toEqual({
+      type: "key",
+      key: { name: "]", ctrl: false, alt: true, shift: false },
+    });
+  });
+
   test("consumes clicks, releases and horizontal wheel without producing keys", () => {
     const events = new InputDecoder().push(`${ESC}[<0;4;4M${ESC}[<0;4;4m${ESC}[<66;1;1Mx`);
     expect(events.map((event) => event.type)).toEqual(["unknown", "unknown", "unknown", "key"]);

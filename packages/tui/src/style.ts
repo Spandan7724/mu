@@ -38,9 +38,57 @@ const HEADING_256 = ACCENT_256;
 // and stays apart from `mu`, which keeps the full accent.
 const USER_RGB = [108, 224, 209] as const;
 const USER_256 = 116;
-// The user turn's band: the dark background lifted slightly toward white.
-const USER_BAND_RGB = [44, 44, 47] as const;
-const USER_BAND_256 = 236;
+
+export type RGB = readonly [number, number, number];
+
+// The palette is tuned for dark terminals. When the terminal reports its
+// background, the user band is derived from it and, on a light one, the user's
+// text darkens so it stays readable; every other role is unchanged.
+interface UserTheme {
+  band: RGB;
+  band256: number;
+  text: RGB;
+  text256: number;
+  text16: string;
+}
+
+const DARK_USER_THEME: UserTheme = {
+  band: [44, 44, 47],
+  band256: 236,
+  text: USER_RGB,
+  text256: USER_256,
+  text16: "96",
+};
+
+let userTheme = DARK_USER_THEME;
+
+const mix = (from: RGB, to: RGB, amount: number): RGB =>
+  from.map((value, i) =>
+    Math.round(value + ((to[i] as number) - value) * amount),
+  ) as unknown as RGB;
+
+// Nearest step of the 256-colour grey ramp (232–255).
+const grey256 = (rgb: RGB) =>
+  232 + Math.max(0, Math.min(23, Math.round(((rgb[0] + rgb[1] + rgb[2]) / 3 - 8) / 10)));
+
+export function isLightBackground(background: RGB): boolean {
+  return (0.2126 * background[0] + 0.7152 * background[1] + 0.0722 * background[2]) / 255 > 0.5;
+}
+
+// `undefined` restores the dark defaults.
+export function setTerminalBackground(background: RGB | undefined): void {
+  if (!background) {
+    userTheme = DARK_USER_THEME;
+    return;
+  }
+  if (!isLightBackground(background)) {
+    const band = mix(background, [255, 255, 255], 0.085);
+    userTheme = { ...DARK_USER_THEME, band, band256: grey256(band) };
+    return;
+  }
+  const band = mix(background, [0, 0, 0], 0.06);
+  userTheme = { band, band256: grey256(band), text: [15, 118, 110], text256: 30, text16: "36" };
+}
 const LINK_RGB = [59, 130, 246] as const;
 const LINK_256 = 69;
 const CODE_RGB = [212, 212, 212] as const;
@@ -146,9 +194,9 @@ export function styleText(text: string, style: Style, depth: ColorDepth): string
     else codes.push("96");
   }
   if (style.user) {
-    if (depth === "truecolor") codes.push(`38;2;${USER_RGB[0]};${USER_RGB[1]};${USER_RGB[2]}`);
-    else if (depth === "ansi256") codes.push(`38;5;${USER_256}`);
-    else codes.push("96");
+    if (depth === "truecolor") codes.push(`38;2;${userTheme.text.join(";")}`);
+    else if (depth === "ansi256") codes.push(`38;5;${userTheme.text256}`);
+    else codes.push(userTheme.text16);
   }
   if (style.link) {
     if (depth === "truecolor") codes.push(`38;2;${LINK_RGB[0]};${LINK_RGB[1]};${LINK_RGB[2]}`);
@@ -223,8 +271,8 @@ export function styleText(text: string, style: Style, depth: ColorDepth): string
 
 // Opens the user band, or "" where background colours are unavailable.
 export function userBandOpen(depth: ColorDepth): string {
-  if (depth === "truecolor") return `${ESC}48;2;${USER_BAND_RGB.join(";")}m`;
-  if (depth === "ansi256") return `${ESC}48;5;${USER_BAND_256}m`;
+  if (depth === "truecolor") return `${ESC}48;2;${userTheme.band.join(";")}m`;
+  if (depth === "ansi256") return `${ESC}48;5;${userTheme.band256}m`;
   return "";
 }
 

@@ -154,14 +154,28 @@ export class InputDecoder {
 
     if (buffer.startsWith("\u001b[<")) return this.decodeMouse(buffer);
 
+    // A terminal's answer to a query (OSC 11 background) that arrived after the
+    // asker stopped listening. `ESC ] digits ;` is never a key press.
+    if (/^\]\d+;/.test(buffer.slice(1))) {
+      const bel = buffer.indexOf("\u0007");
+      const st = buffer.indexOf("\u001b\\", 2);
+      const ends = [bel === -1 ? -1 : bel + 1, st === -1 ? -1 : st + 2].filter((end) => end > 0);
+      if (ends.length === 0) return undefined; // incomplete reply
+      const raw = buffer.slice(0, Math.min(...ends));
+      this.buffer = buffer.slice(raw.length);
+      return { type: "unknown", raw };
+    }
+
     if (buffer[1] === "[") {
       // The ESC prefix is already verified, so match the remainder — that
       // keeps the control character out of the pattern itself.
-      const match = /^\[([0-9;:]*)([A-Za-z~])/.exec(buffer.slice(1));
+      const match = /^\[([?>=]?)([0-9;:]*)([A-Za-z~])/.exec(buffer.slice(1));
       if (!match) return undefined; // incomplete CSI
-      const [body, params = "", final = ""] = match;
+      const [body, prefix, params = "", final = ""] = match;
       const raw = buffer.slice(0, 1 + body.length);
       this.buffer = buffer.slice(raw.length);
+      // Private-prefixed CSI is a terminal reply (DA1 `ESC [ ? … c`), not a key.
+      if (prefix) return { type: "unknown", raw };
       const parts = params.split(";");
       const modifiers = modifiersFrom(Number(parts[1]));
 
