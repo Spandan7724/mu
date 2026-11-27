@@ -29,7 +29,13 @@ import {
   SelectList,
   Spinner,
 } from "./components.ts";
-import { setTerminalBackground, stripAnsi, styleText } from "./style.ts";
+import {
+  type ColorDepth,
+  eaterSpinner,
+  setTerminalBackground,
+  stripAnsi,
+  styleText,
+} from "./style.ts";
 import { stringWidth } from "./width.ts";
 import { terminalRows } from "./wrap.ts";
 
@@ -72,11 +78,59 @@ describe("transcript cells (golden lines)", () => {
     setTerminalBackground([250, 250, 250]);
     const [row] = userCell("add retries", { ...plain, width: 80, depth: "truecolor" });
     expect(row).toContain("\u001b[48;2;235;235;235m");
-    expect(row).toContain("\u001b[38;2;15;118;110m");
+    expect(row).toContain("\u001b[38;2;17;94;89m");
     const [row256] = userCell("add retries", { ...plain, width: 80, depth: "ansi256" });
     expect(row256).toContain("\u001b[48;5;255m");
-    expect(row256).toContain("\u001b[38;5;30m");
+    expect(row256).toContain("\u001b[38;5;24m");
     expect(userCell("add retries", { ...plain, depth: "ansi16" })[0]).toContain("\u001b[36m");
+  });
+
+  test("a light terminal swaps the whole palette; ANSI-16 keeps the theme's own slots", () => {
+    const sample = (depth: ColorDepth) =>
+      [
+        styleText("mu", { accent: true }, depth),
+        styleText("x = 1", { code: true }, depth),
+        styleText("if", { syntax: "keyword" }, depth),
+        styleText("Edited", { toolMutate: true }, depth),
+        eaterSpinner(47, depth),
+      ].join("");
+    const dark = sample("truecolor");
+    expect(dark).toContain("\u001b[38;2;45;212;191m");
+    expect(dark).toContain("\u001b[38;2;212;212;212m");
+    setTerminalBackground([250, 250, 250]);
+    const light = sample("truecolor");
+    expect(light).toContain("\u001b[38;2;15;118;110m");
+    expect(light).toContain("\u001b[38;2;64;64;64m");
+    expect(light).toContain("\u001b[38;2;130;80;223m");
+    expect(light).toContain("\u001b[38;2;180;83;9m");
+    expect(sample("ansi256")).toContain("\u001b[38;5;23m");
+    // Rendered markdown is cached; the light palette must not reuse dark rows.
+    setTerminalBackground(undefined);
+    expect(agentCell("run `bun test`", { ...plain, depth: "truecolor" }).join("")).toContain(
+      "\u001b[38;2;212;212;212m",
+    );
+    setTerminalBackground([250, 250, 250]);
+    expect(agentCell("run `bun test`", { ...plain, depth: "truecolor" }).join("")).toContain(
+      "\u001b[38;2;64;64;64m",
+    );
+    const ansi16 = sample("ansi16");
+    setTerminalBackground(undefined);
+    expect(ansi16).toBe(sample("ansi16"));
+    expect(sample("truecolor")).toBe(dark);
+  });
+
+  test("on a light terminal dim text takes a readable muted colour, never the faint attribute", () => {
+    expect(styleText("12s", { dim: true }, "truecolor")).toBe("\u001b[2m12s\u001b[0m");
+    setTerminalBackground([250, 250, 250]);
+    expect(styleText("12s", { dim: true }, "truecolor")).toBe(
+      "\u001b[38;2;95;101;114m12s\u001b[0m",
+    );
+    expect(styleText("12s", { dim: true }, "ansi256")).toBe("\u001b[38;5;242m12s\u001b[0m");
+    expect(styleText("12s", { dim: true }, "ansi16")).toBe("\u001b[90m12s\u001b[0m");
+    // A dimmed hue becomes the muted colour too: it is listed last, so it wins.
+    const url = styleText("(docs/CONTRACTS.md)", { dim: true, link: true }, "truecolor");
+    expect(url).not.toContain("\u001b[2");
+    expect(url).toMatch(/38;2;95;101;114m\(docs/);
   });
 
   test("a dark terminal's band is its own background lifted slightly", () => {

@@ -1,5 +1,5 @@
 import { sanitizeUntrusted } from "./sanitize.ts";
-import { type ColorDepth, GLYPHS, INDENT, type Style, styleText } from "./style.ts";
+import { type ColorDepth, GLYPHS, INDENT, paletteName, type Style, styleText } from "./style.ts";
 import { highlightCode } from "./syntax-highlight.ts";
 import { stringWidth } from "./width.ts";
 import { wrapLine } from "./wrap.ts";
@@ -251,7 +251,7 @@ function renderParagraph(
   return wrapLine(renderInline(lines.join(" ").trim(), depth, style), width);
 }
 
-// A block's rows depend only on its own source, the width and the colour depth.
+// A block's rows depend only on its own source, the width, the colour depth and the palette.
 // A streaming reply is laid out again on every frame with all but its last block
 // unchanged, so finished blocks are looked up instead of rendered again.
 const BLOCK_MEMO_LIMIT = 2_000;
@@ -264,7 +264,7 @@ function memoBlock(
   depth: ColorDepth,
   render: () => string[],
 ): readonly string[] {
-  const key = `${kind}\u0000${width}\u0000${depth}\u0000${source}`;
+  const key = `${kind}\u0000${width}\u0000${depth}\u0000${paletteName()}\u0000${source}`;
   const cached = blockMemo.get(key);
   if (cached) return cached;
   const rows = render();

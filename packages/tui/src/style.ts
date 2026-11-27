@@ -25,99 +25,12 @@ export function detectColorDepth(
 const ESC = "\u001b[";
 export const RESET = "\u001b[0m";
 
-// mu's accent: seafoam at truecolor, bright cyan below it.
-const ACCENT_RGB = [45, 212, 191] as const;
-const ACCENT_256 = 43;
-// Headings are mu's own colour rather than a hue of their own: a heading in mu's
-// prose is mu speaking, and with eleven roles placed there is no slot left on the
-// wheel that clears its neighbours. Aliased rather than copied so the two cannot
-// drift apart silently.
-const HEADING_RGB = ACCENT_RGB;
-const HEADING_256 = ACCENT_256;
-// The user's own words: the accent's hue lifted toward white so it reads as text
-// and stays apart from `mu`, which keeps the full accent.
-const USER_RGB = [108, 224, 209] as const;
-const USER_256 = 116;
-
 export type RGB = readonly [number, number, number];
 
-// The palette is tuned for dark terminals. When the terminal reports its
-// background, the user band is derived from it and, on a light one, the user's
-// text darkens so it stays readable; every other role is unchanged.
-interface UserTheme {
-  band: RGB;
-  band256: number;
-  text: RGB;
-  text256: number;
-  text16: string;
+interface Color {
+  rgb: RGB;
+  ansi256: number;
 }
-
-const DARK_USER_THEME: UserTheme = {
-  band: [44, 44, 47],
-  band256: 236,
-  text: USER_RGB,
-  text256: USER_256,
-  text16: "96",
-};
-
-let userTheme = DARK_USER_THEME;
-
-const mix = (from: RGB, to: RGB, amount: number): RGB =>
-  from.map((value, i) =>
-    Math.round(value + ((to[i] as number) - value) * amount),
-  ) as unknown as RGB;
-
-// Nearest step of the 256-colour grey ramp (232–255).
-const grey256 = (rgb: RGB) =>
-  232 + Math.max(0, Math.min(23, Math.round(((rgb[0] + rgb[1] + rgb[2]) / 3 - 8) / 10)));
-
-export function isLightBackground(background: RGB): boolean {
-  return (0.2126 * background[0] + 0.7152 * background[1] + 0.0722 * background[2]) / 255 > 0.5;
-}
-
-// `undefined` restores the dark defaults.
-export function setTerminalBackground(background: RGB | undefined): void {
-  if (!background) {
-    userTheme = DARK_USER_THEME;
-    return;
-  }
-  if (!isLightBackground(background)) {
-    const band = mix(background, [255, 255, 255], 0.085);
-    userTheme = { ...DARK_USER_THEME, band, band256: grey256(band) };
-    return;
-  }
-  const band = mix(background, [0, 0, 0], 0.06);
-  userTheme = { band, band256: grey256(band), text: [15, 118, 110], text256: 30, text16: "36" };
-}
-const LINK_RGB = [59, 130, 246] as const;
-const LINK_256 = 69;
-const CODE_RGB = [212, 212, 212] as const;
-const CODE_256 = 188;
-const CODE_ACCENT_RGB = [205, 214, 244] as const;
-const CODE_ACCENT_256 = 189;
-const RESUME_HINT_RGB = [102, 102, 102] as const;
-const RESUME_HINT_256 = 241;
-// Permissive stays off green, which reads as success rather than a mode.
-const PERMISSIVE_RGB = [20, 184, 166] as const;
-const PERMISSIVE_256 = 37;
-// Action classes. A tool cell's verb is the one word that says what happened, so
-// it carries the hue and the rest of the row stays quiet.
-const TOOL_READ_RGB = [52, 175, 210] as const;
-const TOOL_READ_256 = 74;
-const TOOL_MUTATE_RGB = [230, 161, 92] as const;
-const TOOL_MUTATE_256 = 173;
-// The peak of the compaction sweep: the mutate hue lifted toward white.
-const TOOL_MUTATE_PEAK_RGB = [255, 226, 184] as const;
-const TOOL_EXEC_RGB = [59, 130, 246] as const;
-const TOOL_EXEC_256 = 69;
-const TASK_RGB = [20, 184, 166] as const;
-const TASK_256 = 37;
-// Counsel is deliberation rather than inspection or mutation. Warm amber keeps
-// it visually separate from mu's identity and the cool tool-action hues.
-const COUNSEL_RGB = [230, 195, 132] as const;
-const COUNSEL_256 = 180;
-const PATH_RGB = [148, 163, 184] as const;
-const PATH_256 = 109;
 
 export type SyntaxRole =
   | "comment"
@@ -128,23 +41,157 @@ export type SyntaxRole =
   | "number"
   | "type";
 
-// Hues are spread so no two roles land within 20° of each other, and so none
-// collides with the roles a fenced block shares its message with (link, heading,
-// fence label). Comment and variable are deliberately desaturated: one has to
-// recede, and the other is on nearly every token — colouring it would turn the
-// block into a rainbow. `ansi16` is omitted where no ANSI colour is honest.
-const SYNTAX_COLORS: Record<
-  SyntaxRole,
-  { rgb: readonly [number, number, number]; ansi256: number; ansi16?: number }
-> = {
-  comment: { rgb: [133, 139, 153], ansi256: 245, ansi16: 2 },
-  keyword: { rgb: [216, 164, 234], ansi256: 182, ansi16: 95 },
-  function: { rgb: [216, 227, 160], ansi256: 187, ansi16: 93 },
-  variable: { rgb: [201, 209, 217], ansi256: 252 },
-  string: { rgb: [167, 221, 157], ansi256: 151, ansi16: 92 },
-  number: { rgb: [232, 187, 156], ansi256: 181, ansi16: 91 },
-  type: { rgb: [148, 224, 224], ansi256: 116, ansi16: 96 },
+interface Palette {
+  // mu's accent. Headings alias it rather than having a hue of their own: a heading
+  // in mu's prose is mu speaking, and no slot on the wheel clears its neighbours.
+  accent: Color;
+  // The user's own words: the accent's hue moved toward the foreground, so it reads
+  // as text and stays apart from `mu`, which keeps the full accent.
+  user: Color;
+  user16: string;
+  // Secondary text. Where set, `dim` takes this colour instead of the terminal's
+  // faint attribute, which blends text halfway or more toward the background and
+  // leaves it unreadable on light ones; it also replaces any hue dimmed text carries.
+  muted?: { color: Color; ansi16: string };
+  link: Color;
+  code: Color;
+  codeAccent: Color;
+  resumeHint: Color;
+  // Permissive stays off green, which reads as success rather than a mode.
+  permissive: Color;
+  // Action classes. A tool cell's verb is the one word that says what happened, so
+  // it carries the hue and the rest of the row stays quiet.
+  toolRead: Color;
+  toolMutate: Color;
+  // The crest of the compaction sweep: the mutate hue pushed toward the foreground.
+  mutatePeak: RGB;
+  toolExec: Color;
+  task: Color;
+  // Counsel is deliberation rather than inspection or mutation. Warm amber keeps
+  // it apart from mu's identity and the cool tool-action hues.
+  counsel: Color;
+  path: Color;
+  // The spinner rises from near the background through the accent toward the foreground.
+  eaterFade: RGB;
+  eaterPeak: RGB;
+  // Hues are spread so no two roles land within 20° of each other, and so none
+  // collides with the roles a fenced block shares its message with (link, heading,
+  // fence label). Comment and variable are deliberately desaturated: one has to
+  // recede, and the other is on nearly every token.
+  syntax: Record<SyntaxRole, Color>;
+}
+
+const DARK_PALETTE: Palette = {
+  accent: { rgb: [45, 212, 191], ansi256: 43 },
+  user: { rgb: [108, 224, 209], ansi256: 116 },
+  user16: "96",
+  link: { rgb: [59, 130, 246], ansi256: 69 },
+  code: { rgb: [212, 212, 212], ansi256: 188 },
+  codeAccent: { rgb: [205, 214, 244], ansi256: 189 },
+  resumeHint: { rgb: [102, 102, 102], ansi256: 241 },
+  permissive: { rgb: [20, 184, 166], ansi256: 37 },
+  toolRead: { rgb: [52, 175, 210], ansi256: 74 },
+  toolMutate: { rgb: [230, 161, 92], ansi256: 173 },
+  mutatePeak: [255, 226, 184],
+  toolExec: { rgb: [59, 130, 246], ansi256: 69 },
+  task: { rgb: [20, 184, 166], ansi256: 37 },
+  counsel: { rgb: [230, 195, 132], ansi256: 180 },
+  path: { rgb: [148, 163, 184], ansi256: 109 },
+  eaterFade: [22, 48, 45],
+  eaterPeak: [207, 250, 244],
+  syntax: {
+    comment: { rgb: [133, 139, 153], ansi256: 245 },
+    keyword: { rgb: [216, 164, 234], ansi256: 182 },
+    function: { rgb: [216, 227, 160], ansi256: 187 },
+    variable: { rgb: [201, 209, 217], ansi256: 252 },
+    string: { rgb: [167, 221, 157], ansi256: 151 },
+    number: { rgb: [232, 187, 156], ansi256: 181 },
+    type: { rgb: [148, 224, 224], ansi256: 116 },
+  },
 };
+
+// The same hues darkened to read on a light background: every text role,
+// secondary text included, reaches 4.5:1 on white, #FAFAFA and Solarized's #FDF6E3.
+const LIGHT_PALETTE: Palette = {
+  accent: { rgb: [15, 118, 110], ansi256: 23 },
+  user: { rgb: [17, 94, 89], ansi256: 24 },
+  user16: "36",
+  muted: { color: { rgb: [95, 101, 114], ansi256: 242 }, ansi16: "90" },
+  link: { rgb: [29, 78, 216], ansi256: 26 },
+  code: { rgb: [64, 64, 64], ansi256: 238 },
+  codeAccent: { rgb: [76, 79, 105], ansi256: 240 },
+  resumeHint: { rgb: [95, 101, 114], ansi256: 242 },
+  permissive: { rgb: [10, 127, 115], ansi256: 23 },
+  toolRead: { rgb: [3, 105, 161], ansi256: 25 },
+  toolMutate: { rgb: [180, 83, 9], ansi256: 130 },
+  mutatePeak: [120, 53, 15],
+  toolExec: { rgb: [29, 78, 216], ansi256: 26 },
+  task: { rgb: [10, 127, 115], ansi256: 23 },
+  counsel: { rgb: [161, 98, 7], ansi256: 94 },
+  path: { rgb: [86, 101, 124], ansi256: 60 },
+  eaterFade: [204, 228, 225],
+  eaterPeak: [4, 47, 46],
+  syntax: {
+    comment: { rgb: [94, 102, 112], ansi256: 242 },
+    keyword: { rgb: [130, 80, 223], ansi256: 97 },
+    function: { rgb: [107, 107, 0], ansi256: 58 },
+    variable: { rgb: [36, 41, 47], ansi256: 235 },
+    string: { rgb: [17, 99, 41], ansi256: 22 },
+    number: { rgb: [149, 56, 0], ansi256: 94 },
+    type: { rgb: [14, 116, 144], ansi256: 24 },
+  },
+};
+
+// ANSI-16 names a slot in the terminal's own theme, which a light theme already
+// adjusts, so these stay fixed. Absent where no ANSI colour is honest.
+const SYNTAX_16: Partial<Record<SyntaxRole, number>> = {
+  comment: 2,
+  keyword: 95,
+  function: 93,
+  string: 92,
+  number: 91,
+  type: 96,
+};
+
+interface Theme {
+  palette: Palette;
+  band: RGB;
+  band256: number;
+}
+
+const DARK_THEME: Theme = { palette: DARK_PALETTE, band: [44, 44, 47], band256: 236 };
+
+let theme = DARK_THEME;
+
+const mix = (from: RGB, to: RGB, amount: number): RGB =>
+  from.map((value, i) =>
+    Math.round(value + ((to[i] as number) - value) * amount),
+  ) as unknown as RGB;
+
+// Nearest step of the 256-colour grey ramp (232–255).
+const grey256 = (rgb: RGB) =>
+  232 + Math.max(0, Math.min(23, Math.round(((rgb[0] + rgb[1] + rgb[2]) / 3 - 8) / 10)));
+
+// Names the palette in use, for caches of rendered rows.
+export function paletteName(): "dark" | "light" {
+  return theme.palette === LIGHT_PALETTE ? "light" : "dark";
+}
+
+export function isLightBackground(background: RGB): boolean {
+  return (0.2126 * background[0] + 0.7152 * background[1] + 0.0722 * background[2]) / 255 > 0.5;
+}
+
+// Picks the palette for the terminal's background and derives the user band from
+// it. `undefined` (nothing reported) restores the dark defaults.
+export function setTerminalBackground(background: RGB | undefined): void {
+  if (!background) {
+    theme = DARK_THEME;
+    return;
+  }
+  const light = isLightBackground(background);
+  const band = light ? mix(background, [0, 0, 0], 0.06) : mix(background, [255, 255, 255], 0.085);
+  theme = { palette: light ? LIGHT_PALETTE : DARK_PALETTE, band, band256: grey256(band) };
+}
 
 export interface Style {
   accent?: boolean;
@@ -174,96 +221,42 @@ export interface Style {
 export function styleText(text: string, style: Style, depth: ColorDepth): string {
   if (depth === "none" || text.length === 0) return text;
   const codes: string[] = [];
+  const muted = style.dim ? theme.palette.muted : undefined;
   if (style.bold) codes.push("1");
-  if (style.dim) codes.push("2");
+  if (style.dim && !muted) codes.push("2");
   if (style.italic) codes.push("3");
   if (style.underline) codes.push("4");
   if (style.strikethrough) codes.push("9");
-  if (style.accent) {
-    if (depth === "truecolor")
-      codes.push(`38;2;${ACCENT_RGB[0]};${ACCENT_RGB[1]};${ACCENT_RGB[2]}`);
-    else if (depth === "ansi256") codes.push(`38;5;${ACCENT_256}`);
-    else codes.push("96");
-  }
+  const palette = theme.palette;
+  // Truecolor and 256 take the palette's colour; ANSI-16 the theme slot, if any.
+  const color = (value: Color, ansi16?: string) => {
+    if (depth === "truecolor") codes.push(`38;2;${value.rgb.join(";")}`);
+    else if (depth === "ansi256") codes.push(`38;5;${value.ansi256}`);
+    else if (ansi16 !== undefined) codes.push(ansi16);
+  };
+  if (style.accent) color(palette.accent, "96");
   if (style.green) codes.push("32");
   if (style.red) codes.push("31");
-  if (style.heading) {
-    if (depth === "truecolor")
-      codes.push(`38;2;${HEADING_RGB[0]};${HEADING_RGB[1]};${HEADING_RGB[2]}`);
-    else if (depth === "ansi256") codes.push(`38;5;${HEADING_256}`);
-    else codes.push("96");
-  }
-  if (style.user) {
-    if (depth === "truecolor") codes.push(`38;2;${userTheme.text.join(";")}`);
-    else if (depth === "ansi256") codes.push(`38;5;${userTheme.text256}`);
-    else codes.push(userTheme.text16);
-  }
-  if (style.link) {
-    if (depth === "truecolor") codes.push(`38;2;${LINK_RGB[0]};${LINK_RGB[1]};${LINK_RGB[2]}`);
-    else if (depth === "ansi256") codes.push(`38;5;${LINK_256}`);
-    else codes.push("94");
-  }
-  if (style.code) {
-    if (depth === "truecolor") codes.push(`38;2;${CODE_RGB[0]};${CODE_RGB[1]};${CODE_RGB[2]}`);
-    else if (depth === "ansi256") codes.push(`38;5;${CODE_256}`);
-  }
-  if (style.codeAccent) {
-    if (depth === "truecolor")
-      codes.push(`38;2;${CODE_ACCENT_RGB[0]};${CODE_ACCENT_RGB[1]};${CODE_ACCENT_RGB[2]}`);
-    else if (depth === "ansi256") codes.push(`38;5;${CODE_ACCENT_256}`);
-  }
-  if (style.resumeHint) {
-    if (depth === "truecolor")
-      codes.push(`38;2;${RESUME_HINT_RGB[0]};${RESUME_HINT_RGB[1]};${RESUME_HINT_RGB[2]}`);
-    else if (depth === "ansi256") codes.push(`38;5;${RESUME_HINT_256}`);
-    else codes.push("2");
-  }
-  if (style.permissive) {
-    if (depth === "truecolor")
-      codes.push(`38;2;${PERMISSIVE_RGB[0]};${PERMISSIVE_RGB[1]};${PERMISSIVE_RGB[2]}`);
-    else if (depth === "ansi256") codes.push(`38;5;${PERMISSIVE_256}`);
-    else codes.push("36");
-  }
-  if (style.toolRead) {
-    if (depth === "truecolor")
-      codes.push(`38;2;${TOOL_READ_RGB[0]};${TOOL_READ_RGB[1]};${TOOL_READ_RGB[2]}`);
-    else if (depth === "ansi256") codes.push(`38;5;${TOOL_READ_256}`);
-    else codes.push("96");
-  }
-  if (style.toolMutate) {
-    if (depth === "truecolor")
-      codes.push(`38;2;${TOOL_MUTATE_RGB[0]};${TOOL_MUTATE_RGB[1]};${TOOL_MUTATE_RGB[2]}`);
-    else if (depth === "ansi256") codes.push(`38;5;${TOOL_MUTATE_256}`);
-    else codes.push("93");
-  }
-  if (style.toolExec) {
-    if (depth === "truecolor")
-      codes.push(`38;2;${TOOL_EXEC_RGB[0]};${TOOL_EXEC_RGB[1]};${TOOL_EXEC_RGB[2]}`);
-    else if (depth === "ansi256") codes.push(`38;5;${TOOL_EXEC_256}`);
-    else codes.push("94");
-  }
-  if (style.task) {
-    if (depth === "truecolor") codes.push(`38;2;${TASK_RGB[0]};${TASK_RGB[1]};${TASK_RGB[2]}`);
-    else if (depth === "ansi256") codes.push(`38;5;${TASK_256}`);
-    else codes.push("36");
-  }
-  if (style.counsel) {
-    if (depth === "truecolor")
-      codes.push(`38;2;${COUNSEL_RGB[0]};${COUNSEL_RGB[1]};${COUNSEL_RGB[2]}`);
-    else if (depth === "ansi256") codes.push(`38;5;${COUNSEL_256}`);
-    else codes.push("93");
-  }
-  // No ANSI-16 gray exists that is not `dim`, which paths are not; they fall
-  // back to the terminal's own foreground rather than borrowing another role.
-  if (style.path) {
-    if (depth === "truecolor") codes.push(`38;2;${PATH_RGB[0]};${PATH_RGB[1]};${PATH_RGB[2]}`);
-    else if (depth === "ansi256") codes.push(`38;5;${PATH_256}`);
-  }
+  if (style.heading) color(palette.accent, "96");
+  if (style.user) color(palette.user, palette.user16);
+  if (style.link) color(palette.link, "94");
+  if (style.code) color(palette.code);
+  if (style.codeAccent) color(palette.codeAccent);
+  if (style.resumeHint) color(palette.resumeHint, "2");
+  if (style.permissive) color(palette.permissive, "36");
+  if (style.toolRead) color(palette.toolRead, "96");
+  if (style.toolMutate) color(palette.toolMutate, "93");
+  if (style.toolExec) color(palette.toolExec, "94");
+  if (style.task) color(palette.task, "36");
+  if (style.counsel) color(palette.counsel, "93");
+  if (style.path) color(palette.path);
   if (style.syntax) {
-    const color = SYNTAX_COLORS[style.syntax];
-    if (depth === "truecolor") codes.push(`38;2;${color.rgb[0]};${color.rgb[1]};${color.rgb[2]}`);
-    else if (depth === "ansi256") codes.push(`38;5;${color.ansi256}`);
-    else if (color.ansi16 !== undefined) codes.push(String(color.ansi16));
+    const ansi16 = SYNTAX_16[style.syntax];
+    color(palette.syntax[style.syntax], ansi16 === undefined ? undefined : String(ansi16));
+  }
+  if (muted) {
+    // The muted colour is the last foreground code, so it wins over any hue.
+    color(muted.color, muted.ansi16);
   }
   if (codes.length === 0) return text;
   return `${ESC}${codes.join(";")}m${text}${RESET}`;
@@ -271,8 +264,8 @@ export function styleText(text: string, style: Style, depth: ColorDepth): string
 
 // Opens the user band, or "" where background colours are unavailable.
 export function userBandOpen(depth: ColorDepth): string {
-  if (depth === "truecolor") return `${ESC}48;2;${userTheme.band.join(";")}m`;
-  if (depth === "ansi256") return `${ESC}48;5;${userTheme.band256}m`;
+  if (depth === "truecolor") return `${ESC}48;2;${theme.band.join(";")}m`;
+  if (depth === "ansi256") return `${ESC}48;5;${theme.band256}m`;
   return "";
 }
 
@@ -330,9 +323,8 @@ export function mutateShimmer(
       const runs: { code: string; text: string }[] = [];
       for (const [index, char] of chars.entries()) {
         const lift = Math.max(0, 1 - Math.abs(start + index - head + 7) / 6);
-        const [r, g, b] = TOOL_MUTATE_RGB.map((value, channel) =>
-          Math.round(value + ((TOOL_MUTATE_PEAK_RGB[channel] ?? value) - value) * lift),
-        );
+        const { toolMutate, mutatePeak } = theme.palette;
+        const [r, g, b] = mix(toolMutate.rgb, mutatePeak, lift);
         const code = `${ESC}38;2;${r};${g};${b}m`;
         const last = runs.at(-1);
         if (last?.code === code) last.text += char;
@@ -359,16 +351,13 @@ const EATER_FRAMES: readonly { readonly glyph: string; readonly level: number }[
     return { glyph: String.fromCharCode(0x2800 + bits), level: 0.6 + (0.4 * length) / 7 };
   },
 );
-// Truecolor brightens with tail length, from a dimmed accent up toward near-white.
-const EATER_FADE_RGB = [22, 48, 45] as const;
-const EATER_PEAK_RGB = [207, 250, 244] as const;
-
-function eaterRgb(level: number): readonly number[] {
-  const [from, to, t] =
-    level < 0.75
-      ? [EATER_FADE_RGB, ACCENT_RGB, level / 0.75]
-      : [ACCENT_RGB, EATER_PEAK_RGB, (level - 0.75) / 0.25];
-  return from.map((value, channel) => Math.round(value + ((to[channel] ?? value) - value) * t));
+// Truecolor strengthens with tail length, from near the background through the
+// accent toward the foreground.
+function eaterRgb(level: number): RGB {
+  const { eaterFade, accent, eaterPeak } = theme.palette;
+  return level < 0.75
+    ? mix(eaterFade, accent.rgb, level / 0.75)
+    : mix(accent.rgb, eaterPeak, (level - 0.75) / 0.25);
 }
 
 export function eaterSpinner(tick: number, depth: ColorDepth): string {
