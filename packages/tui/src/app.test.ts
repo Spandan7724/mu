@@ -1324,7 +1324,9 @@ describe("input handling", () => {
     const { app } = harness({}, { depth: "truecolor" });
     feed(app, "hello\r");
     const row = app.renderTranscript().find((line) => stripAnsi(line) === "   hello");
-    expect(row).toEndWith(`${userBandOpen("truecolor")}\u001b[K\u001b[0m`);
+    expect(row).toMatch(
+      new RegExp(`${userBandOpen("truecolor").replace("[", "\\[")}\u001b\\[\\d+X\u001b\\[0m$`),
+    );
   });
 
   test("an immediate submitted message is reconciled with the durable user event", () => {

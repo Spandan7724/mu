@@ -82,7 +82,12 @@ export function userCell(
       (line, i) => MARGIN + (i === 0 ? marker : "  ") + line,
     );
   }
-  return wrapText(content, body(ctx) - 1).map((line) => MARGIN + userBand(` ${line}`, ctx.depth));
+  // The band spans the page between its margins, where the composer's rules run,
+  // with one column of padding inside each end.
+  const span = body(ctx) - MARGIN.length;
+  return wrapText(content, span - 2).map(
+    (line) => MARGIN + userBand(` ${line}`, span - 1 - stringWidth(line), ctx.depth),
+  );
 }
 
 // mu  agent text, hanging indent under the label

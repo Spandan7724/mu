@@ -132,21 +132,25 @@ function renderTokens(tokens: Token[]): string {
   return out;
 }
 
-const ERASE_TO_EDGE = "\u001b[K";
+// biome-ignore lint/suspicious/noControlCharactersInRegex: parsing terminal output requires it
+const ROW_FILL = /\u001b\[(?:\d*X|K)/;
 
-// Erase-to-end-of-line paints the rest of a row in the style active where it
-// appears (the user band). It belongs to the row, not to a position in the text,
-// so it is lifted out before wrapping and closes every row the line becomes.
+// An erase (to the end of the line, or of N cells) paints cells in the style
+// active where it appears without writing them (the user band). It belongs to the
+// row, not to a position in the text, so it is lifted out before wrapping and
+// closes every row the line becomes.
 function takeEdgeFill(line: string): { line: string; fill: string } {
-  const at = line.indexOf(ERASE_TO_EDGE);
-  if (at === -1) return { line, fill: "" };
+  const match = ROW_FILL.exec(line);
+  if (!match) return { line, fill: "" };
+  const at = match.index;
+  const erase = match[0];
   let active = "";
   // biome-ignore lint/suspicious/noControlCharactersInRegex: parsing terminal output requires it
   for (const [code] of line.slice(0, at).matchAll(/\u001b\[[0-9;]*m/g)) {
     active = code === RESET ? "" : active + code;
   }
-  const rest = line.slice(0, at) + line.slice(at + ERASE_TO_EDGE.length);
-  return { line: rest, fill: active && `${active}${ERASE_TO_EDGE}${RESET}` };
+  const rest = line.slice(0, at) + line.slice(at + erase.length);
+  return { line: rest, fill: active && `${active}${erase}${RESET}` };
 }
 
 // Word-wraps at a cell width, preserving ANSI styles across the break.

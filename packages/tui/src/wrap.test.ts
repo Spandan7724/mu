@@ -121,6 +121,12 @@ describe("edge fill", () => {
     expect(stripAnsi(row ?? "")).toBe("   hello");
   });
 
+  test("an erase of N cells is a row fill too", () => {
+    const [row] = terminalRows([`  ${band} hi\u001b[0m${band}\u001b[12X\u001b[0m`], 80);
+    expect(row).toEndWith(`${band}\u001b[12X\u001b[0m`);
+    expect(stripAnsi(row ?? "")).toBe("   hi");
+  });
+
   test("every row of a wrapped line carries the fill", () => {
     const rows = wrapLine(`${band}one two three four\u001b[K\u001b[0m`, 9);
     expect(rows.map((row) => stripAnsi(row).trimEnd())).toEqual(["one two", "three", "four"]);

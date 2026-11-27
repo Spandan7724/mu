@@ -56,9 +56,12 @@ describe("transcript cells (golden lines)", () => {
   });
 
   test("a user turn is a band with no glyph, so copying it yields only its text", () => {
-    const [row] = userCell("add retries", { ...plain, depth: "truecolor" });
+    const [row] = userCell("add retries", { ...plain, width: 80, depth: "truecolor" });
     expect(row).toContain("\u001b[48;2;44;44;47m");
-    expect(row).toEndWith("\u001b[K\u001b[0m");
+    // Margin, padding and text (14 cells) plus 64 erased cells end at column 78,
+    // where the composer's rules end.
+    expect(row).toEndWith("\u001b[64X\u001b[0m");
+    expect(composerBox([], 80, "none")[0]).toHaveLength(78);
     expect(visible([row ?? ""])).toEqual(["   add retries"]);
     expect(userCell("add retries", { ...plain, depth: "ansi16" })[0]).not.toContain("\u001b[48");
   });
@@ -71,7 +74,7 @@ describe("transcript cells (golden lines)", () => {
           width: 30,
         }),
       ),
-    ).toEqual(["   fix the jitter and add a", "   regression test", "   don't touch the api"]);
+    ).toEqual(["   fix the jitter and add", "   a regression test", "   don't touch the api"]);
   });
 
   test("agent turn hangs continuation lines under the label", () => {

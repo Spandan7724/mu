@@ -228,12 +228,14 @@ export function userBandOpen(depth: ColorDepth): string {
   return "";
 }
 
-// Paints a row on the user band. Erase-to-end-of-line carries the band to the
-// terminal edge without writing cells, so native selection copies only the text.
-export function userBand(row: string, depth: ColorDepth): string {
+// Paints a row on the user band, then `fill` more cells of band after it. The
+// fill is erased in the band colour (ECH) rather than written as spaces, so native
+// selection copies only the text.
+export function userBand(row: string, fill: number, depth: ColorDepth): string {
   const open = userBandOpen(depth);
   if (!open) return row;
-  return `${open}${row.replaceAll(RESET, RESET + open)}${ESC}K${RESET}`;
+  const erase = fill > 0 ? `${ESC}${fill}X` : "";
+  return `${open}${row.replaceAll(RESET, RESET + open)}${erase}${RESET}`;
 }
 
 export const GLYPHS = {
