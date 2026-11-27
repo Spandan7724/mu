@@ -678,6 +678,8 @@ export interface SubagentProgressState {
   ownModel?: boolean;
   messages: AgentMessage[];
   answer: string;
+  // Indexes of the user-role messages the user sent; the rest came from the parent.
+  fromUser?: number[];
 }
 
 function progressUpdate(details: unknown): SubagentProgressUpdate | undefined {
@@ -704,7 +706,7 @@ function progressUpdate(details: unknown): SubagentProgressUpdate | undefined {
   }
   const message = event.message as Partial<AgentMessage>;
   if (
-    !["assistant", "toolResult"].includes(message.role ?? "") ||
+    !["assistant", "toolResult", "user"].includes(message.role ?? "") ||
     !Array.isArray(message.content) ||
     !message.content.every((block) => typeof block === "object" && block !== null)
   ) {
@@ -734,12 +736,18 @@ export function updateSubagentProgress(
     ...(update.ownModel ? { ownModel: true } : {}),
     messages: previous?.messages ?? [],
     answer: previous?.answer ?? "",
+    ...(previous?.fromUser ? { fromUser: previous.fromUser } : {}),
   };
   if (update.event.type === "assistant_start") return { ...state, answer: "" };
   if (update.event.type === "text_delta") {
     return { ...state, answer: state.answer + update.event.text };
   }
   const messages = [...state.messages, update.event.message];
+  if (update.event.message.role === "user") {
+    return update.event.from === "user"
+      ? { ...state, messages, fromUser: [...(state.fromUser ?? []), messages.length - 1] }
+      : { ...state, messages };
+  }
   if (update.event.message.role !== "assistant") return { ...state, messages };
   const answer = update.event.message.content
     .filter((block) => block.type === "text")

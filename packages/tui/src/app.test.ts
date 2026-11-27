@@ -708,12 +708,12 @@ describe("fake-agent session", () => {
     expect(raw).toContain(styleText("full access", { red: true }, "truecolor"));
   });
 
-  test("background task count reaches the footer", () => {
+  test("running background shells reach the footer as the way into the panel", () => {
     const { app } = harness();
     app.handleEvent({ type: "task_started", taskId: "t1", command: "bun dev", background: true });
-    expect(stripAnsi(app.renderBottom().at(-1) ?? "")).toContain("1 bg");
+    expect(stripAnsi(app.renderBottom().at(-1) ?? "")).toContain("↓ 1 shell");
     app.handleEvent({ type: "task_exited", taskId: "t1", exitCode: 0 });
-    expect(stripAnsi(app.renderBottom().at(-1) ?? "")).not.toContain("1 bg");
+    expect(stripAnsi(app.renderBottom().at(-1) ?? "")).not.toContain("shell");
   });
 
   // A background task is always started by a bash call, and that call's row is
@@ -743,87 +743,37 @@ describe("fake-agent session", () => {
     });
   };
 
-  test("a running task streams under the command that started it, not on its own", () => {
+  test("a background command leaves one quiet row and its output stays out of the conversation", () => {
     const { app } = harness();
     startTask(app);
-    app.handleEvent({ type: "task_output", taskId: "task_1", chunk: "one\ntwo\nthr" });
-    app.handleEvent({ type: "task_output", taskId: "task_1", chunk: "ee\n" });
-    app.handleEvent({ type: "task_output", taskId: "task_1", chunk: "four\nfive\nsix\nseven" });
+    app.handleEvent({ type: "task_output", taskId: "task_1", chunk: "one\ntwo\nseven" });
 
-    // The bash row has not committed yet, so the log renders beneath it.
-    expect(app.renderTranscript("main").map(stripAnsi).join("\n")).not.toContain("bun test");
+    expect(app.renderTranscript("main").map(stripAnsi)).toContain(
+      "    started bun test · background",
+    );
     const live = app.renderBottom().map(stripAnsi).join("\n");
-    expect(live).toContain("╭ background · 1\n  │ running bun test · task_1 bg");
-    expect(live).toContain("  │ seven\n  ╰\n\n  ─");
-    expect(live).toContain("running bun test · task_1 bg");
-    expect(live).toContain("five");
-    expect(live).toContain("seven");
-    expect(live).not.toContain("one");
+    expect(live).not.toContain("running bun test");
+    expect(live).not.toContain("seven");
+    expect(live).not.toContain("╭");
   });
 
-  test("a running task's tail keeps one height while output, blank lines included, arrives", () => {
-    const { app } = harness();
-    startTask(app);
-    const before = app.renderBottom().length;
-    const heights = new Set<number>();
-    for (const chunk of [
-      "one\n",
-      "\n\n",
-      "two",
-      "\n",
-      "\n\n\n",
-      `${"x".repeat(200)}\n`,
-      "three\n",
-    ]) {
-      app.handleEvent({ type: "task_output", taskId: "task_1", chunk });
-      heights.add(app.renderBottom().length);
-    }
-    expect([...heights]).toEqual([before + 3]);
-
-    const live = app.renderBottom().map(stripAnsi);
-    const row = live.findIndex((line) => line.includes("running bun test · task_1 bg"));
-    expect(live.slice(row + 1, row + 4).map((line) => line.trimEnd().slice(0, 8))).toEqual([
-      "  │ two",
-      "  │ xxxx",
-      "  │ thre",
-    ]);
-  });
-
-  test("a task tail is padded with bare bracket rows until it has three lines", () => {
-    const { app } = harness();
-    startTask(app);
-    app.handleEvent({ type: "task_output", taskId: "task_1", chunk: "\n" });
-    const live = app.renderBottom().map(stripAnsi);
-    const row = live.findIndex((line) => line.includes("running bun test · task_1 bg"));
-    expect(live.slice(row + 1, row + 4)).toEqual(["  │", "  │", "  │"]);
-  });
-
-  test("multiple background tasks share one bracket without enclosing ordinary tools", () => {
+  test("background starts sit together while ordinary tools stay live", () => {
     const { app } = harness();
     startTask(app, "bun test", "task_1", "c1");
+    startTask(app, "bun dev", "task_2", "c2");
     app.handleEvent({
       type: "tool_execution_start",
       toolCallId: "read-1",
       toolName: "read",
       args: { path: "README.md" },
     });
-    startTask(app, "bun dev", "task_2", "c2");
 
-    const live = app.renderBottom().map(stripAnsi);
-    const read = live.findIndex((line) => line.includes("read README.md"));
-    const open = live.findIndex((line) => line.includes("╭ background · 2"));
-    const first = live.findIndex((line) => line.includes("running bun test · task_1 bg"));
-    const second = live.findIndex((line) => line.includes("running bun dev · task_2 bg"));
-
-    expect(read).toBeGreaterThanOrEqual(0);
-    expect(read).toBeLessThan(open);
-    expect(first).toBeGreaterThan(open);
-    expect(second).toBeGreaterThan(first);
-    expect(live.slice(first + 1, second)).toContain("  │");
-    const close = live.findIndex((line) => line.trim() === "╰");
-    expect(close).toBeGreaterThan(second);
-    expect(live[close + 1]).toBe("");
-    expect(live[close + 2]).toStartWith("  ─");
+    const rows = app.renderTranscript("main").map(stripAnsi);
+    const first = rows.indexOf("    started bun test · background");
+    expect(first).toBeGreaterThanOrEqual(0);
+    expect(rows[first + 1]).toBe("    started bun dev · background");
+    expect(app.renderBottom().map(stripAnsi).join("\n")).toContain("read README.md");
+    expect(stripAnsi(app.renderBottom().at(-1) ?? "")).toContain("↓ 2 shells");
   });
 
   test("a running background task is selectable and expandable in activity mode", () => {
@@ -856,7 +806,7 @@ describe("fake-agent session", () => {
 
     feed(app, "\u000f");
     expect(app.currentMode).toBe("composing");
-    expect(app.renderBottom().map(stripAnsi).join("\n")).toContain("╭ background · 1");
+    expect(app.renderBottom().map(stripAnsi).join("\n")).not.toContain("fifth");
 
     feed(app, "\u000f");
     app.handleEvent({ type: "task_exited", taskId: "task_1", exitCode: 0, status: "exited" });
@@ -877,14 +827,15 @@ describe("fake-agent session", () => {
       .map(stripAnsi)
       .join("\n");
 
-    // One row for the whole lifecycle, and nothing left in the live region.
+    // Where it started, then how it ended; nothing left in the live region.
     expect(committed).toContain("ran bun test · ✓ task_1 bg");
     expect(app.renderBottom().map(stripAnsi).join("\n")).not.toContain("task_1");
     const rows = app
       .renderTranscript("main")
       .map(stripAnsi)
       .filter((row) => row.trim());
-    expect(rows).toHaveLength(1);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toBe("    started bun test · background");
   });
 
   test("a fast exit waits for the spawning tool result instead of losing the row", () => {
@@ -985,10 +936,12 @@ describe("fake-agent session", () => {
       },
     });
 
+    expect(app.renderTranscript("main").map(stripAnsi)).toContain(
+      "    started port the parser · background",
+    );
     const live = app.renderBottom().map(stripAnsi).join("\n");
-    expect(live).toContain("background");
-    expect(live).toContain("port the parser");
-    expect(live).toContain("1 bg");
+    expect(live).not.toContain("reading");
+    expect(live).toContain("↓ 1 subagent");
 
     const committed = app.handleEvent({
       type: "subagent_ended",
@@ -1001,7 +954,7 @@ describe("fake-agent session", () => {
     expect(committed.map(stripAnsi).join("\n")).toContain("1m 5s");
     const after = app.renderBottom().map(stripAnsi).join("\n");
     expect(after).not.toContain("port the parser");
-    expect(after).not.toContain("1 bg");
+    expect(after).not.toContain("subagent");
   });
 
   test("a background subagent row keeps animating while the main agent is idle", () => {
@@ -1029,6 +982,9 @@ describe("fake-agent session", () => {
 
     expect(app.isRunning).toBe(false);
     expect(app.hasRunningSubagents).toBe(true);
+    expect(app.hasRunningWork).toBe(true);
+    press(app, "down");
+    expect(app.currentMode).toBe("tasks");
     const row = () =>
       app
         .renderBottom()
@@ -1046,6 +1002,9 @@ describe("fake-agent session", () => {
       details: finishedChild,
     });
     expect(app.hasRunningSubagents).toBe(false);
+    expect(app.hasRunningWork).toBe(false);
+    app.renderBottom();
+    expect(app.currentMode).toBe("composing");
   });
 
   test("x twice in transcript review stops the selected background subagent", () => {
@@ -1167,9 +1126,10 @@ describe("fake-agent session", () => {
     startTask(app, "bun test", "task_1", "new-call");
     app.handleEvent({ type: "task_output", taskId: "task_1", chunk: "tick\n" });
 
-    const live = app.renderBottom().map(stripAnsi);
-    expect(live).toContain("  ╭ background · 1");
-    expect(live.filter((line) => line.includes("task_1 bg"))).toHaveLength(1);
+    press(app, "down");
+    const panel = app.renderBottom().map(stripAnsi);
+    expect(panel.filter((line) => line.includes("$ bun test"))).toHaveLength(1);
+    expect(panel.join("\n")).toContain("tick");
   });
 
   test("an attached running task reclaims its persisted bash row", () => {
@@ -1215,7 +1175,9 @@ describe("fake-agent session", () => {
     });
     app.handleEvent({ type: "task_output", taskId: "task_attached", chunk: "ready\n" });
     expect(app.renderTranscript("main").map(stripAnsi).join("\n")).not.toContain("bun dev");
+    press(app, "down");
     expect(app.renderBottom().map(stripAnsi).join("\n")).toContain("ready");
+    press(app, "escape");
 
     const committed = app.handleEvent({
       type: "task_exited",
@@ -5657,10 +5619,13 @@ describe("moving running calls to the background", () => {
           timestamp: 9_000,
         },
       });
+      expect(app.renderTranscript("main").map(stripAnsi).join("\n")).toContain("to the background");
       const live = app.renderBottom().map(stripAnsi).join("\n");
-      expect(live).toContain("╭ background · 1");
-      expect(live).toContain("(fail) parser");
+      expect(live).not.toContain("(fail) parser");
       expect(live).not.toContain("ctrl+z");
+      press(app, "down");
+      expect(app.renderBottom().map(stripAnsi).join("\n")).toContain("(fail) parser");
+      press(app, "escape");
 
       spy.mockReturnValue(31_000);
       const committed = app.handleEvent({
@@ -5734,9 +5699,13 @@ describe("moving running calls to the background", () => {
     });
     app.handleEvent({ type: "subagent_progress", subagentId: "sa-abc123", details: step("b") });
 
-    const live = app.renderBottom().map(stripAnsi).join("\n");
-    expect(live).toContain("╭ background · 1");
-    expect(live).toContain("2 actions");
+    expect(app.renderTranscript("main").map(stripAnsi)).toContain(
+      "    moved port the parser to the background",
+    );
+    press(app, "down");
+    const panel = app.renderBottom().map(stripAnsi).join("\n");
+    expect(panel).toContain("background");
+    expect(panel).toContain("2 actions");
   });
 
   test("x twice in review stops the selected background task", () => {
@@ -6450,5 +6419,284 @@ describe("image attachments", () => {
     feed(plain.app, "\u0016x");
     press(plain.app, "return");
     expect(plain.submitted).toEqual(["x"]);
+  });
+});
+
+describe("subagents and shells panel", () => {
+  const progress = (event: Record<string, unknown>) => ({
+    type: "subagent-progress",
+    kind: "task",
+    description: "port the parser",
+    model: "fake/fake-1",
+    thinkingLevel: "medium",
+    event,
+  });
+  const callMessage = (id: string, path: string) => ({
+    ...assistant(""),
+    content: [{ type: "toolCall", id, name: "read", arguments: { path } }],
+  });
+  const startSubagent = (app: App, id = "task-1") => {
+    app.handleEvent({ type: "agent_start" });
+    app.handleEvent({
+      type: "tool_execution_start",
+      toolCallId: id,
+      toolName: "task",
+      args: { description: "port the parser", prompt: "Port the parser to the new API." },
+      backgroundable: true,
+    });
+    app.handleEvent({
+      type: "tool_execution_update",
+      toolCallId: id,
+      partial: [],
+      details: progress({ type: "message", message: callMessage("r1", "parser.ts") }),
+    });
+  };
+  const startShell = (app: App, taskId = "task_1", command = "bun dev") => {
+    app.handleEvent({
+      type: "tool_execution_start",
+      toolCallId: `c-${taskId}`,
+      toolName: "bash",
+      args: { command, run_in_background: true },
+    });
+    app.handleEvent({ type: "task_started", taskId, command, background: true });
+    app.handleEvent({
+      type: "tool_execution_end",
+      toolCallId: `c-${taskId}`,
+      result: {
+        role: "toolResult",
+        toolCallId: `c-${taskId}`,
+        toolName: "bash",
+        content: [{ type: "text", text: "started" }],
+        details: { taskId, command, background: true },
+        isError: false,
+        timestamp: 1,
+      },
+    });
+  };
+  const bottom = (app: App) => app.renderBottom().map(stripAnsi);
+  const screen = (app: App) => app.renderScreen().map(stripAnsi).join("\n");
+
+  test("↓ on an empty composer opens the panel only while something runs", () => {
+    const { app } = harness();
+    press(app, "down");
+    expect(app.currentMode).toBe("composing");
+
+    startSubagent(app);
+    feed(app, "draft");
+    press(app, "down");
+    expect(app.currentMode).toBe("composing");
+    for (let i = 0; i < 5; i++) press(app, "backspace");
+
+    press(app, "down");
+    expect(app.currentMode).toBe("tasks");
+    const panel = bottom(app);
+    expect(panel.some((line) => line.startsWith("  ── subagents ─"))).toBe(true);
+    expect(panel.join("\n")).toContain("❯ ⠋ port the parser");
+    expect(panel.join("\n")).toContain("read parser.ts · 1 action");
+    expect(panel.join("\n")).not.toContain("←/→ tabs");
+
+    press(app, "up");
+    expect(app.currentMode).toBe("composing");
+  });
+
+  test("a tab shows only while it has something running", () => {
+    const { app } = harness();
+    startSubagent(app);
+    startShell(app);
+    press(app, "down");
+    expect(bottom(app).join("\n")).toContain("subagents  shells");
+    press(app, "right");
+    expect(bottom(app).join("\n")).toContain("$ bun dev");
+
+    app.handleEvent({ type: "task_exited", taskId: "task_1", exitCode: 0, status: "exited" });
+    const panel = bottom(app);
+    expect(panel.some((line) => line.startsWith("  ── subagents ─"))).toBe(true);
+    expect(panel.join("\n")).toContain("port the parser");
+  });
+
+  test("typing in the panel gives the composer back with the key", () => {
+    const { app } = harness();
+    startSubagent(app);
+    press(app, "down");
+    feed(app, "h");
+    expect(app.currentMode).toBe("composing");
+    expect(app.editor.text).toBe("h");
+  });
+
+  test("x twice stops the selected subagent by its call's id", () => {
+    const stopped: string[] = [];
+    const { app } = harness({ onStopBackground: (id) => void stopped.push(id) });
+    startSubagent(app);
+    press(app, "down");
+    feed(app, "x");
+    expect(bottom(app).join("\n")).toContain("x again to stop");
+    feed(app, "x");
+    expect(stopped).toEqual(["task-1"]);
+  });
+
+  test("a subagent's window replays its work and messages it", () => {
+    const sent: { id: string; text: string }[] = [];
+    const { app } = harness({ onMessageSubagent: (id, text) => sent.push({ id, text }) > 0 });
+    startSubagent(app);
+    press(app, "down");
+    press(app, "return");
+
+    expect(app.renderFrame().alternate).toBe(true);
+    let view = screen(app);
+    expect(view).toContain("brief from mu");
+    expect(view).toContain("Port the parser to the new API.");
+    expect(view).toContain("read parser.ts");
+    expect(view).toContain("── port the parser · 1 of 1 running");
+    expect(view).toContain("esc back");
+
+    feed(app, "keep the old name\r");
+    expect(sent).toEqual([{ id: "task-1", text: "keep the old name" }]);
+    expect(screen(app)).toContain("▹ keep the old name · steer");
+
+    const user = {
+      role: "user",
+      content: [{ type: "text", text: "keep the old name" }],
+      timestamp: 1,
+    };
+    app.handleEvent({
+      type: "tool_execution_update",
+      toolCallId: "task-1",
+      partial: [],
+      details: progress({ type: "message", message: user, from: "user" }),
+    });
+    app.handleEvent({
+      type: "tool_execution_update",
+      toolCallId: "task-1",
+      partial: [],
+      details: progress({
+        type: "message",
+        message: { ...user, content: [{ type: "text", text: "also add a test" }] },
+        from: "parent",
+      }),
+    });
+    view = screen(app);
+    expect(view).toContain("keep the old name · steered");
+    expect(view).not.toContain("▹ keep the old name");
+    expect(view).toContain("also add a test · from mu");
+
+    feed(app, "draft");
+    press(app, "escape");
+    expect(app.editor.text).toBe("");
+    press(app, "escape");
+    expect(app.currentMode).toBe("tasks");
+    expect(app.renderFrame().alternate).toBeUndefined();
+  });
+
+  test("a finished subagent's window stays open and takes no messages", () => {
+    const { app } = harness({ onMessageSubagent: () => true });
+    startSubagent(app);
+    press(app, "down");
+    press(app, "return");
+    app.handleEvent({
+      type: "tool_execution_end",
+      toolCallId: "task-1",
+      result: {
+        role: "toolResult",
+        toolCallId: "task-1",
+        toolName: "task",
+        content: [{ type: "text", text: "Ported." }],
+        isError: false,
+        timestamp: 1,
+      },
+    });
+    const view = screen(app);
+    expect(view).toContain("── port the parser · done");
+    expect(view).toContain("takes no messages");
+    press(app, "escape");
+    expect(app.currentMode).toBe("composing");
+  });
+
+  test("a shell's window is a read-only log that scrolls and can stop the command", () => {
+    const stopped: string[] = [];
+    const { app } = harness({ onStopBackground: (id) => void stopped.push(id) });
+    app.setSize(60, 12);
+    startShell(app);
+    app.handleEvent({
+      type: "task_output",
+      taskId: "task_1",
+      chunk: Array.from({ length: 30 }, (_, i) => `line ${i}`)
+        .join("\n")
+        .concat("\n"),
+    });
+    press(app, "down");
+    press(app, "return");
+
+    let rows = app.renderFrame().transcript.map(stripAnsi);
+    expect(rows[0]).toStartWith("  ── $ bun dev · running");
+    expect(rows.at(-1)).toBe("  line 29");
+    feed(app, "typed");
+    expect(screen(app)).not.toContain("typed");
+
+    app.handleInput({ type: "scroll", direction: "up", column: 1, row: 1 });
+    rows = app.renderFrame().transcript.map(stripAnsi);
+    expect(rows.at(-1)).toBe("  ↓ 3 newer lines");
+    press(app, "end");
+    expect(app.renderFrame().transcript.map(stripAnsi).at(-1)).toBe("  line 29");
+
+    feed(app, "x");
+    expect(screen(app)).toContain("x again to stop");
+    feed(app, "x");
+    expect(stopped).toEqual(["task_1"]);
+    app.handleEvent({ type: "task_exited", taskId: "task_1", exitCode: null, status: "killed" });
+    expect(app.renderFrame().transcript.map(stripAnsi)[0]).toStartWith("  ── $ bun dev · killed");
+    press(app, "escape");
+    expect(app.currentMode).toBe("composing");
+  });
+
+  test("a steer waiting on subagents says so", () => {
+    const { app } = harness();
+    app.setSize(100, 30);
+    startSubagent(app);
+    feed(app, "use the new API everywhere\r");
+    expect(bottom(app).join("\n")).toContain(
+      "▹ use the new API everywhere · steer · waits for 1 subagent",
+    );
+  });
+});
+
+describe("parallel calls ending out of order", () => {
+  test("each committed row is drawn once", () => {
+    const { app } = harness();
+    app.handleEvent({ type: "agent_start" });
+    for (const id of ["a", "b", "c"]) {
+      app.handleEvent({
+        type: "tool_execution_start",
+        toolCallId: id,
+        toolName: "task",
+        args: { description: `count ${id}`, prompt: "x" },
+      });
+    }
+    for (const id of ["b", "c", "a"]) {
+      app.handleEvent({
+        type: "tool_execution_end",
+        toolCallId: id,
+        result: {
+          role: "toolResult",
+          toolCallId: id,
+          toolName: "task",
+          content: [{ type: "text", text: id }],
+          details: {
+            type: "subagent",
+            kind: "task",
+            description: `count ${id}`,
+            model: "fake/fake-1",
+            thinkingLevel: "low",
+            durationMs: 5,
+            messages: [],
+            usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+            reason: "done",
+          },
+          isError: false,
+          timestamp: 1,
+        },
+      });
+    }
+    const rows = app.renderTranscript().map(stripAnsi).join("\n");
+    for (const id of ["a", "b", "c"]) expect(rows.split(`count ${id}`).length - 1).toBe(1);
   });
 });

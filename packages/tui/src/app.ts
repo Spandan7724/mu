@@ -69,6 +69,16 @@ import {
   styleText,
   userBandOpen,
 } from "./style.ts";
+import {
+  briefRows,
+  panelBox,
+  panelEntries,
+  type RunningShell,
+  type RunningSubagent,
+  shellLogRows,
+  shellWindowTitle,
+  type TasksTab,
+} from "./tasks.ts";
 import { graphemes, stringWidth, truncateToWidth } from "./width.ts";
 import { terminalRows, wrapText } from "./wrap.ts";
 
@@ -85,7 +95,9 @@ export type AppMode =
   | "select"
   | "mention"
   | "picker"
-  | "prompt";
+  | "prompt"
+  // The running subagents and shells panel, in the composer's place.
+  | "tasks";
 export type ConversationSource = "main" | "side";
 
 export interface PickerRequest {
@@ -126,9 +138,11 @@ export interface AppCallbacks {
   onMentionQuery?: (query: string) => { label: string; description?: string }[];
   // `via` names the key that interrupted the run.
   onAbort: (via: "esc" | "ctrl+c") => void;
-  // Stops one background subagent selected in transcript review.
-  // Stops a background subagent or task by its id (x twice in review).
+  // Stops a subagent or background task by its id (x twice in review or the panel).
   onStopBackground?: (id: string) => void;
+  // A message for one running subagent, by the id the panel lists it under. False
+  // when it was not delivered; absent where subagents cannot be reached.
+  onMessageSubagent?: (id: string, text: string) => boolean;
   // Moves running foreground calls to the background (ctrl+z, or b in review).
   onBackgroundTools?: (toolCallIds: string[]) => void;
   onExit: () => void;
@@ -230,6 +244,15 @@ function backgroundTaskDetails(details: unknown): { taskId: string } | undefined
   return record.exitCode === undefined ? { taskId: record.taskId } : undefined;
 }
 
+function firstStringArg(args: unknown, keys: string[]): string | undefined {
+  if (typeof args !== "object" || args === null) return undefined;
+  for (const key of keys) {
+    const value = (args as Record<string, unknown>)[key];
+    if (typeof value === "string" && value.trim()) return value;
+  }
+  return undefined;
+}
+
 function backgroundSubagentDetails(details: unknown): { subagentId: string } | undefined {
   if (typeof details !== "object" || details === null) return undefined;
   const record = details as { type?: unknown; subagentId?: unknown };
@@ -239,8 +262,24 @@ function backgroundSubagentDetails(details: unknown): { subagentId: string } | u
 }
 
 interface LiveSubagent {
+  startedAt: number;
   progress?: SubagentProgressState;
   ended?: Extract<AgentEvent, { type: "subagent_ended" }>;
+}
+
+// A subagent's or a background shell's own screen, opened from the panel.
+interface ItemWindow {
+  kind: "subagent" | "shell";
+  id: string;
+  // A subagent's conversation, replayed from its progress; absent for a shell.
+  view?: ConversationView;
+  synced: number;
+  // Rows hidden below the bottom of the window.
+  scroll: number;
+  description: string;
+  progress?: SubagentProgressState;
+  ended: boolean;
+  outcome?: "done" | "stopped" | "failed";
 }
 
 const IMAGE_MARKER = /\[image \d+ · \d+×\d+\]/g;
@@ -250,9 +289,6 @@ const IMAGE_MARKER = /\[image \d+ · \d+×\d+\]/g;
 const TASK_RETAINED_LINES = 50_000;
 const TASK_RETAINED_CHARS = 5_000_000;
 const TASK_RETAINED_LINE_CHARS = 10_000;
-// The live row is transient and shares space with the composer.
-const TASK_LIVE_TAIL_LINES = 3;
-const TASK_LIVE_TAIL_SCAN = 200;
 const TASK_PARTIAL_CHARS = 2_000;
 const LIVE_TOOL_OUTPUT_LINES = 50;
 const LIVE_TOOL_TAIL_LINES = 4;
@@ -261,24 +297,6 @@ const REVIEW_WHEEL_ROWS = 3;
 export const BACKGROUND_HINT_MS = 5_000;
 const PENDING_INPUT_ROWS = 3;
 const STALL_HINT_MS = 45_000;
-
-// The newest non-blank lines at a fixed height once any output exists; blank
-// output rows would otherwise make the bracket jump as lines arrive.
-function taskLiveTail(task: LiveTask, ctx: RenderContext): string[] {
-  const lines: string[] = [];
-  if (task.partial.trim().length > 0) lines.push(task.partial);
-  const stop = Math.max(0, task.tail.length - TASK_LIVE_TAIL_SCAN);
-  for (
-    let index = task.tail.length - 1;
-    index >= stop && lines.length < TASK_LIVE_TAIL_LINES;
-    index--
-  ) {
-    const line = task.tail[index] ?? "";
-    if (line.trim().length > 0) lines.push(line);
-  }
-  if (lines.length === 0 && task.tail.length === 0) return [];
-  return fixedTailCell(lines.reverse(), TASK_LIVE_TAIL_LINES, ctx);
-}
 
 function appendTaskOutput(task: LiveTask, chunk: string): void {
   const parts = `${task.partial}${chunk}`.split(/\r\n|\n|\r/);
@@ -483,8 +501,9 @@ interface ActivitySearch {
 }
 
 type TranscriptItem =
-  | { kind: "lines"; lines: string[] }
-  | { kind: "user"; text: string; pending?: boolean; steered?: boolean }
+  // `tool` spaces the lines like a one-row tool, so consecutive ones sit together.
+  | { kind: "lines"; lines: string[]; tool?: boolean }
+  | { kind: "user"; text: string; pending?: boolean; steered?: boolean; note?: string }
   | {
       kind: "assistant";
       message: AssistantMessage;
@@ -518,7 +537,7 @@ function isSubagentTool(item: TranscriptItem | undefined): boolean {
 
 // One spacing rule for history, the live region and the seam between them, so a
 // block that commits keeps the blank rows it had while live and nothing moves.
-type SpacingKind = "user" | "speech" | "thinking" | "tool" | "status" | "bracket";
+type SpacingKind = "user" | "speech" | "thinking" | "tool" | "status";
 
 interface Spacing {
   first: SpacingKind;
@@ -725,8 +744,13 @@ export class App {
   private backgroundTasks = new Map<string, LiveTask>();
   private webSearches = 0;
   private backgroundSubagents = new Map<string, LiveSubagent>();
-  // A first `x` on a running background subagent arms its stop; the second sends it.
+  // A first `x` on a running subagent or task arms its stop; the second sends it.
   private stopArmedFor: string | undefined;
+  private tasksTab: TasksTab = "subagents";
+  private tasksSelected = 0;
+  private itemWindow: ItemWindow | undefined;
+  // A shell window's task, kept once its process exits and leaves the task map.
+  private windowTask: LiveTask | undefined;
   private ctrlCArmedAt = 0;
   private commands: { label: string; description?: string; side?: boolean }[] = [COLLAPSE_COMMAND];
   private showThinkingBlocks: boolean;
@@ -760,7 +784,11 @@ export class App {
   }
 
   private get view(): ConversationView {
-    return this.eventView ?? (this.activeSource === "side" && this.side ? this.side : this.main);
+    return (
+      this.eventView ??
+      this.itemWindow?.view ??
+      (this.activeSource === "side" && this.side ? this.side : this.main)
+    );
   }
 
   // Attached images by marker, kept for the session so recalled history still resolves.
@@ -797,6 +825,7 @@ export class App {
   }
 
   get editor(): Editor {
+    if (this.itemWindow?.view) return this.itemWindow.view.editor;
     return this.activeSource === "side" && this.side ? this.side.editor : this.main.editor;
   }
 
@@ -1307,6 +1336,7 @@ export class App {
           pending.result = event.result;
           pending.taskId = started.taskId;
           pending.running = true;
+          this.pushBackgroundRow(pending);
           return this.completeBackgroundTask(started.taskId) ?? [];
         }
         const delegated = backgroundSubagentDetails(event.result.details);
@@ -1319,7 +1349,18 @@ export class App {
           if (live?.progress) pending.progress = live.progress;
           else if (live && pending.progress)
             live.progress = pending.progress as SubagentProgressState;
+          if (live && pending.startedAt !== undefined) live.startedAt = pending.startedAt;
+          // An open window follows the subagent under its new id.
+          if (this.itemWindow?.id === event.toolCallId) this.itemWindow.id = delegated.subagentId;
+          this.pushBackgroundRow(pending);
           return this.completeBackgroundSubagent(delegated.subagentId) ?? [];
+        }
+        if (this.itemWindow?.kind === "subagent" && this.itemWindow.id === event.toolCallId) {
+          const reason = (event.result.details as { reason?: unknown } | undefined)?.reason;
+          this.endItemWindow(
+            pending?.progress as SubagentProgressState | undefined,
+            !event.result.isError ? "done" : reason === "aborted" ? "stopped" : "failed",
+          );
         }
         // Parallel calls end in the order they settle. One that settles ahead of
         // an earlier call shows its result in place and joins the transcript after
@@ -1329,9 +1370,11 @@ export class App {
           pending.running = false;
           return [];
         }
-        const lines = this.commitTool(event.toolCallId, pending, event.result);
-        lines.push(...this.commitSettledTools());
-        return lines;
+        // A copy: commitTool's lines are also the committed row's cached rendering.
+        return [
+          ...this.commitTool(event.toolCallId, pending, event.result),
+          ...this.commitSettledTools(),
+        ];
       }
 
       case "web_search_start":
@@ -1468,7 +1511,6 @@ export class App {
         };
         this.backgroundTasks.set(event.taskId, task);
         this.adoptRestoredBackgroundOwner(event.taskId, event.command);
-        this.syncBackgroundCount();
         return [];
       }
 
@@ -1510,14 +1552,12 @@ export class App {
         const task = this.backgroundTasks.get(event.taskId);
         if (!task) return [];
         task.exit = event;
-        this.syncBackgroundCount();
         return this.completeBackgroundTask(event.taskId) ?? [];
       }
 
       case "subagent_started": {
-        this.backgroundSubagents.set(event.subagentId, {});
+        this.backgroundSubagents.set(event.subagentId, { startedAt: Date.now() });
         this.adoptRestoredSubagentOwner(event.subagentId);
-        this.syncBackgroundCount();
         return [];
       }
 
@@ -1536,7 +1576,9 @@ export class App {
         const live = this.backgroundSubagents.get(event.subagentId);
         if (!live) return [];
         live.ended = event;
-        this.syncBackgroundCount();
+        if (this.itemWindow?.kind === "subagent" && this.itemWindow.id === event.subagentId) {
+          this.endItemWindow(live.progress, event.status === "error" ? "failed" : event.status);
+        }
         return this.completeBackgroundSubagent(event.subagentId) ?? [];
       }
 
@@ -1615,12 +1657,15 @@ export class App {
   }
 
   replaceTranscript(messages: readonly AgentMessage[], prefix: string[] = []): void {
+    // A window's view would otherwise be the one replaced.
+    this.itemWindow = undefined;
+    this.windowTask = undefined;
+    if (this.mode === "tasks") this.mode = "composing";
     this.transcript = prefix.length > 0 ? [{ kind: "lines", lines: [...prefix] }] : [];
     this.transcriptVersion++;
     this.transcriptCache = undefined;
     this.pendingTools.clear();
     this.backgroundSubagents.clear();
-    this.syncBackgroundCount();
     this.pendingInputs = [];
     this.streaming = undefined;
     this.view.streamingThinking = [];
@@ -1683,6 +1728,7 @@ export class App {
   }
 
   renderFrame(): RenderFrame {
+    if (this.itemWindow) return this.windowFrame(this.itemWindow);
     const search = this.activitySearch;
     if (
       this.mode === "activity" &&
@@ -1866,10 +1912,12 @@ export class App {
       while (end > start && blank(item.lines[end - 1] ?? "")) end--;
       if (start === end) return undefined;
       const lines = item.lines.slice(start, end);
-      return { lines, spacing: { first: "status", last: "status", rows: lines.length } };
+      const kind = item.tool ? "tool" : "status";
+      return { lines, spacing: { first: kind, last: kind, rows: lines.length } };
     }
     if (item.kind === "user") {
-      const lines = userCell(item.text, this.ctx, item.steered ? { note: "steered" } : {});
+      const note = item.steered ? "steered" : item.note;
+      const lines = userCell(item.text, this.ctx, note ? { note } : {});
       return { lines, spacing: { first: "user", last: "user", rows: lines.length } };
     }
     if (item.kind === "assistant") {
@@ -1955,6 +2003,7 @@ export class App {
 
   // The live activity and composer region, rebuilt from state on every paint.
   private renderManaged(): string[] {
+    this.settleTasks();
     const { width, depth } = this.ctx;
     const lines: string[] = [];
     const composerLines: string[] = [];
@@ -1978,7 +2027,6 @@ export class App {
       const rows = this.streamingRows();
       live.push({ lines: rows, spacing: { first: "speech", last: "speech", rows: rows.length } });
     }
-    const backgroundPending: PendingTool[] = [];
     const renderPending = (pending: PendingTool): string[] => {
       const rendered = this.registry.render(
         {
@@ -1989,9 +2037,6 @@ export class App {
             pending.startedAt === undefined ? 0 : Math.max(0, Date.now() - pending.startedAt),
           argsStreaming: pending.argsStreaming === true,
           expanded: false,
-          // A backgrounded command keeps its start result while it runs, so
-          // the row can name the task it is waiting on.
-          ...(pending.taskId !== undefined && pending.result ? { result: pending.result } : {}),
           ...(pending.settled ? { result: pending.settled } : {}),
           ...(pending.progress !== undefined && !pending.settled
             ? { progress: pending.progress }
@@ -2010,11 +2055,6 @@ export class App {
             : rendered[0];
         rendered[0] = `${header} ${hint}`;
       }
-      const task = pending.taskId ? this.backgroundTasks.get(pending.taskId) : undefined;
-      if (task) {
-        rendered.push(...taskLiveTail(task, this.ctx));
-        return rendered;
-      }
       const tail = pending.output.tail(LIVE_TOOL_TAIL_LINES);
       if (tail) rendered.push(...fixedTailCell(tail, LIVE_TOOL_TAIL_LINES, this.ctx));
       return rendered;
@@ -2023,10 +2063,8 @@ export class App {
       if (this.mode === "activity" && this.isPendingActivity(pending)) {
         continue;
       }
-      if (pending.taskId !== undefined || pending.subagentId !== undefined) {
-        backgroundPending.push(pending);
-        continue;
-      }
+      // Background work is listed in the panel, not the conversation.
+      if (pending.taskId !== undefined || pending.subagentId !== undefined) continue;
       // A running row wears the marker its committed row will have.
       const rows = this.disclosureLines(renderPending(pending), false, false);
       live.push({
@@ -2038,28 +2076,6 @@ export class App {
           ...(SUBAGENT_TOOL_NAMES.has(pending.toolName) ? { subagent: true } : {}),
         },
       });
-    }
-    if (backgroundPending.length > 0) {
-      const edge = (glyph: string) => MARGIN + styleText(glyph, { dim: true }, depth);
-      // Task rows trade their indent for the bracket's rail.
-      const onRail = (line: string) => {
-        const body = line.startsWith(MARGIN) ? line.slice(MARGIN.length) : line;
-        const content = stripAnsi(body).startsWith(INDENT)
-          ? body.slice(rawOffsetAtVisible(body, INDENT.length))
-          : body;
-        return stripAnsi(content).trim() === ""
-          ? edge(GLYPHS.bracket)
-          : `${edge(`${GLYPHS.bracket} `)}${content}`;
-      };
-      const rows = [
-        edge(`${GLYPHS.bracketOpen} background ${GLYPHS.separator} ${backgroundPending.length}`),
-      ];
-      for (const [index, pending] of backgroundPending.entries()) {
-        if (index > 0) rows.push(edge(GLYPHS.bracket));
-        rows.push(...renderPending(pending).map(onRail));
-      }
-      rows.push(edge(GLYPHS.bracketClose));
-      live.push({ lines: rows, spacing: { first: "bracket", last: "bracket", rows: rows.length } });
     }
     if (this.compacting && this.compactionStage && this.mode !== "activity") {
       live.push({
@@ -2086,10 +2102,18 @@ export class App {
         spacing: { first: "status", last: "status", rows: 1 },
       });
     }
-    const editable = this.options.callbacks.onEditQueued !== undefined;
+    const editable = this.options.callbacks.onEditQueued !== undefined && !this.itemWindow;
     for (const [index, pending] of visiblePending.entries()) {
       const newest = index === visiblePending.length - 1;
-      const note = `${pending.kind}${newest && editable ? ` ${GLYPHS.separator} alt+up edit` : ""}`;
+      const waiting =
+        pending.kind === "steer" && this.view === this.main
+          ? this.runningSubagents().filter((item) => !item.background).length
+          : 0;
+      const waits =
+        waiting > 0
+          ? ` ${GLYPHS.separator} waits for ${waiting} subagent${waiting === 1 ? "" : "s"}`
+          : "";
+      const note = `${pending.kind}${waits}${newest && editable ? ` ${GLYPHS.separator} alt+up edit` : ""}`;
       const rows = userCell(pending.text, this.ctx, { queued: true, note });
       live.push({ lines: rows, spacing: { first: "user", last: "user", rows: rows.length } });
     }
@@ -2116,7 +2140,11 @@ export class App {
       );
     }
 
-    if (this.mode === "approval" && this.approvals[0]) {
+    const window = this.itemWindow;
+    const silent = window?.view && (window.ended || !this.options.callbacks.onMessageSubagent);
+    if (silent && this.mode !== "approval") {
+      composerLines.push(MARGIN + styleText("takes no messages", { dim: true }, depth));
+    } else if (this.mode === "approval" && this.approvals[0]) {
       const approval = this.approvals[0];
       const request = approval.request;
       const preview = request.preview;
@@ -2196,15 +2224,17 @@ export class App {
       }
     }
 
-    const composerTitle =
-      this.mode === "activity" && this.activitySearch?.showing
+    const composerTitle = window?.view
+      ? this.windowTitle(window)
+      : this.mode === "activity" && this.activitySearch?.showing
         ? styleText("search transcript", { accent: true, bold: true }, depth)
         : this.isShellMode
           ? styleText("shell", { toolExec: true, bold: true }, depth)
           : this.activeSource === "side"
             ? styleText("side", { accent: true, bold: true }, depth)
             : undefined;
-    lines.push(...composerBox(composerLines, width, depth, composerTitle));
+    if (this.mode === "tasks") lines.push(...this.tasksPanel(width));
+    else lines.push(...composerBox(composerLines, width, depth, composerTitle));
 
     const toolHint = "ctrl+o";
     const search = this.activitySearch;
@@ -2222,9 +2252,11 @@ export class App {
         `${MARGIN}${this.spinner.render(depth)}${styleText(
           this.mode === "activity"
             ? ` ${elapsed} ${GLYPHS.separator} transcript review`
-            : this.compacting
-              ? ` ${elapsed} ${GLYPHS.separator} enter queue ${GLYPHS.separator} esc cancel`
-              : ` ${elapsed}${this.stallHint()} ${GLYPHS.separator} ${this.runningControls()}`,
+            : this.mode === "tasks" || window
+              ? ` ${elapsed}`
+              : this.compacting
+                ? ` ${elapsed} ${GLYPHS.separator} enter queue ${GLYPHS.separator} esc cancel`
+                : ` ${elapsed}${this.stallHint()} ${GLYPHS.separator} ${this.runningControls()}`,
           { dim: true },
           depth,
         )}`,
@@ -2241,18 +2273,21 @@ export class App {
     const hint =
       this.mode === "activity"
         ? activityHint
-        : this.running
+        : this.mode === "tasks" || window
           ? undefined
-          : this.ctrlCPending
-            ? "press ctrl+c again to exit"
-            : this.isShellMode
-              ? `enter run ${GLYPHS.separator} esc cancel`
-              : `${toolHint} ${GLYPHS.separator} think ${this.thinkingLevel}${this.view.permissionMode ? "" : ` ${GLYPHS.separator} ctrl+t`}`;
+          : this.running
+            ? undefined
+            : this.ctrlCPending
+              ? "press ctrl+c again to exit"
+              : this.isShellMode
+                ? `enter run ${GLYPHS.separator} esc cancel`
+                : `${toolHint} ${GLYPHS.separator} think ${this.thinkingLevel}${this.view.permissionMode ? "" : ` ${GLYPHS.separator} ctrl+t`}`;
     lines.push(
       ...footer(
         {
           ...this.footerData,
           ...(this.side && this.activeSource === "main" ? { side: ["ctrl+b side"] } : {}),
+          ...(this.activeSource === "main" && !window ? { running: this.runningCounts() } : {}),
           ...(hint ? { hint } : {}),
           ...(this.mode !== "activity" && this.view.permissionMode
             ? { permissionMode: this.view.permissionMode }
@@ -2443,10 +2478,498 @@ export class App {
     return rows;
   }
 
-  private syncBackgroundCount(): void {
-    const tasks = [...this.backgroundTasks.values()].filter((task) => !task.exit).length;
-    const subagents = [...this.backgroundSubagents.values()].filter((live) => !live.ended).length;
-    this.footerData = { ...this.footerData, backgroundTasks: tasks + subagents };
+  // Subagents running in the main conversation: a foreground call under its tool
+  // call's id, background work under its subagent id.
+  private runningSubagents(): RunningSubagent[] {
+    const items: RunningSubagent[] = [];
+    const seen = new Set<string>();
+    for (const pending of this.main.pendingTools.values()) {
+      if (!SUBAGENT_TOOL_NAMES.has(pending.toolName) || !pending.running || pending.settled)
+        continue;
+      const live = pending.subagentId
+        ? this.backgroundSubagents.get(pending.subagentId)
+        : undefined;
+      if (pending.subagentId ? !live || live.ended : pending.startedAt === undefined) continue;
+      const id = pending.subagentId ?? pending.id;
+      const progress = (live?.progress ?? pending.progress) as SubagentProgressState | undefined;
+      seen.add(id);
+      items.push({
+        id,
+        description:
+          progress?.description ??
+          firstStringArg(pending.args, ["description", "query", "question", "prompt"]) ??
+          pending.toolName,
+        prompt: firstStringArg(pending.args, ["prompt", "query", "question"]),
+        startedAt: pending.startedAt ?? live?.startedAt ?? Date.now(),
+        background: pending.subagentId !== undefined,
+        progress,
+      });
+    }
+    for (const [id, live] of this.backgroundSubagents) {
+      if (live.ended || seen.has(id)) continue;
+      items.push({
+        id,
+        description: live.progress?.description ?? "subagent",
+        prompt: undefined,
+        startedAt: live.startedAt,
+        background: true,
+        progress: live.progress,
+      });
+    }
+    return items;
+  }
+
+  private runningShells(): RunningShell[] {
+    return [...this.backgroundTasks.values()]
+      .filter((task) => !task.exit)
+      .map((task) => ({
+        id: task.taskId,
+        command: task.command,
+        startedAt: task.startedAt,
+        lines: task.partial ? [...task.tail, task.partial] : task.tail,
+      }));
+  }
+
+  // Subagents and background shells keep the spinner turning even while the agent is idle.
+  get hasRunningWork(): boolean {
+    return (
+      this.itemWindow !== undefined ||
+      this.runningSubagents().length > 0 ||
+      this.runningShells().length > 0
+    );
+  }
+
+  private tasksTabs(): TasksTab[] {
+    return [
+      ...(this.runningSubagents().length > 0 ? (["subagents"] as const) : []),
+      ...(this.runningShells().length > 0 ? (["shells"] as const) : []),
+    ];
+  }
+
+  private tasksList(): { id: string }[] {
+    return this.tasksTab === "subagents" ? this.runningSubagents() : this.runningShells();
+  }
+
+  // A tab exists only while something in it runs; with nothing left the panel closes.
+  private settleTasks(): void {
+    if (this.mode !== "tasks") return;
+    const tabs = this.tasksTabs();
+    if (tabs.length === 0) {
+      this.mode = "composing";
+      return;
+    }
+    if (!tabs.includes(this.tasksTab)) {
+      this.tasksTab = tabs[0] as TasksTab;
+      this.tasksSelected = 0;
+    }
+    this.tasksSelected = Math.max(0, Math.min(this.tasksSelected, this.tasksList().length - 1));
+  }
+
+  private openTasks(): boolean {
+    if (this.activeSource !== "main" || this.itemWindow) return false;
+    const tabs = this.tasksTabs();
+    if (tabs.length === 0) return false;
+    if (!tabs.includes(this.tasksTab)) this.tasksTab = tabs[0] as TasksTab;
+    this.tasksSelected = 0;
+    this.stopArmedFor = undefined;
+    this.mode = "tasks";
+    return true;
+  }
+
+  private tasksPanel(width: number): string[] {
+    const subagents = this.runningSubagents();
+    const shells = this.runningShells();
+    return panelBox(
+      this.tasksTabs(),
+      this.tasksTab,
+      panelEntries(
+        this.tasksTab,
+        subagents,
+        shells,
+        this.spinner.frameIndex,
+        this.registry,
+        this.ctx,
+      ),
+      this.tasksSelected,
+      this.stopArmedFor,
+      this.options.callbacks.onStopBackground !== undefined,
+      width,
+      this.ctx,
+    );
+  }
+
+  // Keys while the panel holds the composer's place. False passes the key on to the
+  // composer, which the panel has given back.
+  private handleTasksKey(key: Key): boolean {
+    const list = this.tasksList();
+    const selected = list[this.tasksSelected];
+    const armed = this.stopArmedFor;
+    this.stopArmedFor = undefined;
+    switch (key.name) {
+      case "up":
+        if (this.tasksSelected === 0) this.mode = "composing";
+        else this.tasksSelected--;
+        return true;
+      case "down":
+        this.tasksSelected = Math.min(list.length - 1, this.tasksSelected + 1);
+        return true;
+      case "left":
+      case "right": {
+        const tabs = this.tasksTabs();
+        if (tabs.length > 1) {
+          this.tasksTab = this.tasksTab === "subagents" ? "shells" : "subagents";
+          this.tasksSelected = 0;
+        }
+        return true;
+      }
+      case "return":
+        if (selected)
+          this.openItemWindow(this.tasksTab === "subagents" ? "subagent" : "shell", selected.id);
+        return true;
+      case "escape":
+        this.mode = "composing";
+        return true;
+      default:
+        if (key.text === "x" && !key.ctrl && !key.alt) {
+          if (!selected || !this.options.callbacks.onStopBackground) return true;
+          if (armed === selected.id) this.options.callbacks.onStopBackground(selected.id);
+          else this.stopArmedFor = selected.id;
+          return true;
+        }
+        if (key.ctrl || key.alt || !key.text) return true;
+        this.mode = "composing";
+        return false;
+    }
+  }
+
+  private openItemWindow(kind: "subagent" | "shell", id: string): void {
+    this.stopArmedFor = undefined;
+    if (kind === "shell") {
+      const task = this.backgroundTasks.get(id);
+      if (!task) return;
+      this.itemWindow = { kind, id, synced: 0, scroll: 0, description: task.command, ended: false };
+      this.windowTask = task;
+      this.mode = "composing";
+      return;
+    }
+    const item = this.runningSubagents().find((candidate) => candidate.id === id);
+    if (!item) return;
+    const view = conversationView(
+      { cwd: this.main.footerData.cwd, model: "" },
+      this.main.thinkingLevels,
+    );
+    view.running = true;
+    view.runStartedAt = item.startedAt;
+    if (item.prompt)
+      view.transcript.push({ kind: "lines", lines: briefRows(item.prompt, this.ctx) });
+    this.itemWindow = {
+      kind,
+      id,
+      view,
+      synced: 0,
+      scroll: 0,
+      description: item.description,
+      ...(item.progress ? { progress: item.progress } : {}),
+      ended: false,
+    };
+    this.mode = "composing";
+  }
+
+  // The subagent's last progress can land in the same tick it ends, before any repaint.
+  private endItemWindow(
+    progress: SubagentProgressState | undefined,
+    outcome: NonNullable<ItemWindow["outcome"]>,
+  ): void {
+    const window = this.itemWindow;
+    if (!window) return;
+    if (progress) window.progress = progress;
+    window.outcome = outcome;
+  }
+
+  // Back to the panel with the item still selected, or to the conversation if nothing runs.
+  private closeItemWindow(): void {
+    const window = this.itemWindow;
+    this.itemWindow = undefined;
+    this.windowTask = undefined;
+    this.stopArmedFor = undefined;
+    if (!window || !this.openTasks()) return;
+    const tab: TasksTab = window.kind === "subagent" ? "subagents" : "shells";
+    if (this.tasksTabs().includes(tab)) this.tasksTab = tab;
+    const index = this.tasksList().findIndex((item) => item.id === window.id);
+    this.tasksSelected = Math.max(0, index);
+  }
+
+  // Replays what the subagent has done since the last frame into its window's
+  // conversation, so the window draws with the ordinary renderers.
+  private syncSubagentWindow(window: ItemWindow): void {
+    const view = window.view;
+    if (!view) return;
+    const running = this.runningSubagents();
+    const item = running.find((candidate) => candidate.id === window.id);
+    if (item?.progress) window.progress = item.progress;
+    if (!item) window.ended = true;
+    const progress = window.progress;
+    const messages = progress?.messages ?? [];
+    const previous = this.eventView;
+    this.eventView = view;
+    try {
+      for (; window.synced < messages.length; window.synced++) {
+        const message = messages[window.synced];
+        if (!message) continue;
+        if (message.role === "user") {
+          if (progress?.fromUser?.includes(window.synced)) {
+            this.handleConversationEvent({ type: "message_end", message });
+            continue;
+          }
+          const text = message.content
+            .filter((block) => block.type === "text")
+            .map((block) => block.text)
+            .join("");
+          if (text) this.pushTranscript({ kind: "user", text, note: "from mu" });
+        } else if (message.role === "assistant") {
+          this.handleConversationEvent({ type: "message_end", message });
+          for (const block of message.content) {
+            if (block.type !== "toolCall") continue;
+            this.handleConversationEvent({
+              type: "tool_execution_start",
+              toolCallId: block.id,
+              toolName: block.name,
+              args: block.arguments,
+            });
+          }
+        } else if (message.role === "toolResult") {
+          this.handleConversationEvent({
+            type: "tool_execution_end",
+            toolCallId: message.toolCallId,
+            result: message,
+          });
+        }
+      }
+      const last = messages.at(-1);
+      const answer = progress?.answer ?? "";
+      const said =
+        last?.role === "assistant"
+          ? last.content
+              .filter((block) => block.type === "text")
+              .map((block) => block.text)
+              .join("")
+          : undefined;
+      const streaming = !window.ended && answer.trim() && said !== answer ? answer : undefined;
+      if (view.streaming !== streaming) {
+        view.streaming = streaming;
+        view.streamingCache = undefined;
+      }
+      view.running = !window.ended;
+      if (window.ended) {
+        view.pendingTools.clear();
+        view.pendingInputs = [];
+      }
+      const siblings = running.length > 1 && !window.ended;
+      view.footerData = {
+        cwd: this.main.footerData.cwd,
+        model: progress
+          ? `${progress.model} ${GLYPHS.separator} ${progress.thinkingLevel}`
+          : "subagent",
+        side: [
+          ...(this.mainStatus ? [`main ${this.mainStatus}`] : []),
+          ...(siblings ? ["ctrl+←/→ subagents"] : []),
+          "esc back",
+        ],
+      };
+    } finally {
+      this.eventView = previous;
+    }
+  }
+
+  private windowTitle(window: ItemWindow): string {
+    const { depth } = this.ctx;
+    const running = this.runningSubagents();
+    const index = running.findIndex((item) => item.id === window.id);
+    const position =
+      index === -1 ? "" : `${GLYPHS.separator} ${index + 1} of ${running.length} running`;
+    const background = running[index]?.background ? ` ${GLYPHS.separator} background` : "";
+    const state = window.ended ? `${GLYPHS.separator} ${window.outcome ?? "done"}` : "";
+    const meta = [position, background.trim(), state].filter(Boolean).join(" ");
+    return `${styleText(sanitizeUntrusted(window.description), { task: true }, depth)}${
+      meta ? styleText(` ${meta}`, { dim: true }, depth) : ""
+    }`;
+  }
+
+  private windowFrame(window: ItemWindow): RenderFrame {
+    const height = this.options.height ?? 24;
+    const { depth, width } = this.ctx;
+    const dim = (text: string) => styleText(text, { dim: true }, depth);
+    let head: string[] = [];
+    let body: string[];
+    let managed: string[];
+    if (window.kind === "subagent") {
+      this.syncSubagentWindow(window);
+      managed = this.fitToViewport(this.toTerminalRows(this.renderManaged()));
+      body = this.transcriptRows();
+    } else {
+      const task = this.windowTask;
+      const exit = task?.exit;
+      const elapsed = formatDuration(Date.now() - (task?.startedAt ?? Date.now()));
+      const state = !exit
+        ? `running ${elapsed}`
+        : `${exit.status === "killed" ? "killed" : `exit ${exit.exitCode ?? "?"}`} ${GLYPHS.separator} ${elapsed}`;
+      head = [shellWindowTitle(window.description, state, width, this.ctx)];
+      body = shellLogRows(task ? taskOutputLines(task) : [], width);
+      const keys = [
+        ...(!exit && this.options.callbacks.onStopBackground
+          ? [this.stopArmedFor === window.id ? "x again to stop" : "x stop"]
+          : []),
+        "esc back",
+      ].join(` ${GLYPHS.separator} `);
+      managed = [
+        composerBox([], width, depth)[1] as string,
+        MARGIN + dim(keys),
+        ...footer({ ...this.main.footerData, running: this.runningCounts() }, width, depth),
+      ];
+    }
+    const limit = Math.max(1, height - managed.length - head.length);
+    window.scroll = Math.max(0, Math.min(window.scroll, body.length - limit));
+    const end = body.length - window.scroll;
+    const rows = body.slice(Math.max(0, end - limit), end);
+    if (window.scroll > 0 && rows.length > 0) {
+      rows[rows.length - 1] =
+        MARGIN + dim(`↓ ${window.scroll} newer ${window.kind === "shell" ? "lines" : "rows"}`);
+    }
+    return { transcript: [...head, ...rows], managed, dirtyFrom: 0, alternate: true };
+  }
+
+  // Keys while a subagent's or shell's window is open (approvals are answered first).
+  private handleWindowKey(key: Key): void {
+    const window = this.itemWindow;
+    if (!window) return;
+    const editor = window.view?.editor;
+    const empty = !editor || editor.isEmpty;
+    const armed = this.stopArmedFor;
+    this.stopArmedFor = undefined;
+    const page = Math.max(1, (this.options.height ?? 24) - 8);
+    if (key.ctrl && (key.name === "left" || key.name === "right")) {
+      if (window.kind !== "subagent") return;
+      const running = this.runningSubagents();
+      if (running.length === 0) return;
+      const index = running.findIndex((item) => item.id === window.id);
+      const next =
+        running[
+          index === -1
+            ? 0
+            : (index + (key.name === "right" ? 1 : -1) + running.length) % running.length
+        ];
+      if (next && next.id !== window.id) this.openItemWindow("subagent", next.id);
+      return;
+    }
+    if (key.ctrl && key.name === "c") {
+      if (!empty) editor?.setText("");
+      else {
+        this.itemWindow = undefined;
+        this.windowTask = undefined;
+        this.mode = "composing";
+      }
+      return;
+    }
+    switch (key.name) {
+      case "escape":
+        if (!empty) editor?.setText("");
+        else this.closeItemWindow();
+        return;
+      case "pageup":
+        window.scroll += page;
+        return;
+      case "pagedown":
+        window.scroll = Math.max(0, window.scroll - page);
+        return;
+      case "end":
+        if (empty) window.scroll = 0;
+        else editor?.move("end");
+        return;
+      case "up":
+      case "down":
+        if (empty) {
+          window.scroll = Math.max(0, window.scroll + (key.name === "up" ? 1 : -1));
+        } else editor?.move(key.name);
+        return;
+    }
+    if (window.kind === "shell") {
+      if (key.text !== "x" || key.ctrl || key.alt || !this.options.callbacks.onStopBackground)
+        return;
+      if (this.windowTask?.exit) return;
+      if (armed === window.id) this.options.callbacks.onStopBackground(window.id);
+      else this.stopArmedFor = window.id;
+      return;
+    }
+    if (!editor || window.ended || !this.options.callbacks.onMessageSubagent) return;
+    if (key.name === "return") {
+      if (key.shift || key.ctrl || key.alt) {
+        editor.newline();
+        return;
+      }
+      const text = editor.submit();
+      if (text.trim().length === 0) return;
+      const view = window.view as ConversationView;
+      if (this.options.callbacks.onMessageSubagent(window.id, text)) {
+        view.pendingInputs.push({ kind: "steer", text });
+        window.scroll = 0;
+        return;
+      }
+      const previous = this.eventView;
+      this.eventView = view;
+      this.pushTranscript({
+        kind: "lines",
+        lines: errorCell("not delivered: the subagent is not taking messages right now", this.ctx),
+      });
+      this.eventView = previous;
+      return;
+    }
+    if (key.ctrl && key.name === "j") editor.newline();
+    else if (key.name === "backspace") editor.backspace();
+    else if (key.name === "left" || key.name === "right" || key.name === "home")
+      editor.move(key.name);
+    else if (key.name === "space") editor.insert(" ");
+    else if (key.text && !key.ctrl && !key.alt) editor.insert(key.text);
+  }
+
+  private runningCounts(): { subagents: number; shells: number } {
+    return { subagents: this.runningSubagents().length, shells: this.runningShells().length };
+  }
+
+  // Where a call handed its work to the background: one quiet row. The work itself
+  // is listed in the panel until it ends, when its ordinary row commits.
+  private pushBackgroundRow(pending: PendingTool): void {
+    const { depth } = this.ctx;
+    const args = pending.args as { run_in_background?: unknown };
+    const verb = styleText(
+      args.run_in_background === true ? "started" : "moved",
+      {
+        bold: true,
+        ...(pending.taskId ? { toolExec: true } : {}),
+      },
+      depth,
+    );
+    const subject = pending.taskId
+      ? styleText(
+          sanitizeUntrusted((firstStringArg(pending.args, ["command"]) ?? "").split("\n")[0] ?? ""),
+          { code: true },
+          depth,
+        )
+      : styleText(
+          sanitizeUntrusted(
+            (pending.progress as SubagentProgressState | undefined)?.description ??
+              firstStringArg(pending.args, ["description", "query", "question"]) ??
+              pending.toolName,
+          ),
+          { task: true },
+          depth,
+        );
+    const where = styleText(
+      args.run_in_background === true ? ` ${GLYPHS.separator} background` : " to the background",
+      { dim: true },
+      depth,
+    );
+    const row = truncateToWidth(`${MARGIN}${INDENT}${verb} ${subject}${where}`, this.options.width);
+    this.pushTranscript({ kind: "lines", lines: [row], tool: true });
   }
 
   private stoppableBackground(): string | undefined {
@@ -3335,6 +3858,11 @@ export class App {
       this.ctrlCArmedAt = 0;
     }
     if (event.type === "scroll") {
+      if (this.itemWindow) {
+        const step = event.direction === "up" ? REVIEW_WHEEL_ROWS : -REVIEW_WHEEL_ROWS;
+        this.itemWindow.scroll = Math.max(0, this.itemWindow.scroll + step);
+        return;
+      }
       if (this.mode === "activity") {
         this.reviewTop += event.direction === "up" ? -REVIEW_WHEEL_ROWS : REVIEW_WHEEL_ROWS;
         this.reviewAtBottom = false;
@@ -3373,10 +3901,17 @@ export class App {
     if (event.type !== "key") return;
     const key = event.key;
 
+    if (this.itemWindow && this.mode !== "approval") {
+      this.handleWindowKey(key);
+      return;
+    }
+
     if (key.ctrl && key.name === "c") {
       this.handleCtrlC();
       return;
     }
+
+    if (this.mode === "tasks" && this.handleTasksKey(key)) return;
 
     if (key.ctrl && key.name === "o") {
       if (this.mode === "activity") this.closeActivity();
@@ -3554,6 +4089,7 @@ export class App {
           this.editor.recallHistory("down");
           return;
         }
+        if (this.editor.isEmpty && this.mode === "composing" && this.openTasks()) return;
         if (this.editor.isEmpty && this.editor.recallHistory("down")) return;
         this.editor.move("down");
         return;

@@ -509,3 +509,77 @@ describe("moving a running subagent to the background", () => {
     expect(ended.slice(0, 2)).toEqual(["a", "b"]);
   });
 });
+
+describe("the user reaching a subagent directly", () => {
+  function foreground(id = "fg-1"): ScriptedTurn {
+    return call(id, "task", { description: "foreground work", prompt: "Do the work" });
+  }
+
+  test("a message reaches a foreground child by its call id and the parent learns of it", async () => {
+    const { gate, release, reached } = gateTool();
+    const { parent, parentScript, childScript } = await setup(
+      [foreground(), text("Integrated.")],
+      [call("gate-1", "gate", {}), text("Did X and kept Y.")],
+      { tools: [gate] },
+    );
+    const progress: unknown[] = [];
+    parent.subscribe((event) => {
+      if (event.type === "tool_execution_update") progress.push(event.details);
+    });
+
+    const running = parent.run("delegate");
+    await reached;
+    expect(parent.messageChild("fg-1", "keep Y as it is")).toBe(true);
+    release();
+    await running;
+
+    expect(contextText(childScript.requests[1] as LlmContext)).toContain("keep Y as it is");
+    const result = contextText(parentScript.requests[1] as LlmContext);
+    expect(result).toContain("Did X and kept Y.");
+    expect(result).toContain("While it ran, the user messaged this subagent directly");
+    expect(result).toContain("keep Y as it is");
+    const sent = progress.find(
+      (details) => (details as { event?: { from?: string } } | undefined)?.event?.from === "user",
+    );
+    expect(JSON.stringify(sent)).toContain("keep Y as it is");
+    expect(parent.messageChild("fg-1", "too late")).toBe(false);
+  });
+
+  test("the user can stop a foreground child without ending the parent's run", async () => {
+    const { gate, reached } = gateTool();
+    const { parent, parentScript } = await setup(
+      [foreground(), text("Carrying on without it.")],
+      [call("gate-1", "gate", {}), text("never")],
+      { tools: [gate] },
+    );
+
+    const running = parent.run("delegate");
+    await reached;
+    expect(parent.stopBackgroundWork("fg-1")).toBe(true);
+    const result = await running;
+
+    expect(result.text).toBe("Carrying on without it.");
+    const seen = contextText(parentScript.requests[1] as LlmContext);
+    expect(seen).toContain("The user stopped this subagent (foreground work) before it finished");
+  });
+
+  test("a background child is reachable by its id and its result notes the message", async () => {
+    const { gate, release, reached } = gateTool();
+    const { parent, parentScript } = await setup(
+      [background(), text("Working meanwhile."), text("Integrated.")],
+      [call("gate-1", "gate", {}), text("Done with the change.")],
+      { tools: [gate] },
+    );
+
+    await parent.run("delegate in the background");
+    await reached;
+    const [id] = parent.backgroundWork;
+    expect(parent.messageChild(id as string, "use the new name")).toBe(true);
+    release();
+    await parent.waitForSettled();
+
+    const wake = contextText(parentScript.requests[2] as LlmContext);
+    expect(wake).toContain("Done with the change.");
+    expect(wake).toContain("use the new name");
+  });
+});

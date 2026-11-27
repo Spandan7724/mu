@@ -478,7 +478,8 @@ export interface FooterData {
   inputTokens?: number;
   outputTokens?: number;
   costUsd?: number;
-  backgroundTasks?: number;
+  // Running subagents and background shells; ↓ opens the panel that lists them.
+  running?: { subagents: number; shells: number };
   status?: string;
   // Present only while rendering an ephemeral side conversation: its notes and keys,
   // shown after the location and dropped from the end when the row is too narrow.
@@ -609,9 +610,15 @@ function statsParts(
   if (cost && data.costUsd !== undefined) {
     parts.push({ text: `$${data.costUsd.toFixed(2)}`, style: quiet });
   }
-  if (data.backgroundTasks && data.backgroundTasks > 0) {
-    parts.push({ text: `${data.backgroundTasks} bg`, style: quiet });
-  }
+  const running = [
+    ...(data.running?.subagents
+      ? [`${data.running.subagents} subagent${data.running.subagents === 1 ? "" : "s"}`]
+      : []),
+    ...(data.running?.shells
+      ? [`${data.running.shells} shell${data.running.shells === 1 ? "" : "s"}`]
+      : []),
+  ];
+  if (running.length > 0) parts.push({ text: `↓ ${running.join(" · ")}`, style: quiet });
   if (hint) parts.push({ text: hint, style: quiet });
   if (data.permissionMode) {
     const tone = data.permissionMode.tone;

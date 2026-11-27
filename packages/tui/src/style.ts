@@ -290,11 +290,6 @@ export const GLYPHS = {
   separator: "·",
   // Between two hunks of a diff, where unchanged lines are skipped.
   hunkGap: "⋮",
-  // The background block is the one bracketed region: it holds several tasks
-  // above the composer.
-  bracketOpen: "╭",
-  bracket: "│",
-  bracketClose: "╰",
   subagentSpinner: ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"],
 } as const;
 

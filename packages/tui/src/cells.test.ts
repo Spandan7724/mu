@@ -681,9 +681,11 @@ describe("components", () => {
     expect(lines).toEqual(["  ~/code/mu", "  claude-opus-5 · 0.4%/272k · ↑1.1k ↓11 · $0.14"]);
   });
 
-  test("footer shows background task count when present", () => {
-    const lines = visible(footer({ ...footerData, backgroundTasks: 2 }, 60, "none"));
-    expect(lines.at(-1)).toContain("2 bg");
+  test("footer shows running subagents and shells when present", () => {
+    const lines = visible(
+      footer({ ...footerData, running: { subagents: 3, shells: 1 } }, 80, "none"),
+    );
+    expect(lines.at(-1)).toContain("↓ 3 subagents · 1 shell");
   });
 
   test("footer shows live status in parentheses beside the directory", () => {

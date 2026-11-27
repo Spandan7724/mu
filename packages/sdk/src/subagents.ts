@@ -57,7 +57,8 @@ export interface SubagentProgressUpdate {
   event:
     | { type: "assistant_start" }
     | { type: "text_delta"; text: string }
-    | { type: "message"; message: AgentMessage };
+    // A user-role message after the brief says who sent it: the user, or the parent agent.
+    | { type: "message"; message: AgentMessage; from?: "user" | "parent" };
 }
 
 // A caller's choice for one role. Either field alone is allowed: a model alone keeps
@@ -221,6 +222,9 @@ interface BackgroundJob {
   answer: string;
   reported: number;
   undelivered: string[];
+  // What the user sent this subagent directly; the parent learns it with the result.
+  userMessages: string[];
+  userPending: string[];
   outcome?: SubagentOutcome;
   choice?: SubagentCallChoice;
   // The completion record while it waits in the parent's follow-up queue.
@@ -302,6 +306,7 @@ class SubagentManager {
           ...(ownModel ? { ownModel } : {}),
           event,
         } satisfies SubagentProgressUpdate);
+      let briefSeen = false;
       let pendingText = "";
       const flushText = () => {
         if (progressTimer) clearTimeout(progressTimer);
@@ -333,6 +338,11 @@ class SubagentManager {
               .map((block) => block.text)
               .join(""),
           );
+          if (briefSeen) {
+            flushText();
+            progress({ type: "message", message: event.message });
+          }
+          briefSeen = true;
         } else if (
           event.type === "message_end" &&
           (event.message.role === "assistant" || event.message.role === "toolResult")
@@ -418,11 +428,8 @@ class SubagentManager {
     if (ctx.signal.aborted) relay();
     let forward = (update: SubagentProgressUpdate) => ctx.update("", update);
     let backgrounded = false;
-    const done = this.launch(
-      job,
-      prompt,
-      (update) => forward(update),
-      () => (backgrounded ? job.id : undefined),
+    const done = this.launch(job, prompt, (update) => forward(update)).then((outcome) =>
+      job.stoppedBy === "user" && !backgrounded ? stoppedByUser(job, outcome) : outcome,
     );
     let finished = false;
     void done.then(
@@ -468,6 +475,8 @@ class SubagentManager {
       answer: "",
       reported: 0,
       undelivered: [],
+      userMessages: [],
+      userPending: [],
       resultRead: false,
       ended: new Promise((resolve) => {
         markEnded = resolve;
@@ -481,31 +490,54 @@ class SubagentManager {
     job: BackgroundJob,
     prompt: string,
     forward: (update: SubagentProgressUpdate) => void,
-    label: () => string | undefined = () => job.id,
   ): Promise<SubagentOutcome> {
     const progress = (_text: string, details?: unknown) => {
-      const update = details as SubagentProgressUpdate | undefined;
+      let update = details as SubagentProgressUpdate | undefined;
       if (update?.type !== "subagent-progress") return;
       if (update.event.type === "assistant_start") job.answer = "";
       else if (update.event.type === "text_delta") job.answer += update.event.text;
       else {
-        job.messages.push(update.event.message);
-        if (update.event.message.role === "assistant")
-          job.answer = messageText(update.event.message);
+        const { message } = update.event;
+        if (message.role === "user") {
+          const index = job.userPending.indexOf(messageText(message));
+          if (index !== -1) job.userPending.splice(index, 1);
+          update = {
+            ...update,
+            event: { ...update.event, from: index !== -1 ? "user" : "parent" },
+          };
+        }
+        job.messages.push(message);
+        if (message.role === "assistant") job.answer = messageText(message);
       }
       forward(update);
     };
-    return this.run(job.kind, job.description, prompt, job.controller.signal, progress, {
+    let release: (() => void) | undefined;
+    const outcome = this.run(job.kind, job.description, prompt, job.controller.signal, progress, {
       ...(job.choice ? { choice: job.choice } : {}),
       child: (child) => {
         job.child = child;
+        release = this.options.parent().registerChildControl([job.id, job.toolCallId], {
+          send: (text) => {
+            if (job.state !== "running" || !job.child?.isRunning) return false;
+            job.userMessages.push(text);
+            job.userPending.push(text);
+            job.undelivered.push(text);
+            job.child.send(text);
+            return true;
+          },
+          stop: () => {
+            job.stoppedBy ??= "user";
+            job.controller.abort();
+          },
+        });
       },
       delivered: (text) => {
         const index = job.undelivered.indexOf(text);
         if (index !== -1) job.undelivered.splice(index, 1);
       },
-      permissionLabel: label,
+      permissionLabel: job.description,
     });
+    return outcome.then((result) => withUserNotes(job, result)).finally(() => release?.());
   }
 
   private emitProgress(job: BackgroundJob, update: SubagentProgressUpdate): void {
@@ -1031,6 +1063,24 @@ function outcomeText(job: BackgroundJob): string {
       ? `\n\nMessages sent after the subagent stopped taking turns were not delivered:\n${job.undelivered.map((message) => `- ${clip(message, 200)}`).join("\n")}`
       : "";
   return `${text || "(no result)"}${undelivered}`;
+}
+
+// The parent learns what the user told its subagent, so a result that departs from
+// the brief reads as the user's change rather than a failure to follow it.
+function withUserNotes(job: BackgroundJob, outcome: SubagentOutcome): SubagentOutcome {
+  if (job.userMessages.length === 0) return outcome;
+  const note = `While it ran, the user messaged this subagent directly:\n${job.userMessages.map((message) => `- ${clip(message, 500)}`).join("\n")}`;
+  return { ...outcome, content: [...outcome.content, { type: "text", text: note }] };
+}
+
+function stoppedByUser(job: BackgroundJob, outcome: SubagentOutcome): SubagentOutcome {
+  const answer = job.answer.trim();
+  const text = `The user stopped this subagent (${job.description}) before it finished; it did not fail. Do not restart it unless they ask.${answer ? `\n\nIts last response:\n${clip(answer, 2_000)}` : ""}`;
+  return {
+    ...outcome,
+    content: [{ type: "text", text }, ...outcome.content.slice(1)],
+    isError: true,
+  };
 }
 
 function notificationText(job: BackgroundJob): string {

@@ -241,6 +241,13 @@ export interface BackgroundWork {
   stop: (reason: "user" | "session") => void;
 }
 
+// A running child agent the user can reach directly, foreground or background.
+export interface ChildControl {
+  // False when the child is not running a turn that can take a message.
+  send: (text: string) => boolean;
+  stop: () => void;
+}
+
 function userInput(input: string | UserContent[]): UserMessage {
   return typeof input === "string"
     ? userMessage(input)
@@ -354,6 +361,7 @@ export class Agent {
   // Profile-runtime tasks still running; they may change state outside any tool call.
   private readonly runningTasks = new Set<string>();
   private readonly backgroundCalls = new Map<string, AbortController>();
+  private readonly childControls = new Map<string, ChildControl>();
   private currentThinking: ThinkingLevel;
   // What the caller selected, before reconciling it with the model's levels.
   private requestedThinking: ThinkingLevel | undefined;
@@ -597,16 +605,36 @@ export class Agent {
     });
   }
 
-  // A user's request to stop one piece of background work by its label.
-  // Stops a background subagent or other tracked work by label, or a runtime task by id.
+  // A user's request to stop one piece of work: tracked background work by label,
+  // a running child by any id it registered, or a runtime task by id.
   stopBackgroundWork(label: string): boolean {
     for (const work of this.background.keys()) {
       if (work.label !== label) continue;
       work.stop("user");
       return true;
     }
+    const child = this.childControls.get(label);
+    if (child) {
+      child.stop();
+      return true;
+    }
     if (!this.runningTasks.has(label)) return false;
     return this.options.runtime?.stopTask?.(label) ?? false;
+  }
+
+  // Makes a running child reachable by each of `ids` until the returned function runs.
+  registerChildControl(ids: readonly string[], control: ChildControl): () => void {
+    for (const id of ids) this.childControls.set(id, control);
+    return () => {
+      for (const id of ids) {
+        if (this.childControls.get(id) === control) this.childControls.delete(id);
+      }
+    };
+  }
+
+  // A user's message to one running child, delivered before its next model call.
+  messageChild(id: string, text: string): boolean {
+    return this.childControls.get(id)?.send(text) ?? false;
   }
 
   // Idle with no background work left: what a one-shot caller waits for before

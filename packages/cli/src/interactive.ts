@@ -457,6 +457,7 @@ export async function runInteractive(
       onStopBackground: (id) => {
         agent.stopBackgroundWork(id);
       },
+      onMessageSubagent: (id, text) => agent.messageChild(id, text),
       onBackgroundTools: (toolCallIds) => {
         agent.backgroundToolCalls(toolCallIds);
       },
@@ -1855,7 +1856,7 @@ export async function runInteractive(
   agent.resize(terminal.columns, terminal.rows);
 
   const spinnerTimer = setInterval(() => {
-    if (app.isRunning || app.hasRunningSubagents) {
+    if (app.isRunning || app.hasRunningWork) {
       app.tickSpinner();
       paint();
     }

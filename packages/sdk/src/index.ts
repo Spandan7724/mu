@@ -84,6 +84,7 @@ export type {
   CheckpointActionData,
   CheckpointActionResult,
   ChildAgentOptions,
+  ChildControl,
   ForkResult,
   HaltReason,
   ManualCompactionResult,
