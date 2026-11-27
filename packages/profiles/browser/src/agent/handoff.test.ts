@@ -194,6 +194,22 @@ describeWithBrowser(
       expect(JSON.stringify(woken[0])).toContain(`dialog \\"Sign in\\" [${ref}] is gone`);
     });
 
+    test("a pop-up hidden in place (still its full size) counts as gone, named or not", async () => {
+      for (const named of [false, true]) {
+        const page = await run("navigate", { url: site.url("saved-jobs") });
+        const ref = named ? /- dialog "Sign in" \[ref=(e\d+)\]/.exec(page)?.[1] : undefined;
+        const tab = await profile.browser.activeTab();
+        const blocker = await pageBlocker(tab, ref);
+        expect(blocker).toBeDefined();
+        const { handoffs, woken } = harness();
+        handoffs.start(tab, "sign in", blocker);
+        await tab.session.send("Runtime.evaluate", {
+          expression: "document.getElementById('dismiss').click()",
+        });
+        await until(() => woken.length > 0);
+      }
+    });
+
     test("a page with nothing in the way gets no blocker, so only the address wakes the agent", async () => {
       await run("navigate", { url: site.url("sectioned-page") });
       expect(await pageBlocker(await profile.browser.activeTab(), undefined)).toBeUndefined();

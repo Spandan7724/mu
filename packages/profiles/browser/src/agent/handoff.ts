@@ -36,7 +36,7 @@ export interface Blocker {
 const BLOCKERS = `(() => {
   var shown = function (el) {
     var r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden";
+    return r.width > 0 && r.height > 0 && el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
   };
   var count = function (selector) {
     return Array.prototype.filter.call(document.querySelectorAll(selector), shown).length;
@@ -89,7 +89,7 @@ export async function pageBlocker(
           {
             objectId: target.objectId,
             functionDeclaration:
-              "function () { var r = this.getBoundingClientRect(); return this.isConnected && r.width > 0 && r.height > 0; }",
+              "function () { var r = this.getBoundingClientRect(); return this.isConnected && r.width > 0 && r.height > 0 && this.checkVisibility({ visibilityProperty: true, opacityProperty: true }); }",
             returnByValue: true,
           },
           { timeoutMs: PROBE_MS },
@@ -98,7 +98,8 @@ export async function pageBlocker(
       if (reply === null) return false;
       return reply === undefined ? undefined : reply.result.value === true;
     };
-    return (await present()) ? { what: label, present } : undefined;
+    // Not shown yet (still fading in): what the page shows instead is watched.
+    if (await present()) return { what: label, present };
   }
   const start = await countBlockers(tab, signal);
   if (!start) return undefined;

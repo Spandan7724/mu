@@ -3,6 +3,7 @@ import { hostOf } from "../actions/navigate.ts";
 import type { BrowserManager } from "../browser/manager.ts";
 import type { Tab } from "../browser/tabs.ts";
 import { CdpError, isCdpError } from "../cdp/connection.ts";
+import { siteOf } from "../page/network.ts";
 
 // Statuses that mean the site turned the browser away, not that the page is missing.
 const REFUSED = new Set([401, 403, 429, 503, 999]);
@@ -12,7 +13,7 @@ export function refusedStatus(tab: Tab | undefined): number | undefined {
   return status !== undefined && REFUSED.has(status) ? status : undefined;
 }
 
-// Once per document: what the server answered, and how often this host refused
+// Once per document: what the server answered, and how often this site refused
 // the session, so returning to a site that turns the browser away stops looking new.
 export function statusNote(
   browser: BrowserManager,
@@ -25,7 +26,7 @@ export function statusNote(
   tab.refusalNoted = documentId;
   if (!REFUSED.has(status)) return `note: the server answered this page with HTTP ${status}`;
   const host = hostOf(tab.url);
-  const count = browser.countRefusal(host);
+  const count = browser.countRefusal(siteOf(tab.url) ?? host);
   return count === 1
     ? `note: ${host} answered with HTTP ${status}: it refused this browser (a block or check page, not the content). Reloading or coming back will not change that; use another source, or hand off if a person can pass the check.`
     : `note: ${host} has refused this browser ${count} times this session (HTTP ${status}). Do not return to it in this task; use another source, or hand off if a person can pass the check.`;
@@ -43,7 +44,7 @@ export function stableText(text: string): string {
 
 function loopKey(result: ToolResult, tab: Tab | undefined): string {
   const status = refusedStatus(tab);
-  if (tab && status !== undefined) return `refused ${hostOf(tab.url)} ${status}`;
+  if (tab && status !== undefined) return `refused ${siteOf(tab.url) ?? hostOf(tab.url)} ${status}`;
   const text = result.content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
   return `${result.isError === true} ${Bun.hash(stableText(text)).toString(36)}`;
 }

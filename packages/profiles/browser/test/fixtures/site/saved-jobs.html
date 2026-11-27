@@ -12,12 +12,17 @@
     <label>Email <input type="email" id="email"></label>
     <label>Password <input type="password" id="password"></label>
     <button type="button" id="signin">Sign in</button>
+    <button type="button" id="dismiss">Dismiss</button>
   </div>
 </div>
 <script>
 document.getElementById('signin').addEventListener('click', () => {
   document.getElementById('popup').remove();
   document.querySelector('p').textContent = 'Signed in as Ada.';
+});
+// Dismissing only hides the pop-up; it keeps its size (LinkedIn).
+document.getElementById('dismiss').addEventListener('click', () => {
+  document.getElementById('popup').style.visibility = 'hidden';
 });
 </script>
 </body></html>
