@@ -509,7 +509,7 @@ describe("plan rendering", () => {
       "    ✓ read the renderer registry",
       "    ✓ add the plan cell",
       "    ✓ wire the coding renderer",
-      "    ▸ update the docs",
+      "    ❯ update the docs",
       "    ▹ add golden-line tests",
       "    ▹ run the full ci pass",
     ]);
@@ -522,7 +522,7 @@ describe("plan rendering", () => {
   test("completed work is struck through and dim, the live task is neither", () => {
     const lines = planCell({ items: plan }, colored);
     expect(lines[1]).toContain("[2;9mread the renderer registry");
-    expect(stripAnsi(lines[4] ?? "")).toContain("▸ update the docs");
+    expect(stripAnsi(lines[4] ?? "")).toContain("❯ update the docs");
     // Pending recedes without the strike: it is unstarted, not finished.
     expect(lines[5]).toContain("[2madd golden-line tests");
     expect(lines[5]).not.toContain("[2;9m");
@@ -532,7 +532,7 @@ describe("plan rendering", () => {
     const marks = visible(planCell({ items: plan }, plain))
       .slice(1)
       .map((line) => line.slice(4, 5));
-    expect(marks).toEqual(["✓", "✓", "✓", "▸", "▹", "▹"]);
+    expect(marks).toEqual(["✓", "✓", "✓", "❯", "▹", "▹"]);
   });
 
   test("an overlong plan folds its finished head and keeps what is left", () => {
@@ -552,7 +552,7 @@ describe("plan rendering", () => {
       "    plan · 8/14 done",
       "    … 7 done",
       "    ✓ finished step 8",
-      "    ▸ update the docs",
+      "    ❯ update the docs",
       "    ▹ remaining step 1",
       "    ▹ remaining step 2",
       "    ▹ remaining step 3",
@@ -740,8 +740,8 @@ describe("components", () => {
     const width = 20;
     const rule = "  ────────────────";
     expect(composerContentWidth(width)).toBe(18);
-    expect(composerBox(["  ▸ draft"], width, "none")).toEqual([rule, "  ▸ draft", rule]);
-    expect(composerBox(["  ▸ draft"], width, "truecolor")).toEqual([rule, "  ▸ draft", rule]);
+    expect(composerBox(["  ❯ draft"], width, "none")).toEqual([rule, "  ❯ draft", rule]);
+    expect(composerBox(["  ❯ draft"], width, "truecolor")).toEqual([rule, "  ❯ draft", rule]);
     expect(composerBox(["  $ test"], width, "none", "shell")).toEqual([
       "  ── shell ───────",
       "  $ test",
@@ -880,10 +880,10 @@ describe("components", () => {
       { label: "gpt-5.1" },
     ]);
     const lines = visible(list.render(60, "none"));
-    expect(lines[0]).toBe("  ▸ claude-opus-5 · most capable");
+    expect(lines[0]).toBe("  ❯ claude-opus-5 · most capable");
     expect(lines[1]).toBe("    gpt-5.1");
     list.move("down");
-    expect(visible(list.render(60, "none"))[1]).toBe("  ▸ gpt-5.1");
+    expect(visible(list.render(60, "none"))[1]).toBe("  ❯ gpt-5.1");
   });
 
   test("select list items can carry a mark, a tag and a detail row under the selection", () => {
@@ -904,7 +904,7 @@ describe("components", () => {
       { label: "xlsx", mark: { glyph: "○", style: { dim: true } }, muted: true },
     ]);
     expect(visible(list.render(60, "none"))).toEqual([
-      "  ▸ ● pdf · user .agents",
+      "  ❯ ● pdf · user .agents",
       "      Read and edit PDF files",
       "    ◐ docx · manual · user .agents",
       "    ○ xlsx",
@@ -916,7 +916,7 @@ describe("components", () => {
       { label: "implement a much longer first user prompt that cannot fit on one row" },
     ]);
     const [line] = visible(list.render(24, "none"));
-    expect(line).toBe("  ▸ implement a much lo…");
+    expect(line).toBe("  ❯ implement a much lo…");
     expect(stringWidth(line ?? "")).toBeLessThanOrEqual(24);
   });
 
@@ -1090,7 +1090,7 @@ describe("editor", () => {
     const editor = new Editor();
     editor.insert("one\r\ntwo\rthree");
     expect(editor.text).toBe("one\ntwo\nthree");
-    expect(editor.render(40, "none").map(stripAnsi)).toEqual(["  ▸ one", "    two", "    three "]);
+    expect(editor.render(40, "none").map(stripAnsi)).toEqual(["  ❯ one", "    two", "    three "]);
   });
 
   test("backspace removes a whole grapheme", () => {
@@ -1155,7 +1155,7 @@ describe("editor", () => {
     const editor = new Editor();
     editor.insert("x".repeat(100));
     const lines = editor.render(40, "none");
-    expect(stripAnsi(lines[0] ?? "")).toStartWith("  ▸ ");
+    expect(stripAnsi(lines[0] ?? "")).toStartWith("  ❯ ");
     for (const line of lines) expect(stringWidth(line)).toBeLessThanOrEqual(40);
   });
 
@@ -1217,13 +1217,13 @@ describe("style conformance", () => {
     const editor = new Editor();
     editor.setText("/model @src/a.ts");
     expect(stripAnsi(editor.render(60, "truecolor")[0] ?? "").trimEnd()).toBe(
-      "  ▸ /model @src/a.ts",
+      "  ❯ /model @src/a.ts",
     );
 
     const shell = new Editor();
     shell.setText("!rg --files @src");
     expect(stripAnsi(shell.render(60, "truecolor")[0] ?? "").trimEnd()).toBe(
-      "  ▸ !rg --files @src",
+      "  ❯ !rg --files @src",
     );
   });
 
@@ -1232,7 +1232,7 @@ describe("style conformance", () => {
     editor.setText("/model x\n/notacommand");
     editor.setOffset(3);
     const lines = editor.render(60, "truecolor");
-    expect(stripAnsi(lines.join("\n"))).toBe("  ▸ /model x\n    /notacommand");
+    expect(stripAnsi(lines.join("\n"))).toBe("  ❯ /model x\n    /notacommand");
     expect(lines[0]).toContain("\u001b[7m");
     expect(lines[1]).not.toContain("\u001b[");
   });

@@ -11,7 +11,7 @@ import { wrapText } from "./wrap.ts";
 
 const accent = (t: string, d: ColorDepth) => styleText(t, { accent: true }, d);
 const dim = (t: string, d: ColorDepth) => styleText(t, { dim: true }, d);
-const userMarker = (d: ColorDepth) => accent(GLYPHS.userMarker, d);
+const pointer = (d: ColorDepth) => accent(GLYPHS.pointer, d);
 export const BLOCK_CURSOR_ON = "\u001b[7m";
 const BLOCK_CURSOR_OFF = "\u001b[0m";
 
@@ -297,7 +297,7 @@ export class Editor {
     active = true,
     options: { marker?: string; firstLineHiddenPrefix?: number } = {},
   ): string[] {
-    const marker = `${options.marker ?? userMarker(depth)} `;
+    const marker = `${options.marker ?? pointer(depth)} `;
     const available = width - MARGIN.length - stringWidth(marker);
     const out: string[] = [];
     for (const [index, line] of this.lines.entries()) {
@@ -332,7 +332,7 @@ export class Editor {
   // Secret prompts keep the real value in the editor for normal cursor and
   // deletion behavior, but never render it (or add it to command history).
   renderMasked(width: number, depth: ColorDepth): string[] {
-    const marker = `${userMarker(depth)} `;
+    const marker = `${pointer(depth)} `;
     const available = width - MARGIN.length - 2;
     const flat = this.text.replace(/\n/g, "");
     const beforeCount = graphemes(flat.slice(0, this.offset)).length;
@@ -431,7 +431,7 @@ export class SelectList {
         : item.muted
           ? dim(safeLabel, depth)
           : safeLabel;
-      const marker = isSelected ? accent(GLYPHS.userMarker, depth) : " ";
+      const marker = isSelected ? accent(GLYPHS.pointer, depth) : " ";
       const description = descriptionText ? dim(descriptionText, depth) : "";
       const mark = item.mark ? `${styleText(item.mark.glyph, item.mark.style, depth)} ` : "";
       const tag = item.tag

@@ -1549,7 +1549,7 @@ describe("input handling", () => {
     expect(h.submitted).toEqual([]);
     expect(h.app.editor.text).toBe("one\ntwo\nthree");
     const rendered = stripAnsi(h.app.renderBottom().join("\n"));
-    expect(rendered).toContain("\n  ▸ one\n    two\n    three");
+    expect(rendered).toContain("\n  ❯ one\n    two\n    three");
   });
 
   test("a long pasted draft scrolls with the editor cursor", () => {
@@ -2633,7 +2633,7 @@ describe("renderer registry", () => {
     expect(lines).toEqual([
       "    plan · 1/3 done",
       "    ✓ add the plan cell",
-      "    ▸ update the docs",
+      "    ❯ update the docs",
       "    ▹ run the full ci pass",
     ]);
   });
@@ -2662,7 +2662,7 @@ describe("renderer registry", () => {
       )
       .map(stripAnsi);
 
-    expect(lines).toEqual(["    plan · 0/1 done", "    ▸ update the docs"]);
+    expect(lines).toEqual(["    plan · 0/1 done", "    ❯ update the docs"]);
   });
 
   test("a plan whose arguments are still streaming renders no partial list", () => {
@@ -3035,9 +3035,14 @@ describe("transcript review scrolling", () => {
     }
   };
   const visible = (app: App) => app.renderFrame().transcript.map(stripAnsi);
-  const longSession = (turns: number) => {
-    const { app } = harness();
+  const longSession = (
+    turns: number,
+    prelude?: (app: App) => void,
+    depth?: AppOptions["depth"],
+  ) => {
+    const { app } = harness({}, depth ? { depth } : {});
     app.setSize(60, 20);
+    prelude?.(app);
     for (let turn = 0; turn < turns; turn++) {
       app.handleEvent({
         type: "message_end",
@@ -3162,6 +3167,39 @@ describe("transcript review scrolling", () => {
     );
   });
 
+  test("an in-progress plan row higher up is not taken for the selection", () => {
+    const items = [{ content: "update the docs", status: "in_progress" }];
+    const app = longSession(
+      12,
+      (app) => {
+        app.handleEvent({
+          type: "tool_execution_start",
+          toolCallId: "p",
+          toolName: "todo",
+          args: { items },
+        });
+        app.handleEvent({
+          type: "tool_execution_end",
+          toolCallId: "p",
+          result: {
+            role: "toolResult",
+            toolCallId: "p",
+            toolName: "todo",
+            content: [{ type: "text", text: "[~] update the docs" }],
+            details: { items },
+            isError: false,
+            timestamp: 1,
+          },
+        });
+      },
+      "truecolor",
+    );
+    feed(app, "\u000f");
+    scroll(app, "up", 5);
+    press(app, "up");
+    expect(visible(app).at(-1)).toContain("❯ read f10.ts");
+  });
+
   test("a view on the bottom follows new rows; a scrolled view stays put", () => {
     const app = longSession(12);
     feed(app, "\u000f");
@@ -3223,7 +3261,7 @@ describe("superseded plans", () => {
     // The disclosure marker replaces the bracket's opening glyph; its task rail still closes.
     expect(screen).toContain("  › plan · 2/3 done");
     expect(screen).toContain("    ✓ task 1");
-    expect(screen).toContain("    ▸ task 3");
+    expect(screen).toContain("    ❯ task 3");
     // Three plans of three tasks would be twelve rows unfolded.
     expect(screen.filter((line) => line.includes("task 1"))).toHaveLength(2);
   });
@@ -3916,7 +3954,7 @@ describe("full-screen renderer", () => {
   test("a frame of the same height rewrites only the rows that changed", () => {
     const { screen, io, renderer, replays } = virtualSetup(8);
     const history = Array.from({ length: 20 }, (_, index) => `history ${index}`);
-    const managed = ["tool row", "status 0", "╭──────╮", "│ ▸    │", "╰──────╯", "footer"];
+    const managed = ["tool row", "status 0", "╭──────╮", "│ ❯    │", "╰──────╯", "footer"];
     renderer.renderNow({ transcript: history, managed, dirtyFrom: 0 });
     let bytes = 0;
     const write = io.write;

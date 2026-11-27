@@ -280,10 +280,11 @@ export function userBand(row: string, fill: number, depth: ColorDepth): string {
 }
 
 export const GLYPHS = {
-  userMarker: "▸",
+  // The prompt, and whatever is selected: a picker row or a review node.
+  pointer: "❯",
   ok: "✓",
   error: "✗",
-  // Not started yet: the hollow twin of the user marker.
+  // Not started yet.
   pending: "▹",
   bullet: "•",
   separator: "·",

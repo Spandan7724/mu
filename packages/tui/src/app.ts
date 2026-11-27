@@ -1702,7 +1702,9 @@ export class App {
             )
           : this.reviewRows();
       const limit = Math.max(1, (this.options.height ?? 24) - managed.length);
-      const selected = match?.row ?? rows.findIndex((line) => line.includes("❯"));
+      // Plan rows in progress share the glyph; only a selection is bold.
+      const pointer = styleText(GLYPHS.pointer, { accent: true, bold: true }, this.options.depth);
+      const selected = match?.row ?? rows.findIndex((line) => line.includes(pointer));
       const bottom = Math.max(0, rows.length - limit);
       let top = this.reviewAtBottom ? bottom : Math.min(this.reviewTop, bottom);
       if (this.reviewReveal && selected >= 0) {
@@ -2733,7 +2735,7 @@ export class App {
   private disclosureLines(lines: string[], expanded: boolean, selected: boolean): string[] {
     if (lines.length === 0) return [];
     const marker = styleText(
-      selected ? "❯" : expanded ? "⌄" : "›",
+      selected ? GLYPHS.pointer : expanded ? "⌄" : "›",
       {
         ...(selected ? { accent: true, bold: true } : { dim: true }),
       },
@@ -2791,7 +2793,7 @@ export class App {
     }
     const expanded = revealAll || item.expanded;
     const marker = styleText(
-      selectedId === item.id ? "❯" : expanded ? "⌄" : "›",
+      selectedId === item.id ? GLYPHS.pointer : expanded ? "⌄" : "›",
       {
         ...(selectedId === item.id ? { accent: true, bold: true } : { dim: true }),
       },
@@ -3189,7 +3191,7 @@ export class App {
       { accent: true, bold: true, underline: true },
       this.options.depth,
     )}${reopen}${line.slice(end)}`;
-    const marker = styleText("❯", { accent: true, bold: true }, this.options.depth);
+    const marker = styleText(GLYPHS.pointer, { accent: true, bold: true }, this.options.depth);
     return highlighted.startsWith(MARGIN)
       ? `${marker} ${highlighted.slice(MARGIN.length)}`
       : `${marker} ${highlighted}`;

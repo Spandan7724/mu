@@ -146,7 +146,7 @@ export function thinkingCell(
   const expandable = thinkingExpandable(text, ctx);
   const open = expandable && display.expanded === true;
   const marker = display.selected
-    ? styleText("❯", { accent: true, bold: true }, ctx.depth)
+    ? styleText(GLYPHS.pointer, { accent: true, bold: true }, ctx.depth)
     : expandable && !display.inert
       ? styleText(open ? "⌄" : "›", { dim: true }, ctx.depth)
       : " ";
@@ -310,7 +310,7 @@ export interface PlanCellOptions {
 
 const PLAN_MARKS: Record<PlanStatus, string> = {
   completed: GLYPHS.ok,
-  in_progress: GLYPHS.userMarker,
+  in_progress: GLYPHS.pointer,
   pending: GLYPHS.pending,
 };
 const PLAN_MARK_STYLES: Record<PlanStatus, Style> = {
@@ -332,7 +332,7 @@ const COMPACT_PLAN_ROWS = 8;
 
 //   plan · 3/6 done
 //   ✓ read the registry
-//   ▸ update the docs
+//   ❯ update the docs
 //   ▹ run the full ci pass
 export function planCell(options: PlanCellOptions, ctx: RenderContext): string[] {
   const { items, expanded } = options;
