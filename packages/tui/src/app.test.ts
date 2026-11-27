@@ -164,7 +164,7 @@ describe("fake-agent session", () => {
     for (const event of script) app.handleEvent(event);
     const visible = app.renderTranscript().map(stripAnsi);
 
-    expect(visible).toContain("  ▎ add retries");
+    expect(visible).toContain("   add retries");
     expect(visible).toContain("  › read src/api/client.ts · 142 lines");
     expect(visible.some((line) => line.startsWith("  mu  Done"))).toBe(true);
 
@@ -410,7 +410,7 @@ describe("fake-agent session", () => {
       const later = laterRows.join("\n");
       expect(later).toContain("⠙ consulting counsel Review parser · 12s");
       expect(later).not.toContain("· running");
-      const composer = laterRows.findIndex((line) => line.includes("╭"));
+      const composer = laterRows.findIndex((line) => line.startsWith("  ─"));
       expect(composer).toBeGreaterThan(0);
       expect(laterRows[composer - 1]).toBe("");
     } finally {
@@ -662,7 +662,7 @@ describe("fake-agent session", () => {
     const running = h.app.renderBottom().map(stripAnsi);
     const row = running.find((line) => line.includes("Compacting context")) ?? "";
     expect(row).toContain("installing checkpoint");
-    expect(running.indexOf(row)).toBeLessThan(running.findIndex((line) => line.includes("╭")));
+    expect(running.indexOf(row)).toBeLessThan(running.findIndex((line) => line.startsWith("  ─")));
     expect(running.join(" ").replace(/\s+/g, " ")).toContain("enter queue · esc cancel");
     feed(h.app, "continue after compaction\r");
     expect(h.followUps).toEqual(["continue after compaction"]);
@@ -754,7 +754,7 @@ describe("fake-agent session", () => {
     expect(app.renderTranscript("main").map(stripAnsi).join("\n")).not.toContain("bun test");
     const live = app.renderBottom().map(stripAnsi).join("\n");
     expect(live).toContain("╭ background · 1\n  │ running bun test · task_1 bg");
-    expect(live).toContain("  │ seven\n  ╰\n\n  ╭");
+    expect(live).toContain("  │ seven\n  ╰\n\n  ─");
     expect(live).toContain("running bun test · task_1 bg");
     expect(live).toContain("five");
     expect(live).toContain("seven");
@@ -823,7 +823,7 @@ describe("fake-agent session", () => {
     const close = live.findIndex((line) => line.trim() === "╰");
     expect(close).toBeGreaterThan(second);
     expect(live[close + 1]).toBe("");
-    expect(live[close + 2]).toStartWith("  ╭");
+    expect(live[close + 2]).toStartWith("  ─");
   });
 
   test("a running background task is selectable and expandable in activity mode", () => {
@@ -839,7 +839,7 @@ describe("fake-agent session", () => {
     feed(app, "\u000f");
     expect(app.currentMode).toBe("activity");
     let reviewRows = app.renderScreen().map(stripAnsi);
-    const composer = reviewRows.findIndex((line) => line.startsWith("  ╭"));
+    const composer = reviewRows.findIndex((line) => line.startsWith("  ─"));
     expect(reviewRows[composer - 1]).toBe("");
     let review = reviewRows.join("\n");
     expect(review).toContain("❯ running bun test · task_1 bg");
@@ -1317,7 +1317,7 @@ describe("input handling", () => {
     const h = harness();
     feed(h.app, "hello\r");
     expect(h.submitted).toEqual(["hello"]);
-    expect(h.app.renderTranscript().map(stripAnsi)).toContain("  ▎ hello");
+    expect(h.app.renderTranscript().map(stripAnsi)).toContain("   hello");
   });
 
   test("an immediate submitted message is reconciled with the durable user event", () => {
@@ -1327,8 +1327,8 @@ describe("input handling", () => {
       h.app
         .renderTranscript()
         .map(stripAnsi)
-        .filter((line) => line.includes("▎")),
-    ).toEqual(["  ▎ original"]);
+        .filter((line) => /^ {3}\S/.test(line)),
+    ).toEqual(["   original"]);
 
     h.app.handleEvent({
       type: "message_end",
@@ -1343,8 +1343,8 @@ describe("input handling", () => {
       h.app
         .renderTranscript()
         .map(stripAnsi)
-        .filter((line) => line.includes("▎")),
-    ).toEqual(["  ▎ rewritten by hook"]);
+        .filter((line) => /^ {3}\S/.test(line)),
+    ).toEqual(["   rewritten by hook"]);
   });
 
   test("a run that ends before accepting its submitted message removes the preview", () => {
@@ -1446,7 +1446,7 @@ describe("input handling", () => {
     pending = h.app.renderBottom().map(stripAnsi).join("\n");
     expect(pending).not.toContain("▹ same · steer");
     expect(pending).toContain("▹ same · follow-up");
-    expect(h.app.renderScreen().map(stripAnsi)).toContain("  ▎ same · steered");
+    expect(h.app.renderScreen().map(stripAnsi)).toContain("   same · steered");
   });
 
   test("alt+up restores only the newest queued message for editing", () => {
@@ -1515,7 +1515,7 @@ describe("input handling", () => {
 
     const bottom = h.app.renderBottom().map(stripAnsi);
     const first = bottom.findIndex((row) => row.startsWith("  ▹ then update"));
-    const box = bottom.findIndex((row) => row.startsWith("  ╭"));
+    const box = bottom.findIndex((row) => row.startsWith("  ─"));
     expect(first).toBeGreaterThan(-1);
     expect(box).toBeGreaterThan(first + 1);
     expect(bottom[box - 1]).toBe("");
@@ -1540,9 +1540,7 @@ describe("input handling", () => {
     expect(h.submitted).toEqual([]);
     expect(h.app.editor.text).toBe("one\ntwo\nthree");
     const rendered = stripAnsi(h.app.renderBottom().join("\n"));
-    expect(rendered).toContain("│ ▸ one");
-    expect(rendered).toContain("│   two");
-    expect(rendered).toContain("│   three");
+    expect(rendered).toContain("\n  ▸ one\n    two\n    three");
   });
 
   test("a long pasted draft scrolls with the editor cursor", () => {
@@ -1758,13 +1756,13 @@ describe("input handling", () => {
     feed(h.app, "!");
     expect(h.app.isShellMode).toBe(true);
     let shell = h.app.renderBottom().map(stripAnsi).join("\n");
-    expect(shell).toContain("╭─ shell ");
-    expect(shell).toContain("│ $ ");
+    expect(shell).toContain("  ── shell ");
+    expect(shell).toContain("\n  $ ");
     expect(shell).toContain("enter run · esc cancel");
 
     feed(h.app, "printf ok");
     shell = h.app.renderBottom().map(stripAnsi).join("\n");
-    expect(shell).toContain("│ $ printf ok");
+    expect(shell).toContain("\n  $ printf ok");
     expect(shell).not.toContain("!printf ok");
 
     feed(h.app, "\r");
@@ -1834,8 +1832,8 @@ describe("approval overlay", () => {
     const rendered = h.app.renderBottom().map(stripAnsi);
     for (const commandLine of ["python3 - <<'PY'", "print('hello')", "PY"]) {
       const row = rendered.find((line) => line.includes(commandLine));
-      expect(row).toStartWith("  │ ");
-      expect(row).toEndWith("│");
+      expect(row).toStartWith("  ");
+      expect(row).not.toContain("│");
     }
     for (const line of rendered) {
       expect(line).not.toContain("\n");
@@ -2562,7 +2560,7 @@ describe("renderer registry", () => {
     const above = (rows: string[]) =>
       rows.slice(
         0,
-        rows.findIndex((row) => row.startsWith("  ╭")),
+        rows.findIndex((row) => row.startsWith("  ─")),
       );
     expect(above(app.renderScreen().map(stripAnsi))).toEqual([
       "  mu  Editing.",
@@ -5455,7 +5453,7 @@ describe("side conversations", () => {
     app.setWidth(40);
     expect(app.renderTranscript()).toEqual([]);
     const bottom = app.renderBottom().map(stripAnsi);
-    expect(bottom.some((line) => line.startsWith("  ╭─ side ─"))).toBe(true);
+    expect(bottom.some((line) => line.startsWith("  ── side ─"))).toBe(true);
     for (const line of bottom) expect(line.length).toBeLessThanOrEqual(40);
     expect(bottom.at(-2)).toBe("  ~/code/mu · ctrl+b main · esc close");
 
@@ -5744,7 +5742,7 @@ describe("transcript spacing", () => {
     const rows = app.renderScreen().map(stripAnsi);
     return rows.slice(
       0,
-      rows.findIndex((row) => row.startsWith("  ╭")),
+      rows.findIndex((row) => row.startsWith("  ─")),
     );
   };
   const thinking = (text: string, reply?: string) => ({
@@ -5812,7 +5810,7 @@ describe("transcript spacing", () => {
     app.appendTranscript(["", "", "  Exported to notes.md", "", ""]);
 
     expect(above(app)).toEqual([
-      "  ▎ fix it",
+      "   fix it",
       "",
       "    thinking · Reading the code",
       "  › Explored 1 file, 1 search, 1 web search",
@@ -5876,7 +5874,7 @@ describe("transcript spacing", () => {
     hit(app, "return");
     hit(app, "escape");
     expect(above(app)).toEqual([
-      "  ▎ why",
+      "   why",
       "",
       "  ⌄ thinking",
       "    Weighing it",
@@ -5909,7 +5907,7 @@ describe("transcript spacing", () => {
       delta: { kind: "thinking_delta", contentIndex: 0, text: "Weighing" },
     } as never);
     expect(above(app)).toEqual([
-      "  ▎ fix it",
+      "   fix it",
       "",
       "  › read a.ts · 1 line",
       "",
@@ -5955,7 +5953,7 @@ describe("transcript spacing", () => {
 
     expect(above(app)).toEqual(live);
     expect(live).toEqual([
-      "  ▎ why",
+      "   why",
       "",
       "  › read a.ts · 1 line",
       "",

@@ -51,11 +51,19 @@ const visible = (lines: string[]) => lines.map(stripAnsi);
 describe("transcript cells (golden lines)", () => {
   test("user turn", () => {
     expect(visible(userCell("add retry logic to the api client", plain))).toEqual([
-      "  ▎ add retry logic to the api client",
+      "   add retry logic to the api client",
     ]);
   });
 
-  test("the user edge runs down wrapped rows and rows after a newline alike", () => {
+  test("a user turn is a band with no glyph, so copying it yields only its text", () => {
+    const [row] = userCell("add retries", { ...plain, depth: "truecolor" });
+    expect(row).toContain("\u001b[48;2;44;44;47m");
+    expect(row).toEndWith("\u001b[K\u001b[0m");
+    expect(visible([row ?? ""])).toEqual(["   add retries"]);
+    expect(userCell("add retries", { ...plain, depth: "ansi16" })[0]).not.toContain("\u001b[48");
+  });
+
+  test("wrapped rows and rows after a newline share the user turn's column", () => {
     expect(
       visible(
         userCell("fix the jitter and add a regression test\ndon't touch the api", {
@@ -63,7 +71,7 @@ describe("transcript cells (golden lines)", () => {
           width: 30,
         }),
       ),
-    ).toEqual(["  ▎ fix the jitter and add a", "  ▎ regression test", "  ▎ don't touch the api"]);
+    ).toEqual(["   fix the jitter and add a", "   regression test", "   don't touch the api"]);
   });
 
   test("agent turn hangs continuation lines under the label", () => {
@@ -651,26 +659,19 @@ describe("components", () => {
     expect(formatCwdForFooter("/srv/mu", "/home/test")).toBe("/srv/mu");
   });
 
-  test("composer content is enclosed by a width-safe box", () => {
+  test("composer content sits between width-safe rules and shares no row with them", () => {
     const width = 20;
-    expect(composerContentWidth(width)).toBe(14);
-    expect(composerBox(["  ▸ draft"], width, "none")).toEqual([
-      "  ╭──────────────╮",
-      "  │ ▸ draft      │",
-      "  ╰──────────────╯",
-    ]);
-    expect(composerBox(["  ▸ draft"], width, "truecolor")).toEqual([
-      "  ╭──────────────╮",
-      "  │ ▸ draft      │",
-      "  ╰──────────────╯",
-    ]);
+    const rule = "  ────────────────";
+    expect(composerContentWidth(width)).toBe(18);
+    expect(composerBox(["  ▸ draft"], width, "none")).toEqual([rule, "  ▸ draft", rule]);
+    expect(composerBox(["  ▸ draft"], width, "truecolor")).toEqual([rule, "  ▸ draft", rule]);
     expect(composerBox(["  $ test"], width, "none", "shell")).toEqual([
-      "  ╭─ shell ──────╮",
-      "  │ $ test       │",
-      "  ╰──────────────╯",
+      "  ── shell ───────",
+      "  $ test",
+      rule,
     ]);
     const multiline = composerBox(["  first\nsecond"], width, "none");
-    expect(multiline).toEqual(["  ╭──────────────╮", "  │ first second │", "  ╰──────────────╯"]);
+    expect(multiline).toEqual([rule, "  first second", rule]);
     for (const line of multiline) {
       expect(line).not.toContain("\n");
       expect(stringWidth(line)).toBeLessThanOrEqual(width);
@@ -717,7 +718,7 @@ describe("components", () => {
 
   test("a delivered steer keeps the user edge and a dim note", () => {
     expect(visible(userCell("check jitter first", plain, { note: "steered" }))).toEqual([
-      "  ▎ check jitter first · steered",
+      "   check jitter first · steered",
     ]);
   });
 

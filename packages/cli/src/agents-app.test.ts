@@ -288,15 +288,15 @@ describe("AgentsApp", () => {
     expect(cb.calls).toEqual(["dispatch:new task"]);
   });
 
-  test("dashboard uses the shared rounded composer and two-row footer", () => {
+  test("dashboard uses the shared composer and two-row footer", () => {
     const cb = callbacks();
     const app = new AgentsApp(80, 24, "none", cb.value);
     app.setFooterCwd("~/code/mu");
     app.setDispatchModels([{ label: "openai/gpt-5.6-terra" }], "openai/gpt-5.6-terra");
 
     const lines = app.render().map(stripAnsi);
-    expect(lines.some((line) => line.startsWith("  ╭") && line.endsWith("╮"))).toBe(true);
-    expect(lines.some((line) => line.startsWith("  ╰") && line.endsWith("╯"))).toBe(true);
+    expect(lines.filter((line) => /^ {2}─+$/.test(line)).length).toBeGreaterThanOrEqual(2);
+    expect(lines.some((line) => /[╭╰│]/.test(line))).toBe(false);
     expect(lines.at(-2)).toBe("  ~/code/mu");
     expect(lines.at(-1)).toContain("openai/gpt-5.6-terra · enter dispatch/attach");
     expect(lines.at(-1)).not.toContain("0.0%/0");

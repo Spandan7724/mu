@@ -67,6 +67,7 @@ import {
   MARGIN,
   stripAnsi,
   styleText,
+  userBandOpen,
 } from "./style.ts";
 import { graphemes, stringWidth, truncateToWidth } from "./width.ts";
 import { terminalRows, wrapText } from "./wrap.ts";
@@ -3180,11 +3181,14 @@ export class App {
   private highlightSearchMatch(line: string, match: ActivitySearchMatch): string {
     const start = rawOffsetAtVisible(line, match.start);
     const end = rawOffsetAtVisible(line, match.start + match.length);
+    // The match's reset would end a user band early; reopen it after the match.
+    const band = userBandOpen(this.options.depth);
+    const reopen = band && line.includes(band) ? band : "";
     const highlighted = `${line.slice(0, start)}${styleText(
       line.slice(start, end),
       { accent: true, bold: true, underline: true },
       this.options.depth,
-    )}${line.slice(end)}`;
+    )}${reopen}${line.slice(end)}`;
     const marker = styleText("❯", { accent: true, bold: true }, this.options.depth);
     return highlighted.startsWith(MARGIN)
       ? `${marker} ${highlighted.slice(MARGIN.length)}`

@@ -16,6 +16,7 @@ import {
   mutateShimmer,
   type Style,
   styleText,
+  userBand,
 } from "./style.ts";
 import { stringWidth, truncateToWidth } from "./width.ts";
 import { wrapText } from "./wrap.ts";
@@ -54,7 +55,7 @@ function body(ctx: RenderContext): number {
   return Math.max(20, ctx.width - MARGIN.length);
 }
 
-// ▎ user input, the edge on every row
+// User input on a band; no glyph shares its rows, so a copied prompt is only its text.
 export interface UserCellOptions {
   // Dim metadata after the text, such as `steered`.
   note?: string;
@@ -75,13 +76,13 @@ export function userCell(
     queued ? dim(line, ctx.depth) : styleText(line, { user: true }, ctx.depth);
   const lines = (queued ? safe + suffix : safe).split("\n").map(paint).join("\n");
   const content = queued || !suffix ? lines : lines + dim(suffix, ctx.depth);
-  const rows = wrapText(content, body(ctx) - 2);
   if (queued) {
     const marker = `${dim(GLYPHS.pending, ctx.depth)} `;
-    return rows.map((line, i) => MARGIN + (i === 0 ? marker : "  ") + line);
+    return wrapText(content, body(ctx) - 2).map(
+      (line, i) => MARGIN + (i === 0 ? marker : "  ") + line,
+    );
   }
-  const edge = `${styleText(GLYPHS.userEdge, { user: true }, ctx.depth)} `;
-  return rows.map((line) => MARGIN + edge + line);
+  return wrapText(content, body(ctx) - 1).map((line) => MARGIN + userBand(` ${line}`, ctx.depth));
 }
 
 // mu  agent text, hanging indent under the label

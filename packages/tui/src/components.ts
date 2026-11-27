@@ -629,13 +629,14 @@ export function composerRule(width: number, depth: ColorDepth): string {
   return MARGIN + dim("─".repeat(Math.max(0, width - MARGIN.length * 2)), depth);
 }
 
+// Content rows carry their own margin and end one margin short of the edge, where
+// the rules end. No glyph shares a content row, so native selection copies only text.
 export function composerContentWidth(width: number): number {
-  return Math.max(8, composerOuterWidth(width) - 2);
+  return Math.max(8, width - MARGIN.length);
 }
 
 export function composerBoxBottom(width: number, _depth: ColorDepth): string {
-  const outerWidth = composerOuterWidth(width);
-  return `${MARGIN}╰${"─".repeat(outerWidth - 2)}╯`;
+  return MARGIN + "─".repeat(composerOuterWidth(width));
 }
 
 export function composerBox(
@@ -645,17 +646,17 @@ export function composerBox(
   title?: string,
 ): string[] {
   const outerWidth = composerOuterWidth(width);
-  const contentWidth = outerWidth - 2;
-  const label = title ? truncateToWidth(title, Math.max(0, contentWidth - 3)) : "";
+  const label = title ? truncateToWidth(title, Math.max(0, outerWidth - 4)) : "";
   const top = label
-    ? `${MARGIN}╭─ ${label} ${"─".repeat(Math.max(0, contentWidth - stringWidth(label) - 3))}╮`
-    : `${MARGIN}╭${"─".repeat(contentWidth)}╮`;
+    ? `${MARGIN}── ${label} ${"─".repeat(Math.max(0, outerWidth - stringWidth(label) - 4))}`
+    : composerBoxBottom(width, depth);
+  const contentWidth = composerContentWidth(width);
   const body = lines.map((line) => {
     const physical = line.replace(/[\r\n]/g, " ");
-    const inset = physical.startsWith(MARGIN) ? physical.slice(1) : physical;
-    const clipped = truncateToWidth(inset, contentWidth);
-    const padding = " ".repeat(Math.max(0, contentWidth - stringWidth(clipped)));
-    return `${MARGIN}│${clipped}${padding}│`;
+    return truncateToWidth(
+      physical.startsWith(MARGIN) ? physical : MARGIN + physical,
+      contentWidth,
+    );
   });
   return [top, ...body, composerBoxBottom(width, depth)];
 }

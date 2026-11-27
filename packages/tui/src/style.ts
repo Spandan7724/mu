@@ -38,6 +38,9 @@ const HEADING_256 = ACCENT_256;
 // and stays apart from `mu`, which keeps the full accent.
 const USER_RGB = [108, 224, 209] as const;
 const USER_256 = 116;
+// The user turn's band: the dark background lifted slightly toward white.
+const USER_BAND_RGB = [44, 44, 47] as const;
+const USER_BAND_256 = 236;
 const LINK_RGB = [59, 130, 246] as const;
 const LINK_256 = 69;
 const CODE_RGB = [212, 212, 212] as const;
@@ -218,10 +221,23 @@ export function styleText(text: string, style: Style, depth: ColorDepth): string
   return `${ESC}${codes.join(";")}m${text}${RESET}`;
 }
 
+// Opens the user band, or "" where background colours are unavailable.
+export function userBandOpen(depth: ColorDepth): string {
+  if (depth === "truecolor") return `${ESC}48;2;${USER_BAND_RGB.join(";")}m`;
+  if (depth === "ansi256") return `${ESC}48;5;${USER_BAND_256}m`;
+  return "";
+}
+
+// Paints a row on the user band. Erase-to-end-of-line carries the band to the
+// terminal edge without writing cells, so native selection copies only the text.
+export function userBand(row: string, depth: ColorDepth): string {
+  const open = userBandOpen(depth);
+  if (!open) return row;
+  return `${open}${row.replaceAll(RESET, RESET + open)}${ESC}K${RESET}`;
+}
+
 export const GLYPHS = {
   userMarker: "▸",
-  // Runs down every row of a user turn in the transcript.
-  userEdge: "▎",
   ok: "✓",
   error: "✗",
   // Not started yet: the hollow twin of the user marker.
@@ -231,7 +247,7 @@ export const GLYPHS = {
   // Between two hunks of a diff, where unchanged lines are skipped.
   hunkGap: "⋮",
   // The background block is the one bracketed region: it holds several tasks
-  // above the composer, and its rounded corners echo the composer's.
+  // above the composer.
   bracketOpen: "╭",
   bracket: "│",
   bracketClose: "╰",
