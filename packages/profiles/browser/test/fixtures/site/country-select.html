@@ -22,20 +22,40 @@ body{font-family:sans-serif;margin:20px}
   <label id="region-label" for="region">Region</label>
   <div class="control"><span class="value" id="region-value"></span><input id="region" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-labelledby="region-label" autocomplete="off"></div>
 </div>
+<!-- Fields that show their choice shortened: a dial code, a state code. -->
+<div class="field">
+  <label id="dial-label" for="dial">Phone country</label>
+  <div class="control"><span class="value" id="dial-value"></span><input id="dial" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-labelledby="dial-label" autocomplete="off"></div>
+</div>
+<div class="field">
+  <label id="state-label" for="state">State</label>
+  <div class="control"><span class="value" id="state-value"></span><input id="state" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-labelledby="state-label" autocomplete="off"></div>
+</div>
+<!-- Shows "Select..." whenever nothing is chosen and the list is closed. -->
+<div class="field">
+  <label id="size-label" for="size">Size</label>
+  <div class="control"><span class="value" id="size-value"></span><input id="size" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-labelledby="size-label" autocomplete="off"></div>
+</div>
 <span class="sr" aria-live="polite" id="live"></span>
 <script>
-function combo(id, choices, tiny) {
+function combo(id, choices, tiny, options = {}) {
   const input = document.getElementById(id);
   const value = document.getElementById(`${id}-value`);
   let menu;
+  let chosen = '';
+  const placeholder = () => {
+    if (options.placeholder && !chosen) value.textContent = menu ? '' : options.placeholder;
+  };
   const close = () => {
     menu?.remove(); menu = undefined;
     input.setAttribute('aria-expanded', 'false');
     input.removeAttribute('aria-controls');
+    placeholder();
   };
   const render = () => {
     if (!menu) {
       menu = document.createElement('div');
+      if (options.placeholder && !chosen) value.textContent = '';
       menu.className = 'menu';
       input.closest('.field').after(menu);
     }
@@ -48,10 +68,13 @@ function combo(id, choices, tiny) {
       if (tiny.includes(choice)) option.className = 'tiny';
       option.addEventListener('mousedown', (e) => {
         e.preventDefault();
-        value.textContent = choice;
+        chosen = choice;
+        value.textContent = options.shows ? options.shows(choice) : choice;
         input.value = '';
         close();
       });
+      // Some lists close on any click but choose only on a real press.
+      if (options.placeholder) option.addEventListener('click', () => close());
       menu.firstChild.appendChild(option);
     }
     document.getElementById('live').textContent = shown.length ? `option ${shown[0]} focused, 1 of ${shown.length}` : '';
@@ -65,5 +88,9 @@ function combo(id, choices, tiny) {
 }
 combo('country', ['Canada', 'Mexico', 'United Kingdom', 'US'], []);
 combo('region', ['North America', 'EU'], ['EU']);
+combo('dial', ['India +91', 'United States +1'], [], { shows: (c) => `🇺🇸 ${c.split(' ').pop()}` });
+combo('state', ['California', 'New York'], [], { shows: (c) => ({ California: 'CA', 'New York': 'NY' })[c] });
+combo('size', ['Medium', 'XL'], ['XL'], { placeholder: 'Select...' });
+document.getElementById('size-value').textContent = 'Select...';
 </script>
 </body></html>

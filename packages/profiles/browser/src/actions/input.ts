@@ -582,6 +582,23 @@ export function rankChoices(names: string[], wanted: string): string[] {
     .map((entry) => entry.name);
 }
 
+// A field that shows its choice shortened: a dial code ("+1" for "United States +1"),
+// a flag and code, an abbreviation ("CA" for "California", "US" for "United States").
+// Every word shown must come from the option, so a placeholder coming back never counts.
+export function shortFormOf(shown: string, option: string): boolean {
+  const words = loose(shown).split(" ").filter(Boolean);
+  const optionWords = loose(option).split(" ").filter(Boolean);
+  const abbreviation = initials(option);
+  return (
+    words.length > 0 &&
+    words.every(
+      (word) =>
+        word === abbreviation ||
+        optionWords.some((own) => own === word || (word.length >= 2 && own.startsWith(word))),
+    )
+  );
+}
+
 // Visible text outside option lists and live regions ("option X focused" names an
 // option that is not chosen): where a custom dropdown shows its choice, in its own box
 // (react-select) or elsewhere on the page. Typed text is a value, not a text node.
@@ -646,7 +663,8 @@ async function clickOption(
     after.mentions > before.mentions ||
     loose(after.text).includes(name) ||
     loose(after.hidden).includes(name) ||
-    (after.value !== before.value && loose(after.value).includes(name));
+    (after.value !== before.value && loose(after.value).includes(name)) ||
+    (loose(after.text) !== loose(before.text) && shortFormOf(after.text, option.name));
   if (took) return clicked;
   // Typed text that equals the option reads the same chosen or not; text the field
   // drops when it loses focus was never chosen (react-select).

@@ -492,13 +492,43 @@ describeWithBrowser("browser actions on the fixture site (real headless Chrome)"
     expect(fine.text).toStartWith('selected "North America" in combobox "Region"');
   });
 
+  test("a field that shows its choice shortened (dial code, state code) counts as taken", async () => {
+    await open("country-select");
+    const dial = await run("select", {
+      ref: refIn(page, "combobox", "Phone country"),
+      options: ["United States +1"],
+    });
+    expect(dial.text).toStartWith('selected "United States +1" in combobox "Phone country"');
+    await open("country-select");
+    const state = await run("fill_form", {
+      fields: [{ ref: refIn(page, "combobox", "State"), value: "California" }],
+    });
+    expect(state.text).toStartWith('filled 1 field (combobox "State"');
+    const shown = await profile.browser.activeTab().then((tab) =>
+      tab.session.send("Runtime.evaluate", {
+        expression:
+          "[document.getElementById('dial-value').textContent, document.getElementById('state-value').textContent].join('|')",
+        returnByValue: true,
+      }),
+    );
+    expect(shown.result.value).toBe("|CA");
+  });
+
+  test("a placeholder coming back after an ignored click is not taken for the choice", async () => {
+    await open("country-select");
+    const ignored = await run("select", { ref: refIn(page, "combobox", "Size"), options: ["XL"] });
+    expect(ignored.result.isError).toBe(true);
+    expect(ignored.text).toStartWith('clicked option "XL" but combobox "Size"');
+    expect(ignored.text).toContain('did not take it (it shows "Select...")');
+  });
+
   test("click refuses to script-click an option that has no box instead of reporting success", async () => {
     await open("country-select");
     await run("type", { ref: refIn(page, "combobox", "Region"), text: "E" });
     const clicked = await run("click", { ref: refIn(page, "option", "EU") });
     expect(clicked.result.isError).toBe(true);
     expect(clicked.text).toStartWith(
-      'option "EU" [e4] is not shown (its list is closed or scrolled away)',
+      'option "EU" [e7] is not shown (its list is closed or scrolled away)',
     );
     expect(clicked.text).not.toContain("via JavaScript");
   });
