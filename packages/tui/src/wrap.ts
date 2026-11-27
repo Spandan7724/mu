@@ -132,9 +132,32 @@ function renderTokens(tokens: Token[]): string {
   return out;
 }
 
+const ERASE_TO_EDGE = "\u001b[K";
+
+// Erase-to-end-of-line paints the rest of a row in the style active where it
+// appears (the user band). It belongs to the row, not to a position in the text,
+// so it is lifted out before wrapping and closes every row the line becomes.
+function takeEdgeFill(line: string): { line: string; fill: string } {
+  const at = line.indexOf(ERASE_TO_EDGE);
+  if (at === -1) return { line, fill: "" };
+  let active = "";
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: parsing terminal output requires it
+  for (const [code] of line.slice(0, at).matchAll(/\u001b\[[0-9;]*m/g)) {
+    active = code === RESET ? "" : active + code;
+  }
+  const rest = line.slice(0, at) + line.slice(at + ERASE_TO_EDGE.length);
+  return { line: rest, fill: active && `${active}${ERASE_TO_EDGE}${RESET}` };
+}
+
 // Word-wraps at a cell width, preserving ANSI styles across the break.
 // Words longer than the width are hard-broken rather than overflowing.
 export function wrapLine(line: string, width: number, indent = ""): string[] {
+  const { line: text, fill } = takeEdgeFill(line);
+  const rows = wrapPlain(text, width, indent);
+  return fill ? rows.map((row) => row + fill) : rows;
+}
+
+function wrapPlain(line: string, width: number, indent: string): string[] {
   if (width <= 0) return [line];
   const indentWidth = stringWidth(indent);
   const usable = Math.max(1, width - indentWidth);

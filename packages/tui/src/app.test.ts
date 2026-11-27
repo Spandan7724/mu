@@ -14,7 +14,7 @@ import {
   subagentRenderers,
 } from "./registry.ts";
 import { FullScreenRenderer, type RenderFrame } from "./renderer.ts";
-import { stripAnsi, styleText } from "./style.ts";
+import { stripAnsi, styleText, userBandOpen } from "./style.ts";
 import { Terminal, type TerminalIo } from "./terminal.ts";
 import { stringWidth } from "./width.ts";
 import { terminalRows } from "./wrap.ts";
@@ -1318,6 +1318,13 @@ describe("input handling", () => {
     feed(h.app, "hello\r");
     expect(h.submitted).toEqual(["hello"]);
     expect(h.app.renderTranscript().map(stripAnsi)).toContain("   hello");
+  });
+
+  test("a submitted message's band reaches the row's edge on screen", () => {
+    const { app } = harness({}, { depth: "truecolor" });
+    feed(app, "hello\r");
+    const row = app.renderTranscript().find((line) => stripAnsi(line) === "   hello");
+    expect(row).toEndWith(`${userBandOpen("truecolor")}\u001b[K\u001b[0m`);
   });
 
   test("an immediate submitted message is reconciled with the durable user event", () => {

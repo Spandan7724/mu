@@ -110,6 +110,24 @@ describe("wrapping", () => {
   });
 });
 
+describe("edge fill", () => {
+  const band = "\u001b[48;5;236m";
+  const fill = `${band}\u001b[K\u001b[0m`;
+
+  test("erase-to-end-of-line survives layout and keeps the style it was written in", () => {
+    const line = `  ${band} hello\u001b[0m${band}\u001b[K\u001b[0m`;
+    const [row] = terminalRows([line], 80);
+    expect(row).toEndWith(fill);
+    expect(stripAnsi(row ?? "")).toBe("   hello");
+  });
+
+  test("every row of a wrapped line carries the fill", () => {
+    const rows = wrapLine(`${band}one two three four\u001b[K\u001b[0m`, 9);
+    expect(rows.map((row) => stripAnsi(row).trimEnd())).toEqual(["one two", "three", "four"]);
+    for (const row of rows) expect(row).toEndWith(fill);
+  });
+});
+
 describe("hyperlinks", () => {
   const url = `https://auth.example.com/authorize?${"a".repeat(120)}`;
 
