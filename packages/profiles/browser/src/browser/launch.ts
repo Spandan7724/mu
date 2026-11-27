@@ -27,6 +27,9 @@ export interface LaunchOptions {
 
 export const LAUNCH_LOG = "mu-browser.log";
 
+// Flags mu sets itself, which extra flags must not replace.
+const OWN_FLAGS = /^--(enable-automation|remote-debugging-|user-data-dir)/;
+
 // Never --enable-automation: it changes the fingerprint and makes Google refuse sign-in.
 export function managedArgs(options: {
   userDataDir: string;
@@ -52,7 +55,7 @@ export function managedArgs(options: {
     "--test-type",
     `--window-size=${options.viewport.width},${options.viewport.height}`,
     ...(options.headless ? ["--headless=new"] : []),
-    ...(options.args ?? []).filter((arg) => arg !== "--enable-automation"),
+    ...(options.args ?? []).filter((arg) => !OWN_FLAGS.test(arg)),
   ];
 }
 

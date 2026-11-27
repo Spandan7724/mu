@@ -202,6 +202,62 @@ describeWithBrowser("BrowserManager in real headless Chrome", () => {
     rmSync(headedDir, { recursive: true, force: true });
   });
 
+  test("extra launch flags reach the browser, and a session asking for other flags relaunches it", async () => {
+    const proxied: string[] = [];
+    // Answers every request itself, so a page loads only if it came through the proxy.
+    const proxy = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (request) => {
+        proxied.push(request.url);
+        return new Response("<title>via proxy</title><h1>served by the proxy</h1>", {
+          headers: { "content-type": "text/html" },
+        });
+      },
+    });
+    const dir = tempUserDataDir();
+    const options = {
+      ...manager.options,
+      userDataDir: dir,
+      profileName: "proxied",
+      keepOpen: true,
+    };
+    const flags = [`--proxy-server=http://127.0.0.1:${proxy.port}`];
+    try {
+      const first = new BrowserManager({ ...options, args: flags });
+      const tab = await first.activeTab();
+      await tab.session.send("Page.navigate", { url: "http://jobs.example.test/search" });
+      await until(async () => {
+        const title = await tab.session.send("Runtime.evaluate", {
+          expression: "document.title",
+          returnByValue: true,
+        });
+        return title.result.value === "via proxy";
+      }, 10_000);
+      expect(proxied).toContain("http://jobs.example.test/search");
+      expect(first.status().launched).toBe(true);
+      await first.shutdown();
+
+      const same = new BrowserManager({ ...options, args: flags });
+      await same.activeTab();
+      expect(same.status().launched).toBe(false);
+      await same.shutdown();
+
+      const noFlags = new BrowserManager(options);
+      await noFlags.activeTab();
+      expect(noFlags.status().launched).toBe(false);
+      await noFlags.shutdown();
+
+      const other = new BrowserManager({ ...options, args: ["--lang=fr"] });
+      await other.activeTab();
+      expect(other.status().launched).toBe(true);
+      await other.shutdown({ close: true });
+    } finally {
+      proxy.stop(true);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("a session held by another process is refused until that process dies", async () => {
     const holder = Bun.spawn(
       [

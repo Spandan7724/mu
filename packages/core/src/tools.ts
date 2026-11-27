@@ -14,6 +14,9 @@ export interface ToolResult {
   // same key are replaced by `summary` during microcompaction: within the last two turns
   // right away, earlier ones once the context is under pressure (prompt-cache prefix).
   retention?: { key: string; summary: string };
+  // Stands for the call and its outcome in loop detection: steps with equal keys
+  // count as repeats even when their arguments or content differ in detail.
+  loopKey?: string;
 }
 
 // The model that will read this call's result, as the loop runs it now.

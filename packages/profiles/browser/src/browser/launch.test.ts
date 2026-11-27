@@ -19,7 +19,13 @@ describe("managed launch configuration", () => {
       userDataDir: "/p",
       headless: false,
       viewport: { width: 1280, height: 800 },
-      args: ["--enable-automation", "--lang=en"],
+      args: [
+        "--enable-automation",
+        "--lang=en",
+        "--remote-debugging-port=9222",
+        "--user-data-dir=/elsewhere",
+        "--proxy-server=http://proxy.example:8080",
+      ],
     });
     expect(args).toContain("--user-data-dir=/p");
     expect(args).toContain("--remote-debugging-port=0");
@@ -28,6 +34,9 @@ describe("managed launch configuration", () => {
     expect(args).toContain("--disable-blink-features=AutomationControlled");
     expect(args).toContain("--lang=en");
     expect(args).not.toContain("--enable-automation");
+    expect(args).not.toContain("--remote-debugging-port=9222");
+    expect(args).not.toContain("--user-data-dir=/elsewhere");
+    expect(args).toContain("--proxy-server=http://proxy.example:8080");
     expect(args.some((arg) => arg.startsWith("--headless"))).toBe(false);
     expect(
       managedArgs({ userDataDir: "/p", headless: true, viewport: { width: 1, height: 1 } }),

@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync, readlinkSync } from "node:fs";
+import { lstatSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { type CdpConnection, CdpError, connectCdp } from "../cdp/connection.ts";
@@ -154,10 +154,14 @@ export async function connectManaged(options: ManagedConnectOptions): Promise<Co
     const { userAgent } = await connection.send("Browser.getVersion", undefined, {
       signal: options.signal,
     });
-    if (options.headless || !userAgent.includes("Headless")) {
+    const wanted = options.args ?? [];
+    const sameFlags =
+      wanted.length === 0 || launchedArgs(options.userDataDir) === JSON.stringify(wanted);
+    if ((options.headless || !userAgent.includes("Headless")) && sameFlags) {
       return { connection, endpoint: { wsUrl: existing, launched: false } };
     }
-    // A headless run left this profile's browser running; a visible window was asked for.
+    // A headless run left this profile's browser running and a visible window was asked
+    // for, or it runs without the flags (a proxy) this session asks for.
     await connection.send("Browser.close", undefined, { timeoutMs: 2_000 }).catch(() => {});
     await Promise.race([connection.closed, Bun.sleep(3_000)]);
     await connection.close();
@@ -186,7 +190,24 @@ export async function connectManaged(options: ManagedConnectOptions): Promise<Co
     signal: options.signal,
   });
   const connection = await connectCdp(endpoint.wsUrl, { signal: options.signal });
+  try {
+    writeFileSync(join(options.userDataDir, LAUNCH_ARGS), JSON.stringify(options.args ?? []), {
+      mode: 0o600,
+    });
+  } catch {}
   return { connection, endpoint, browser };
+}
+
+// The extra flags the profile's running browser was started with; the browser itself
+// only reports them under --enable-automation, which mu never sets.
+const LAUNCH_ARGS = "mu-launch-args.json";
+
+function launchedArgs(userDataDir: string): string {
+  try {
+    return readFileSync(join(userDataDir, LAUNCH_ARGS), "utf8");
+  } catch {
+    return "[]";
+  }
 }
 
 export async function connectToEndpoint(

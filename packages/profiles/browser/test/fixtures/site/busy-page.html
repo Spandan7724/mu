@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Busy</title></head>
+<body>
+<h1>Report</h1>
+<!-- Freezes its main thread for ?busy= ms after the button is pressed (or ?onload= ms
+     after loading), like a heavy single-page app that stops answering for a while. -->
+<button type="button" id="start">Start work</button>
+<p>Status: <span id="status">idle</span></p>
+<script>
+const params = new URLSearchParams(location.search);
+const freeze = (ms) => { const until = Date.now() + ms; while (Date.now() < until) {} };
+document.getElementById('start').addEventListener('click', () => {
+  document.getElementById('status').textContent = 'started';
+  setTimeout(() => freeze(Number(params.get('busy') || 8000)), 100);
+});
+if (params.get('onload')) setTimeout(() => freeze(Number(params.get('onload'))), 300);
+</script>
+</body></html>

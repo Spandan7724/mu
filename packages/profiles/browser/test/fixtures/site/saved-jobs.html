@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Jobs</title>
+<style>body{font-family:sans-serif;margin:20px} .backdrop{position:fixed;inset:0;background:#0006} .box{background:#fff;margin:80px auto;width:320px;padding:16px}</style></head>
+<body>
+<h1>Saved jobs</h1>
+<p>Sign in to see your saved jobs.</p>
+<!-- A sign-in pop-up on the page itself: finishing it never changes the address. -->
+<div class="backdrop" id="popup">
+  <div class="box" role="dialog" aria-modal="true" aria-labelledby="popup-title">
+    <h2 id="popup-title">Sign in</h2>
+    <label>Email <input type="email" id="email"></label>
+    <label>Password <input type="password" id="password"></label>
+    <button type="button" id="signin">Sign in</button>
+  </div>
+</div>
+<script>
+document.getElementById('signin').addEventListener('click', () => {
+  document.getElementById('popup').remove();
+  document.querySelector('p').textContent = 'Signed in as Ada.';
+});
+</script>
+</body></html>

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Billing</title>
+<style>
+body{font-family:sans-serif;margin:20px}
+.control{display:flex;gap:6px;border:1px solid #999;width:260px;padding:4px}
+.menu{border:1px solid #999;width:260px}
+[role=option]{padding:4px;cursor:pointer}
+.tiny{width:1px;height:1px;overflow:hidden;padding:0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style></head>
+<body>
+<h1>Billing details</h1>
+<!-- Like react-select on Stripe's form: the list opens on key events and filters by
+     substring, the chosen value shows inside the control beside the input, options
+     answer real mouse presses only, and a live region announces the focused option. -->
+<div class="field">
+  <label id="country-label" for="country">Country</label>
+  <div class="control"><span class="value" id="country-value"></span><input id="country" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-labelledby="country-label" autocomplete="off"></div>
+</div>
+<div class="field">
+  <label id="region-label" for="region">Region</label>
+  <div class="control"><span class="value" id="region-value"></span><input id="region" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-labelledby="region-label" autocomplete="off"></div>
+</div>
+<span class="sr" aria-live="polite" id="live"></span>
+<script>
+function combo(id, choices, tiny) {
+  const input = document.getElementById(id);
+  const value = document.getElementById(`${id}-value`);
+  let menu;
+  const close = () => {
+    menu?.remove(); menu = undefined;
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-controls');
+  };
+  const render = () => {
+    if (!menu) {
+      menu = document.createElement('div');
+      menu.className = 'menu';
+      input.closest('.field').after(menu);
+    }
+    const shown = choices.filter((c) => c.toLowerCase().includes(input.value.toLowerCase()));
+    menu.innerHTML = shown.length ? `<div role="listbox" id="${id}-listbox"></div>` : '<div>No options</div>';
+    for (const choice of shown) {
+      const option = document.createElement('div');
+      option.role = 'option';
+      option.textContent = choice;
+      if (tiny.includes(choice)) option.className = 'tiny';
+      option.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        value.textContent = choice;
+        input.value = '';
+        close();
+      });
+      menu.firstChild.appendChild(option);
+    }
+    document.getElementById('live').textContent = shown.length ? `option ${shown[0]} focused, 1 of ${shown.length}` : '';
+    input.setAttribute('aria-expanded', 'true');
+    if (shown.length) input.setAttribute('aria-controls', `${id}-listbox`);
+    else input.removeAttribute('aria-controls');
+  };
+  input.addEventListener('keydown', () => setTimeout(render));
+  input.addEventListener('input', () => { if (menu) render(); });
+  input.addEventListener('blur', () => { input.value = ''; close(); });
+}
+combo('country', ['Canada', 'Mexico', 'United Kingdom', 'US'], []);
+combo('region', ['North America', 'EU'], ['EU']);
+</script>
+</body></html>

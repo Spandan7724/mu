@@ -12,6 +12,8 @@ export interface BrowserProfileOptions {
   executable?: string | undefined;
   channel?: "chrome" | "chromium" | "brave" | "edge" | undefined;
   headless?: boolean | undefined;
+  // Extra Chrome flags for a browser mu launches, e.g. "--proxy-server=host:port".
+  args?: string[] | undefined;
   vision?: "auto" | "on" | "off" | undefined;
   viewport?: Size | undefined;
   keepOpen?: boolean | undefined;
@@ -35,6 +37,7 @@ export interface ResolvedBrowserOptions {
   executable?: string;
   channel?: "chrome" | "chromium" | "brave" | "edge";
   headless: boolean;
+  args: string[];
   vision: "auto" | "on" | "off";
   viewport: Size;
   keepOpen: boolean;
@@ -59,6 +62,7 @@ export const browserConfigSchema = z
     executable: z.string().min(1).optional(),
     channel: z.enum(["chrome", "chromium", "brave", "edge"]).optional(),
     headless: z.boolean().optional(),
+    args: z.array(z.string().min(1)).optional(),
     vision: z.enum(["auto", "on", "off"]).optional(),
     viewport: z
       .object({ width: z.number().int().min(200), height: z.number().int().min(200) })
@@ -134,6 +138,7 @@ export function resolveBrowserOptions(
     ...(merged.executable ? { executable: merged.executable } : {}),
     ...(merged.channel ? { channel: merged.channel } : {}),
     headless,
+    args: merged.args ?? [],
     vision: merged.vision ?? "auto",
     viewport: merged.viewport ?? { width: 1280, height: 800 },
     // A headless browser is invisible, so leaving it running after mu exits only leaks it.

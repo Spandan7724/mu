@@ -4,6 +4,8 @@ import { z } from "zod";
 import { hostOf } from "../actions/navigate.ts";
 import type { BrowserManager } from "../browser/manager.ts";
 import type { Tab } from "../browser/tabs.ts";
+import { isCdpError } from "../cdp/connection.ts";
+import { resolveRef } from "../page/resolve.ts";
 
 // Pages still inside a sign-in, verification or payment flow. Leaving them is
 // what the user was asked to do, so only a page outside them wakes the agent.
@@ -22,8 +24,98 @@ function stillHandingOff(url: string): boolean {
   }
 }
 
-// Wakes the agent once the page the user was handed moves on, unless the agent
-// has resumed by other means first.
+// What stands in the user's way on the page itself (a sign-in pop-up, a CAPTCHA box),
+// for checks that never change the address. `present` resolves undefined when the
+// page cannot be asked.
+export interface Blocker {
+  what: string;
+  present: () => Promise<boolean | undefined>;
+}
+
+// Visible dialogs, password fields and CAPTCHA/challenge frames on the page.
+const BLOCKERS = `(() => {
+  var shown = function (el) {
+    var r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden";
+  };
+  var count = function (selector) {
+    return Array.prototype.filter.call(document.querySelectorAll(selector), shown).length;
+  };
+  var frames = Array.prototype.filter.call(document.querySelectorAll("iframe"), function (frame) {
+    return shown(frame) && /captcha|challenge|turnstile|arkose|verif/i.test((frame.src || "") + " " + (frame.title || ""));
+  }).length;
+  return {
+    dialogs: count("dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true]"),
+    passwords: count("input[type=password]"),
+    frames: frames,
+  };
+})()`;
+
+interface BlockerCounts {
+  dialogs: number;
+  passwords: number;
+  frames: number;
+}
+
+const PROBE_MS = 2_000;
+
+async function countBlockers(tab: Tab, signal?: AbortSignal): Promise<BlockerCounts | undefined> {
+  const reply = await tab.session
+    .send(
+      "Runtime.evaluate",
+      { expression: BLOCKERS, returnByValue: true },
+      { signal, timeoutMs: PROBE_MS },
+    )
+    .catch(() => undefined);
+  return reply?.result.value as BlockerCounts | undefined;
+}
+
+// The named element, or whatever kinds of blocker the page shows now; gone means
+// none of them is left.
+export async function pageBlocker(
+  tab: Tab,
+  ref: string | undefined,
+  signal?: AbortSignal,
+): Promise<Blocker | undefined> {
+  if (ref) {
+    const label = tab.refs.label(ref);
+    const present = async () => {
+      // A reload or a new document takes the element with it.
+      const target = await resolveRef(tab, ref).catch(() => undefined);
+      if (!target) return false;
+      const reply = await target.session
+        .send(
+          "Runtime.callFunctionOn",
+          {
+            objectId: target.objectId,
+            functionDeclaration:
+              "function () { var r = this.getBoundingClientRect(); return this.isConnected && r.width > 0 && r.height > 0; }",
+            returnByValue: true,
+          },
+          { timeoutMs: PROBE_MS },
+        )
+        .catch((error: unknown) => (isCdpError(error, "stale-node") ? null : undefined));
+      if (reply === null) return false;
+      return reply === undefined ? undefined : reply.result.value === true;
+    };
+    return (await present()) ? { what: label, present } : undefined;
+  }
+  const start = await countBlockers(tab, signal);
+  if (!start) return undefined;
+  const kinds = (Object.keys(start) as (keyof BlockerCounts)[]).filter((kind) => start[kind] > 0);
+  if (kinds.length === 0) return undefined;
+  const names = { dialogs: "dialog", passwords: "password field", frames: "check frame" };
+  return {
+    what: `the ${kinds.map((kind) => names[kind]).join(" and ")} on the page`,
+    present: async () => {
+      const now = await countBlockers(tab);
+      return now ? kinds.some((kind) => now[kind] > 0) : undefined;
+    },
+  };
+}
+
+// Wakes the agent once the page the user was handed moves on, or the element in the
+// way is gone, unless the agent has resumed by other means first.
 export class Handoffs {
   private host: ProfileRuntimeHost | undefined;
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -39,33 +131,55 @@ export class Handoffs {
     return this.waiting && { reason: this.waiting.reason, done: this.waiting.done };
   }
 
-  start(tab: Tab, reason: string): void {
+  start(tab: Tab, reason: string, blocker?: Blocker): void {
     this.cancel();
     const { promise, resolve } = Promise.withResolvers<void>();
-    this.waiting = { reason, done: promise, settle: resolve };
+    const waiting = { reason, done: promise, settle: resolve };
+    this.waiting = waiting;
     const from = tab.url;
     let stable = 0;
     let candidate = "";
-    this.timer = setInterval(() => {
-      if (tab.detached) return this.cancel();
-      const url = tab.url;
-      if (url === from || stillHandingOff(url)) {
-        stable = 0;
-        return;
-      }
-      stable = url === candidate ? stable + 1 : 1;
-      candidate = url;
-      if (stable < STABLE_POLLS) return;
-      const settle = this.waiting?.settle;
+    let gone = 0;
+    let probing = false;
+    const wake = (where: string) => {
+      if (this.waiting !== waiting) return;
       this.cancel(false);
       this.host?.followUp(
         customMessage(
           "browser-handoff",
-          `The user finished the hand-off (${reason}): tab ${tab.tabId} is now at ${JSON.stringify(url)}. Continue the task.`,
+          `The user finished the hand-off (${reason}): ${where}. Continue the task.`,
         ),
       );
       // After the follow-up is queued, so a waiter sees the run it starts.
-      settle?.();
+      waiting.settle();
+    };
+    this.timer = setInterval(() => {
+      if (tab.detached) return this.cancel();
+      const url = tab.url;
+      if (url !== from && !stillHandingOff(url)) {
+        stable = url === candidate ? stable + 1 : 1;
+        candidate = url;
+        if (stable >= STABLE_POLLS)
+          return wake(`tab ${tab.tabId} is now at ${JSON.stringify(url)}`);
+        return;
+      }
+      stable = 0;
+      // A multi-step sign-in drops its password field at the code step: while the
+      // address still says sign-in or check, only leaving it counts.
+      if (!blocker || probing || stillHandingOff(url)) return;
+      probing = true;
+      void blocker
+        .present()
+        .then((present) => {
+          gone = present === false ? gone + 1 : 0;
+          if (gone >= STABLE_POLLS)
+            wake(
+              `${blocker.what} is gone from tab ${tab.tabId} (still at ${JSON.stringify(tab.url)})`,
+            );
+        })
+        .finally(() => {
+          probing = false;
+        });
     }, this.pollMs);
   }
 
@@ -81,18 +195,24 @@ export function handoffTool(browser: BrowserManager, handoffs: Handoffs) {
   return tool({
     name: "handoff",
     description:
-      "Hand the browser window to the user for something only they can do: signing in, a two-factor code, a CAPTCHA, payment details. Brings the window forward and ends your turn; you are woken when the page moves past the sign-in or check, or when the user replies.",
+      "Hand the browser window to the user for something only they can do: signing in, a two-factor code, a CAPTCHA, payment details. Brings the window forward and ends your turn; you are woken when the page moves past the sign-in or check (or the pop-up or check on the page is gone), or when the user replies.",
     inputSchema: z.object({
       reason: z
         .string()
         .min(1)
         .max(200)
         .describe('What the user should do, e.g. "sign in to linkedin.com"'),
+      ref: z
+        .string()
+        .optional()
+        .describe(
+          "The element in the way when it sits on the page itself (a sign-in pop-up, a CAPTCHA box); you are woken when it is gone",
+        ),
     }),
     executionMode: "sequential",
     changesState: false,
     permissionScope: () => "browser:observe",
-    execute: async ({ reason }, { signal }) => {
+    execute: async ({ reason, ref }, { signal }) => {
       if (browser.status().headless) {
         return {
           content: [
@@ -108,7 +228,8 @@ export function handoffTool(browser: BrowserManager, handoffs: Handoffs) {
       await browser.connection
         ?.send("Target.activateTarget", { targetId: tab.targetId }, { signal, timeoutMs: 3_000 })
         .catch(() => {});
-      handoffs.start(tab, reason);
+      const blocker = await pageBlocker(tab, ref, signal).catch(() => undefined);
+      handoffs.start(tab, reason, blocker);
       const handoff = {
         reason,
         url: tab.url,
@@ -120,7 +241,7 @@ export function handoffTool(browser: BrowserManager, handoffs: Handoffs) {
         content: [
           {
             type: "text",
-            text: `Handed the browser to the user: ${reason}. Your turn ends here; you are woken when the page moves on or the user replies.`,
+            text: `Handed the browser to the user: ${reason}. Your turn ends here; you are woken when the page moves on${blocker ? ` or ${blocker.what} is gone` : ""}, or the user replies.`,
           },
         ],
         details: { handoff },

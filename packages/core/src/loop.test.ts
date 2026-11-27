@@ -406,6 +406,48 @@ describe("cycle detection", () => {
     );
     expect(reminders(result.messages)).toEqual([]);
   });
+
+  test("a loop key catches a cycle whose content and arguments differ every time", async () => {
+    const { emit } = collector();
+    const keyed = (name: string) =>
+      echoTool({
+        name,
+        execute: async () => ({
+          ...textResult(`same place, token ${Math.random()}`),
+          loopKey: `${name}-place`,
+        }),
+      });
+    const result = await runLoop(
+      [userMessage("go")],
+      ctx([keyed("echo"), keyed("other")]),
+      baseConfig(
+        alternating(6, (i) => `query ${i}`),
+        { maxTurns: 6 },
+      ),
+      emit,
+    );
+    expect(reminders(result.messages).length).toBe(1);
+  });
+
+  test("changing loop keys leave a repeated sequence alone", async () => {
+    const { emit } = collector();
+    let n = 0;
+    const keyed = (name: string) =>
+      echoTool({
+        name,
+        execute: async () => ({ ...textResult("same"), loopKey: `${name}-${n++}` }),
+      });
+    const result = await runLoop(
+      [userMessage("go")],
+      ctx([keyed("echo"), keyed("other")]),
+      baseConfig(
+        alternating(6, (i) => (i % 2 === 0 ? "a" : "b")),
+        { maxTurns: 6 },
+      ),
+      emit,
+    );
+    expect(reminders(result.messages)).toEqual([]);
+  });
 });
 
 describe("control hooks", () => {

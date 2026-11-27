@@ -400,7 +400,7 @@ describeWithBrowser("browser actions on the fixture site (real headless Chrome)"
     const nothing = await run("select", { ref: country, options: ["Atlantis"] });
     expect(nothing.result.isError).toBe(true);
     expect(nothing.text.split("\n").slice(0, 2).join("\n")).toBe(
-      'combobox "Country" [e1] lists no option matching "Atlantis"\nthe list says: "No options"',
+      'opened combobox "Country" [e1] but found no option matching "Atlantis"\nits choices, closest first: "India +91", "Indonesia +62", "Ireland +353", "United States +1"',
     );
     const wrong = await run("select", { ref: country, options: ["Ire"] });
     expect(wrong.text).toContain('selected "Ireland +353"');
@@ -455,6 +455,54 @@ describeWithBrowser("browser actions on the fixture site (real headless Chrome)"
     expect(filled.text).toContain('picked suggestion "Stanford University"');
   });
 
+  test("select with no match lists the whole list, closest first, instead of the filtered-out nothing", async () => {
+    await open("country-select");
+    const country = refIn(page, "combobox", "Country");
+    const missed = await run("select", { ref: country, options: ["United States"] });
+    expect(missed.result.isError).toBe(true);
+    expect(missed.text.split("\n").slice(0, 2).join("\n")).toBe(
+      'opened combobox "Country" [e1] but found no option matching "United States"\nits choices, closest first: "US", "United Kingdom", "Canada", "Mexico"',
+    );
+    const picked = await run("select", { ref: country, options: ["US"] });
+    expect(picked.text).toStartWith('selected "US" in combobox "Country"');
+    expect(
+      await profile.browser.activeTab().then((tab) =>
+        tab.session.send("Runtime.evaluate", {
+          expression: "document.getElementById('country-value').textContent",
+          returnByValue: true,
+        }),
+      ),
+    ).toMatchObject({ result: { value: "US" } });
+  });
+
+  test("an option click the dropdown ignores is reported, not taken for a choice", async () => {
+    await open("country-select");
+    const region = refIn(page, "combobox", "Region");
+    // EU has no box to click, so only a script click reaches it, and the list answers
+    // real mouse presses only; the live region announcing "option EU focused" is no choice.
+    const ignored = await run("select", { ref: region, options: ["EU"] });
+    expect(ignored.result.isError).toBe(true);
+    expect(ignored.text).toStartWith(
+      'clicked option "EU" but combobox "Region" [e2] did not take it (nothing is chosen)',
+    );
+    const filled = await run("fill_form", { fields: [{ ref: region, value: "EU" }] });
+    expect(filled.text).toStartWith("filled 0 of 1 field; 1 failed");
+    expect(filled.text).toContain("did not take it");
+    const fine = await run("select", { ref: region, options: ["North America"] });
+    expect(fine.text).toStartWith('selected "North America" in combobox "Region"');
+  });
+
+  test("click refuses to script-click an option that has no box instead of reporting success", async () => {
+    await open("country-select");
+    await run("type", { ref: refIn(page, "combobox", "Region"), text: "E" });
+    const clicked = await run("click", { ref: refIn(page, "option", "EU") });
+    expect(clicked.result.isError).toBe(true);
+    expect(clicked.text).toStartWith(
+      'option "EU" [e4] is not shown (its list is closed or scrolled away)',
+    );
+    expect(clicked.text).not.toContain("via JavaScript");
+  });
+
   test("fill_form picks from key-driven lists and never reports dropped text as filled", async () => {
     await open("keyed-combobox");
     const country = refIn(page, "combobox", "Country");
@@ -470,7 +518,7 @@ describeWithBrowser("browser actions on the fixture site (real headless Chrome)"
     const dropped = await run("fill_form", { fields: [{ ref: country, value: "Atlantis" }] });
     expect(dropped.result.isError).toBe(true);
     expect(dropped.text).toStartWith("filled 0 of 1 field; 1 failed");
-    expect(dropped.text).toContain('lists no option matching "Atlantis"');
+    expect(dropped.text).toContain('found no option matching "Atlantis"');
     expect(dropped.text).toContain("Country: Ireland +353");
     // Free-text autocompletes keep typed text that matches no suggestion.
     await open("combobox");

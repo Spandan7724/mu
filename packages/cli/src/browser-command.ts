@@ -88,7 +88,7 @@ export async function runBrowserLogin(
     path,
     userDataDir: config.userDataDir,
     url,
-    ...(deps.extraArgs ? { args: deps.extraArgs } : {}),
+    args: [...config.args, ...(deps.extraArgs ?? [])],
   });
   io.stdout(
     [

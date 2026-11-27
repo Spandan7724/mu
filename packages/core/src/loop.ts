@@ -25,7 +25,7 @@ import {
 const PARALLEL_LIMIT = 10;
 const DOOM_LOOP_THRESHOLD = 3;
 const CYCLE_REPEATS = 3;
-const MAX_CYCLE_LENGTH = 3;
+const MAX_CYCLE_LENGTH = 4;
 const INTERRUPTED = "the run was interrupted first.";
 
 function acceptsImages(model: ModelInfo): boolean {
@@ -306,7 +306,8 @@ export async function runLoop(
 
         const nudge =
           directResponse === undefined
-            ? (detectDoomLoop(calls, recentCalls) ?? detectCycle(calls, batch.results, recentSteps))
+            ? (detectDoomLoop(calls, recentCalls) ??
+              detectCycle(calls, batch.results, recentSteps, batch.loopKeys))
             : undefined;
         if (nudge) {
           recentCalls.length = 0;
@@ -395,16 +396,22 @@ interface CycleStep {
 }
 
 // Catches a repeating sequence (A, B, A, B, ...) that an identical-call streak
-// misses. Results must repeat too, so paging through new content never fires.
+// misses. Results must repeat too, so paging through new content never fires;
+// a tool's loopKey replaces the call and its content in that comparison.
 function detectCycle(
   calls: ToolCallContent[],
   results: ToolResultMessage[],
   history: CycleStep[],
+  loopKeys?: Map<string, string>,
 ): AgentMessage | undefined {
   for (const call of calls) {
     const result = results.find((candidate) => candidate.toolCallId === call.id);
+    const loopKey = loopKeys?.get(call.id);
     history.push({
-      key: `${toolCallFingerprint(call)}\u0000${result?.isError === true}\u0000${JSON.stringify(result?.content ?? null)}`,
+      key:
+        loopKey !== undefined
+          ? `${call.name}\u0001${loopKey}`
+          : `${toolCallFingerprint(call)}\u0000${result?.isError === true}\u0000${JSON.stringify(result?.content ?? null)}`,
       name: call.name,
     });
   }
@@ -423,7 +430,7 @@ function detectCycle(
       content: [
         {
           type: "text",
-          text: `You have repeated the same ${period} calls (${block.map((step) => step.name).join(" → ")}) ${CYCLE_REPEATS} times in a row and got the same results each time. Stop repeating them — try a different approach, or explain what is blocking you.`,
+          text: `You have repeated the same ${period} calls (${block.map((step) => step.name).join(" → ")}) ${CYCLE_REPEATS} times in a row with the same outcome each time. Stop repeating them — try a different approach, or explain what is blocking you.`,
         },
       ],
       display: true,
@@ -538,6 +545,7 @@ async function streamAssistant(
 
 interface ToolBatch {
   results: ToolResultMessage[];
+  loopKeys?: Map<string, string>;
   terminate: boolean;
   directResponse?: string;
 }
@@ -740,6 +748,7 @@ async function executeCalls(
   signal: AbortSignal,
 ): Promise<ToolBatch> {
   const results: ToolResultMessage[] = [];
+  const loopKeys = new Map<string, string>();
   const terminateFlags: boolean[] = [];
   let directResponse: string | undefined;
   const endedEarly = new Set<string>();
@@ -775,6 +784,7 @@ async function executeCalls(
         ? { result: preparation.result, isError: true, backgrounded: false }
         : await runPrepared(preparation.prepared, assistantMessage, context, config, emit, signal);
     terminateFlags.push(outcome.result.terminate === true);
+    if (outcome.result.loopKey !== undefined) loopKeys.set(call.id, outcome.result.loopKey);
     directResponse ??= outcome.result.directResponse;
     const message = resultMessage(call, outcome.result, outcome.isError);
     // A call moved to the background reports its end now, not when its batch does.
@@ -836,6 +846,7 @@ async function executeCalls(
 
   return {
     results,
+    loopKeys,
     terminate: terminateFlags.length > 0 && terminateFlags.every(Boolean),
     ...(directResponse !== undefined ? { directResponse } : {}),
   };

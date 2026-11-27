@@ -88,6 +88,11 @@ export class Tab {
   // The main frame shows Chrome's error page; tab.url (from target info) then names the
   // URL that failed, though nothing from it loaded.
   errorPage = false;
+  // HTTP status of the main frame's current document; a block page keeps its URL.
+  documentStatus: number | undefined;
+  private statusLoader: string | undefined;
+  // The document whose refused load was already reported.
+  refusalNoted: string | undefined;
   // How many times each observation result was returned on the current document;
   // interleaving scrolls breaks streaks, so repeats are counted, not streaks.
   private repeats = { documentId: "", counts: new Map<string, number>() };
@@ -144,9 +149,17 @@ export class Tab {
         if (event.frame.parentId) return;
         tab.url = event.frame.url + (event.frame.urlFragment ?? "");
         tab.errorPage = event.frame.unreachableUrl !== undefined;
+        // A document restored from the back/forward cache brings no new response.
+        if (event.frame.loaderId !== tab.statusLoader) tab.documentStatus = undefined;
       }),
       session.on("Page.navigatedWithinDocument", (event) => {
         if (event.frameId === frames.mainFrameId) tab.url = event.url;
+      }),
+      session.on("Network.responseReceived", (event) => {
+        if (event.type !== "Document") return;
+        if (event.frameId !== (frames.mainFrameId ?? target.targetId)) return;
+        tab.documentStatus = event.response.status;
+        tab.statusLoader = event.loaderId;
       }),
     );
     if (hostAllowed) {

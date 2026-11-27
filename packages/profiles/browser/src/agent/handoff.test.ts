@@ -1,8 +1,13 @@
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
 import type { AgentMessage, CustomMessage } from "@mu/core";
 import type { BrowserManager } from "../browser/manager.ts";
 import type { Tab } from "../browser/tabs.ts";
-import { Handoffs, handoffTool } from "./handoff.ts";
+import { type BrowserProfile, browserProfile } from "../index.ts";
+import { describeWithBrowser, tempUserDataDir, testBrowserPath } from "../testing/chrome.ts";
+import { type FixtureSite, startFixtureSite } from "../testing/fixture-site.ts";
+import { until } from "../testing/wait.ts";
+import { Handoffs, handoffTool, pageBlocker } from "./handoff.ts";
 
 function fakeTab(url: string) {
   return { tabId: "t1", url, title: "Sign in", detached: false } as unknown as Tab & {
@@ -118,3 +123,93 @@ test("a headless browser has no window to hand over, so handoff fails without wa
   expect(JSON.stringify(result.content)).toContain("mu browser login");
   expect(handoffs.pending).toBeUndefined();
 });
+
+describeWithBrowser(
+  "hand-off on a pop-up that never changes the address (real headless Chrome)",
+  () => {
+    const home = tempUserDataDir();
+    let site: FixtureSite;
+    let profile: BrowserProfile;
+    const run = async (name: string, args: Record<string, unknown>) => {
+      const found = profile.toolset.find((candidate) => candidate.name === name);
+      if (!found) throw new Error(`no tool ${name}`);
+      const result = await found.execute("call", args, new AbortController().signal);
+      return result.content.map((block) => (block.type === "text" ? block.text : "")).join("");
+    };
+    const signIn = async (tab: Tab) => {
+      await tab.session.send("Runtime.evaluate", {
+        expression: "document.getElementById('signin').click()",
+      });
+    };
+
+    beforeAll(async () => {
+      site = startFixtureSite();
+      profile = await browserProfile({
+        home,
+        headless: true,
+        keepOpen: false,
+        vision: "off",
+        workspace: home,
+        ...(testBrowserPath ? { executable: testBrowserPath } : {}),
+      });
+    });
+
+    afterAll(async () => {
+      await profile.browser.shutdown({ close: true });
+      site.stop();
+      rmSync(home, { recursive: true, force: true });
+    });
+
+    test("with no ref, the dialog and password field it found are watched until they are gone", async () => {
+      await run("navigate", { url: site.url("saved-jobs") });
+      const tab = await profile.browser.activeTab();
+      const blocker = await pageBlocker(tab, undefined);
+      expect(blocker?.what).toBe("the dialog and password field on the page");
+      const { handoffs, woken } = harness();
+      handoffs.start(tab, "sign in to see saved jobs", blocker);
+      await wait(200);
+      expect(woken).toHaveLength(0);
+      await signIn(tab);
+      await until(() => woken.length > 0);
+      const url = site.url("saved-jobs");
+      expect(JSON.stringify(woken[0])).toContain(
+        `the dialog and password field on the page is gone from tab ${tab.tabId} (still at \\"${url}\\")`,
+      );
+      expect(tab.url).toBe(url);
+    });
+
+    test("a ref the agent names is watched until it is gone", async () => {
+      const page = await run("navigate", { url: site.url("saved-jobs") });
+      const ref = /- dialog "Sign in" \[ref=(e\d+)\]/.exec(page)?.[1];
+      expect(ref).toBeDefined();
+      const tab = await profile.browser.activeTab();
+      const blocker = await pageBlocker(tab, ref);
+      expect(blocker?.what).toBe(`dialog "Sign in" [${ref}]`);
+      const { handoffs, woken } = harness();
+      handoffs.start(tab, "sign in", blocker);
+      await wait(200);
+      expect(woken).toHaveLength(0);
+      await signIn(tab);
+      await until(() => woken.length > 0);
+      expect(JSON.stringify(woken[0])).toContain(`dialog \\"Sign in\\" [${ref}] is gone`);
+    });
+
+    test("a page with nothing in the way gets no blocker, so only the address wakes the agent", async () => {
+      await run("navigate", { url: site.url("sectioned-page") });
+      expect(await pageBlocker(await profile.browser.activeTab(), undefined)).toBeUndefined();
+    });
+
+    test("on a sign-in address, a blocker going away does not wake the agent early", async () => {
+      const { handoffs, woken } = harness();
+      const tab = fakeTab("https://accounts.example.com/signin/password");
+      let present = true;
+      handoffs.start(tab, "sign in", { what: "the password field", present: async () => present });
+      present = false;
+      await wait(60);
+      expect(woken).toHaveLength(0);
+      tab.url = "https://app.example.com/home";
+      await wait(60);
+      expect(woken).toHaveLength(1);
+    });
+  },
+);

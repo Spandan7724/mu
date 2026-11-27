@@ -555,6 +555,126 @@ interface OpenedList {
   expanded: string | null;
 }
 
+function initials(text: string): string {
+  const words = loose(text).split(" ").filter(Boolean);
+  return words.length > 1 ? words.map((word) => word[0]).join("") : "";
+}
+
+// Choices most like what was asked for come first: an abbreviation either way
+// ("US" for "United States"), then shared words, then the same first letter.
+export function rankChoices(names: string[], wanted: string): string[] {
+  const want = loose(wanted);
+  const wantWords = new Set(want.split(" ").filter((word) => word.length > 1));
+  const compact = (text: string) => loose(text).replace(/ /g, "");
+  const score = (name: string) => {
+    if (initials(name) === compact(wanted) || initials(wanted) === compact(name)) return 3;
+    if (
+      loose(name)
+        .split(" ")
+        .some((word) => wantWords.has(word))
+    )
+      return 2;
+    return loose(name)[0] === want[0] ? 1 : 0;
+  };
+  return names
+    .map((name, index) => ({ name, index, score: score(name) }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map((entry) => entry.name);
+}
+
+// Visible text outside option lists and live regions ("option X focused" names an
+// option that is not chosen): where a custom dropdown shows its choice, in its own box
+// (react-select) or elsewhere on the page. Typed text is a value, not a text node.
+const SHOWN_CHOICE = `function (name) {
+  var skip = "[role=listbox],[role=option],[role=menu],[aria-live],[role=status],[role=log]";
+  var visibleText = function (root) {
+    var parts = [];
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (var node = walker.nextNode(); node; node = walker.nextNode()) {
+      var el = node.parentElement;
+      if (!el || el.closest(skip) || el.getClientRects().length === 0) continue;
+      parts.push(node.nodeValue);
+    }
+    return parts.join(" ");
+  };
+  var norm = function (text) {
+    return " " + String(text).toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim() + " ";
+  };
+  var box = this;
+  for (var i = 0; i < 4 && box.parentElement; i++) {
+    var up = box.parentElement;
+    if (up.querySelector("label")) break;
+    if (up.querySelectorAll("input:not([type=hidden]),select,textarea,[role=combobox]").length > 1) break;
+    box = up;
+  }
+  var page = norm(visibleText(document.body));
+  var wanted = norm(name);
+  var mentions = 0;
+  for (var at = page.indexOf(wanted); at >= 0; at = page.indexOf(wanted, at + 1)) mentions++;
+  var hidden = Array.prototype.map.call(box.querySelectorAll("input[type=hidden]"), function (h) { return h.value; });
+  return {
+    text: visibleText(box),
+    hidden: hidden.join(" "),
+    value: this.isContentEditable ? "" : String(this.value == null ? "" : this.value),
+    mentions: mentions,
+  };
+}`;
+
+interface ShownChoice {
+  text: string;
+  hidden: string;
+  value: string;
+  mentions: number;
+}
+
+// Clicks an option of the list a combobox opened, then checks the field took it: some
+// widgets ignore clicks they do not see as real (a script click on a hidden option).
+async function clickOption(
+  ctx: ActionContext,
+  target: ResolvedRef,
+  option: PageNode,
+): Promise<ActionResult> {
+  const read = () =>
+    call<ShownChoice>(target, SHOWN_CHOICE, [option.name], ctx.signal).catch(() => undefined);
+  const before = await read();
+  const clicked = await clickRef(ctx, option.ref as string, { verified: true });
+  if (clicked.ok === false) return clicked;
+  const after = await read();
+  if (!before || !after) return clicked;
+  const name = loose(option.name);
+  const took =
+    after.mentions > before.mentions ||
+    loose(after.text).includes(name) ||
+    loose(after.hidden).includes(name) ||
+    (after.value !== before.value && loose(after.value).includes(name));
+  if (took) return clicked;
+  // Typed text that equals the option reads the same chosen or not; text the field
+  // drops when it loses focus was never chosen (react-select).
+  if (loose(after.value).includes(name)) {
+    const kept = await call<string>(
+      target,
+      `function () {
+        this.blur();
+        var el = this;
+        return new Promise(function (done) {
+          setTimeout(function () { done(String(el.value == null ? "" : el.value)); }, 50);
+        });
+      }`,
+      [],
+      ctx.signal,
+    ).catch(() => undefined);
+    if (kept === undefined || loose(kept).includes(name)) return clicked;
+  }
+  const shows = after.text.replace(/\s+/g, " ").trim().slice(0, 80);
+  return {
+    ok: false,
+    kind: "value-mismatch",
+    summary: `clicked option ${JSON.stringify(option.name)} but ${ctx.tab.refs.label(target.ref)} did not take it (${shows ? `it shows ${JSON.stringify(shows)}` : "nothing is chosen"})`,
+    extra:
+      "open the list again and click the option, or type part of its name and pick the suggestion",
+  };
+}
+
 // Only the opened list's options are choices, never other controls on the page that
 // share a name (forms repeat Yes/No): the list the combobox names, else what appeared.
 async function openedList(
@@ -768,11 +888,33 @@ export async function selectOptions(
         await openedList(ctx, target, before),
       ));
     }
+    if (!option && typeable) {
+      // Typed text filters the list, so once nothing matches it shows no choices at all:
+      // clear it and read the whole list.
+      const cleared = await typeText(ctx, ref, "", { keystrokes: true, choosing: true });
+      if (cleared.ok !== false) {
+        let full = await openedList(ctx, target, before);
+        if (full.candidates.length === 0) {
+          const watcher = watchSettle(tab, "typing");
+          await pressCombo(tab.session, parseKeys("ArrowDown"), signal);
+          await ctx.stopwatch.time("settleMs", () => watcher.settle(signal));
+          full = await openedList(ctx, target, before);
+        }
+        if (full.candidates.length > 0) {
+          list = full;
+          option = pickOption(list.candidates, wanted);
+        }
+      }
+    }
     if (!option?.ref) {
-      const choices = list.candidates
-        .filter((node) => node.name)
+      const named = list.candidates.filter((node) => node.name);
+      const choices = rankChoices(
+        named.map((node) => node.name),
+        wanted,
+      )
         .slice(0, 15)
-        .map((node) => JSON.stringify(node.name));
+        .map((name) => JSON.stringify(name));
+      const more = named.length > choices.length ? ` (${named.length} in all)` : "";
       if (choices.length === 0) {
         const notes = list.notes.slice(0, 3).map((note) => JSON.stringify(note));
         return {
@@ -794,11 +936,11 @@ export async function selectOptions(
         ok: false,
         kind: "error",
         summary: `opened ${label} but found no option matching ${JSON.stringify(wanted)}`,
-        extra: `its choices: ${choices.join(", ")}`,
+        extra: `its choices${more}, closest first: ${choices.join(", ")}`,
       };
     }
-    const clicked = await clickRef(ctx, option.ref);
-    if (clicked.ok === false) return clicked;
+    const picked = await clickOption(ctx, target, option);
+    if (picked.ok === false) return picked;
     chosen.push(option.name);
   }
   return {
@@ -932,7 +1074,7 @@ async function fillCombobox(
     { loosest: "starts", onlyWhileLoading: true },
   );
   if (suggestion?.ref) {
-    const clicked = await clickRef(ctx, suggestion.ref);
+    const clicked = await clickOption(ctx, target, suggestion);
     if (clicked.ok === false) return clicked;
     return {
       ...typed,

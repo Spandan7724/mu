@@ -6,12 +6,21 @@ import { Stopwatch } from "../actions/types.ts";
 import { hostAllowed } from "../agent/permissions.ts";
 import type { BrowserManager } from "../browser/manager.ts";
 import type { Tab } from "../browser/tabs.ts";
-import { isCdpError } from "../cdp/connection.ts";
+import { CdpError, isCdpError } from "../cdp/connection.ts";
 import type { ResolvedBrowserOptions } from "../config.ts";
 import { INJECTION_NOTE, looksLikeInjection } from "../page/injection.ts";
 import type { PageModel } from "../page/model.ts";
-import { observe } from "../page/observe.ts";
+import {
+  estimateTokens,
+  type Observation,
+  type ObserveOptions,
+  observe,
+  pageFacts,
+  renderHeader,
+} from "../page/observe.ts";
+import { fencePageContent } from "../page/render.ts";
 import { StaleRefError } from "../page/resolve.ts";
+import { plainCdpError, statusNote } from "./outcome.ts";
 
 export interface BrowserToolDeps {
   browser: BrowserManager;
@@ -121,6 +130,12 @@ export async function enforceHosts(
   };
 }
 
+function unreadable(browser: BrowserManager, tab: Tab, reason: string): Observation {
+  const body = fencePageContent([...pageFacts(tab.title), `(page state unavailable: ${reason})`]);
+  const text = `${renderHeader({ url: tab.url }, { count: browser.tabs().length, active: tab.tabId }, tab.dialog)}\n${body}`;
+  return { text, url: tab.url, title: tab.title, fingerprint: "", tokens: estimateTokens(text) };
+}
+
 export function withheldResult(block: HostBlock, tab: Tab, stopwatch: Stopwatch): ToolResult {
   return {
     content: [{ type: "text", text: block.result.summary }],
@@ -212,7 +227,7 @@ export async function pageAction(
           : {
               ok: false,
               kind: isCdpError(error, "timeout") ? "timeout" : "error",
-              summary: error instanceof Error ? error.message : String(error),
+              summary: plainCdpError(error),
             };
       tab = await stopwatch.time("cdpMs", () => deps.browser.activeTab(signal));
     }
@@ -241,11 +256,19 @@ export async function pageAction(
     ...(options.scope ? { scope: options.scope } : {}),
   };
   let observation: Awaited<ReturnType<typeof observe>>;
+  // The action already happened; a page too busy to read afterwards must not hide that.
+  const observeOrReport = async (extra: ObserveOptions = {}) => {
+    try {
+      return await observe(deps.browser, tab, stopwatch, signal, { ...observeOptions, ...extra });
+    } catch (error) {
+      if (signal.aborted || !(error instanceof CdpError)) throw error;
+      return unreadable(deps.browser, tab, plainCdpError(error));
+    }
+  };
   try {
-    observation = await observe(deps.browser, tab, stopwatch, signal, {
-      ...observeOptions,
-      ...(options.subtreeRef ? { subtreeRef: options.subtreeRef } : {}),
-    });
+    observation = await observeOrReport(
+      options.subtreeRef ? { subtreeRef: options.subtreeRef } : {},
+    );
   } catch (error) {
     if (!(error instanceof StaleRefError)) throw error;
     result = {
@@ -253,13 +276,14 @@ export async function pageAction(
       kind: "stale-ref",
       summary: `${error.message}; use a ref from the page state below`,
     };
-    observation = await observe(deps.browser, tab, stopwatch, signal, observeOptions);
+    observation = await observeOrReport();
   }
-  if (!options.subtreeRef && options.scope !== "full")
+  const readable = observation.fingerprint !== "";
+  if (readable && !options.subtreeRef && options.scope !== "full")
     tab.lastFingerprint = observation.fingerprint;
   deps.browser.withoutScreenshot = observation.screenshot ? 0 : deps.browser.withoutScreenshot + 1;
   let nudge: string | undefined;
-  if (options.detectChange) {
+  if (options.detectChange && readable) {
     tab.unchangedStreak = before === observation.fingerprint ? tab.unchangedStreak + 1 : 0;
     if (tab.unchangedStreak >= LOOP_THRESHOLD) {
       nudge = `note: the page has not changed after ${tab.unchangedStreak} actions — try a different approach, check for an overlay, a validation error or a disabled control, or ask the user.`;
@@ -273,7 +297,7 @@ export async function pageAction(
       `${options.scope ?? "viewport"} ${options.subtreeRef ?? ""} ${observation.fingerprint}`,
     );
   }
-  if (options.detectChange && result.ok !== false && before !== undefined) {
+  if (options.detectChange && readable && result.ok !== false && before !== undefined) {
     const unchanged = before === observation.fingerprint;
     if (unchanged && !result.kind) {
       result = { ...result, kind: "no-change", summary: `${result.summary} (no visible change)` };
@@ -304,6 +328,9 @@ export async function pageAction(
     outcome.summary,
     ...(nudge ? [nudge] : []),
     ...(looksLikeInjection(content) ? [INJECTION_NOTE] : []),
+    ...[statusNote(deps.browser, tab, observation.model?.documentId)].filter(
+      (note): note is string => note !== undefined,
+    ),
     ...notices.map((notice) => `note: ${notice}`),
     ...(unfinished.length
       ? [

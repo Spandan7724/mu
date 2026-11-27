@@ -164,10 +164,18 @@ export async function mainPoint(
   return { x: point.x + offset.x, y: point.y + offset.y };
 }
 
+const HIDDEN_CHOICE_ROLES = new Set(["option", "menuitem", "menuitemradio", "menuitemcheckbox"]);
+
 export async function clickRef(
   ctx: ActionContext,
   ref: string,
-  options: { button?: MouseButton; double?: boolean; modifiers?: Modifier[] } = {},
+  options: {
+    button?: MouseButton;
+    double?: boolean;
+    modifiers?: Modifier[];
+    // The caller checks the field afterwards, so a hidden option may be script-clicked.
+    verified?: boolean;
+  } = {},
 ): Promise<ActionResult> {
   const { tab, signal } = ctx;
   const target = await ctx.stopwatch.time("cdpMs", () => resolveRef(tab, ref, signal));
@@ -188,6 +196,16 @@ export async function clickRef(
       : "clicked";
   const viewport = await viewportSize(tab, signal);
   let point = await ctx.stopwatch.time("cdpMs", () => clickablePoint(target, viewport, signal));
+  if (!point && !options.verified && HIDDEN_CHOICE_ROLES.has(tab.refs.meta(ref)?.role ?? "")) {
+    // A script click on an option of a closed list reports success while most
+    // dropdowns (react-select) ignore it.
+    return {
+      ok: false,
+      kind: "not-interactable",
+      summary: `${label} is not shown (its list is closed or scrolled away)`,
+      extra: "use select on the dropdown field, or open its list and click the option there",
+    };
+  }
   if (!point) {
     // Zero-size custom controls: let the element's own click handler run.
     const { settle, newTab } = await withSettle(ctx, async () => {

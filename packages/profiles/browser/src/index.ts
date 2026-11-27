@@ -43,6 +43,7 @@ import { fileTools } from "./tools/files.ts";
 import { interactionTools } from "./tools/interact.ts";
 import { navigateTool } from "./tools/navigate.ts";
 import { findTool, readPageTool, screenshotTool, snapshotTool } from "./tools/observe.ts";
+import { pageOutcomes } from "./tools/outcome.ts";
 import { tabsTool } from "./tools/tabs.ts";
 
 export interface BrowserProfile extends Profile {
@@ -164,6 +165,7 @@ export async function browserProfile(options: BrowserProfileOptions = {}): Promi
     executable: config.executable,
     channel: config.channel,
     headless: config.headless,
+    args: config.args,
     viewport: config.viewport,
     keepOpen: config.keepOpen,
     launcher: config.launcher,
@@ -182,7 +184,7 @@ export async function browserProfile(options: BrowserProfileOptions = {}): Promi
       notes: () => formatNotes(laneState.notes.entries()),
     };
     const interaction = interactionTools(deps);
-    const rawTools: AnyTool[] = [
+    const pageTools: AnyTool[] = [
       navigateTool(deps),
       interaction.click,
       interaction.type,
@@ -203,6 +205,9 @@ export async function browserProfile(options: BrowserProfileOptions = {}): Promi
       interaction.evaluate,
       interaction.clickXy,
       interaction.downloads,
+    ] as AnyTool[];
+    const rawTools: AnyTool[] = [
+      ...pageTools.map((candidate) => pageOutcomes(candidate, lane)),
       notesTool(laneState),
       ...fileTools({ root: config.workspace, folders: config.folders }),
       delegateTool({

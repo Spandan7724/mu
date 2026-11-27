@@ -60,6 +60,28 @@ describe("browser profile options", () => {
     expect(resolveBrowserOptions({ home, cdpUrl: "http://127.0.0.1:9222" }).connect).toBe("cdp");
   });
 
+  test("extra launch flags come from options over the config file and reach the launch", async () => {
+    const configured = tempHome({ browser: { args: ["--lang=de"] } });
+    expect(resolveBrowserOptions({ home: configured }).args).toEqual(["--lang=de"]);
+    expect(resolveBrowserOptions({ home: tempHome() }).args).toEqual([]);
+    const launched: (string[] | undefined)[] = [];
+    const launcher: BrowserLauncher = {
+      ...recordingLauncher().launcher,
+      launch: async (options) => {
+        launched.push(options.args);
+        throw new Error("stop here");
+      },
+    };
+    const profile = await browserProfile({
+      home: configured,
+      args: ["--proxy-server=http://proxy.example:8080"],
+      launcher,
+    });
+    await expect(profile.browser.activeTab()).rejects.toThrow("stop here");
+    expect(launched).toEqual([["--proxy-server=http://proxy.example:8080"]]);
+    await profile.browser.shutdown();
+  });
+
   test("a headless browser closes when mu exits unless keepOpen says otherwise", () => {
     expect(resolveBrowserOptions({ home: tempHome() }).keepOpen).toBe(true);
     expect(resolveBrowserOptions({ home: tempHome(), headless: true }).keepOpen).toBe(false);

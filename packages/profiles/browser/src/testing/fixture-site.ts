@@ -86,6 +86,14 @@ export function startFixtureSite(): FixtureSite {
       ];
       return Response.json(all.filter((school) => school.toLowerCase().includes(query)));
     }
+    if (path === "/blocked" || path.startsWith("/blocked/")) {
+      // A bot-check page: refused with 403, and every load reads a little differently.
+      const ray = crypto.randomUUID().replaceAll("-", "").slice(0, 16);
+      return new Response(
+        `<!doctype html><title>Just a moment...</title><h1>Additional verification required</h1><p>Your request could not be completed.</p><p>Ray ID: ${ray}</p><p>Answered in ${Math.floor(Math.random() * 900) + 100} ms</p>`,
+        { status: 403, headers: { "content-type": "text/html; charset=utf-8" } },
+      );
+    }
     if (path === "/redirect") {
       return Response.redirect(url.searchParams.get("to") ?? "/", 302);
     }

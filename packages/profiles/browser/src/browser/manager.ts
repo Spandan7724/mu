@@ -98,6 +98,7 @@ class SharedBrowser {
   readonly downloads: DownloadTracker;
   readonly secrets = new SecretRegistry();
   readonly dataflow = new DataFlowGuard();
+  readonly refusals = new Map<string, number>();
   // Loads the popup guard stopped before mu attached to the popup, by target id.
   readonly blockedLoads = new Map<string, string>();
 
@@ -178,6 +179,13 @@ export class BrowserManager {
   stop(): void {
     this.shared.abort.abort();
     this.shared.abort = new AbortController();
+  }
+
+  // Loads a host refused this session (block and check pages), across lanes.
+  countRefusal(host: string): number {
+    const count = (this.shared.refusals.get(host) ?? 0) + 1;
+    this.shared.refusals.set(host, count);
+    return count;
   }
 
   drainNotices(): string[] {
