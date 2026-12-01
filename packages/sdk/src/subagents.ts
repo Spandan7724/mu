@@ -265,6 +265,7 @@ class SubagentManager {
         model,
         thinkingLevel,
         systemPrompt: [this.promptFor(kind), session?.prompt?.trim()].filter(Boolean).join("\n\n"),
+        promptAgent: kind,
         tools,
         ...(session?.refreshContext ? { refreshContext: session.refreshContext } : {}),
         ...(hooks.permissionLabel ? { permissionLabel: hooks.permissionLabel } : {}),

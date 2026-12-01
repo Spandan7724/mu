@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import {
   Agent,
   type AgentOptions,
@@ -57,6 +59,9 @@ export interface SessionRuntimeOptions {
   browser?: BrowserFlags | undefined;
   // --add-dir folders, as typed; the file tools reach them for this process (D92).
   addDirs?: string[] | undefined;
+  // --system-prompt and --append-system-prompt files, as typed.
+  systemPromptFile?: string | undefined;
+  appendSystemPromptFile?: string | undefined;
   // Merged over the options derived from flags (tests and embedders).
   profileOptions?: Record<string, unknown> | undefined;
   resumeSessionId?: string | undefined;
@@ -99,10 +104,55 @@ export type PermissionRemember = boolean | "session";
 
 export const SESSION_RULES = "session";
 
+async function promptFile(cwd: string, flag: string, file: string): Promise<string> {
+  let text: string;
+  try {
+    text = await readFile(resolve(cwd, file), "utf8");
+  } catch (error) {
+    throw new Error(`${flag}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!text.trim()) throw new Error(`${flag}: ${file} is empty`);
+  return text.trim();
+}
+
+// The replacement stands in for the profile's default prompt, so subagents still add
+// their role to it; the addition follows every prompt except recall's, which reads
+// only session history.
+export async function promptOptionsFromFiles(
+  cwd: string,
+  files: { replace?: string | undefined; append?: string | undefined },
+): Promise<Pick<AgentOptions, "promptFor" | "systemPrompt">> {
+  const replacement = files.replace
+    ? await promptFile(cwd, "--system-prompt", files.replace)
+    : undefined;
+  const addition = files.append
+    ? await promptFile(cwd, "--append-system-prompt", files.append)
+    : undefined;
+  return {
+    ...(replacement ? { promptFor: () => [{ text: replacement }] } : {}),
+    ...(addition
+      ? {
+          systemPrompt: (defaults, { agent }) =>
+            agent === "recall" ? defaults : [...defaults, { text: addition }],
+        }
+      : {}),
+  };
+}
+
 export async function createCliSessionRuntime(
   options: SessionRuntimeOptions,
 ): Promise<CliSessionRuntime> {
-  const overrides = options.agentOptions ?? {};
+  const given = options.agentOptions ?? {};
+  const overrides: AgentOptions =
+    given.systemPrompt === undefined && given.promptFor === undefined
+      ? {
+          ...given,
+          ...(await promptOptionsFromFiles(options.cwd, {
+            replace: options.systemPromptFile,
+            append: options.appendSystemPromptFile,
+          })),
+        }
+      : given;
   const useBuiltIns = !overrides.tools;
   const model =
     useBuiltIns || options.model ? await resolveCliModel(options.model) : overrides.model;

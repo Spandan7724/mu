@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SESSION_VERSION } from "@mu/core";
@@ -15,6 +15,7 @@ import {
 } from "mu";
 import { HELP_TEXT, parseArgs } from "./args.ts";
 import { commandDataText, EXIT, runHeadless } from "./headless.ts";
+import { promptOptionsFromFiles } from "./session-runtime.ts";
 
 function io() {
   const out: string[] = [];
@@ -48,6 +49,25 @@ describe("parseArgs", () => {
     expect(args.images).toEqual(["a.png", "b.jpg"]);
     expect(parseArgs(["-p", "x", "--image"]).errors[0]).toContain("requires a file");
     expect(parseArgs(["--image", "a.png"]).errors[0]).toContain("works with -p");
+  });
+
+  test("--system-prompt and --append-system-prompt take files on the app, -p and --rpc only", () => {
+    const args = parseArgs([
+      "-p",
+      "x",
+      "--system-prompt",
+      "base.md",
+      "--append-system-prompt",
+      "extra.md",
+    ]);
+    expect(args.errors).toEqual([]);
+    expect(args.systemPromptFile).toBe("base.md");
+    expect(args.appendSystemPromptFile).toBe("extra.md");
+    expect(parseArgs(["--rpc", "--append-system-prompt", "a.md"]).errors).toEqual([]);
+    expect(parseArgs(["--system-prompt"]).errors[0]).toContain("requires a file");
+    expect(parseArgs(["agents", "--system-prompt", "a.md"]).errors[0]).toContain(
+      "work with the app, -p and --rpc",
+    );
   });
 
   test("-p selects headless and captures the prompt", () => {
@@ -586,5 +606,72 @@ describe("runHeadless", () => {
       sink,
     );
     expect(code).toBe(EXIT.usage);
+  });
+
+  test("prompt files replace and extend the prompt for the agent and its task subagent", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "mu-prompt-files-"));
+    try {
+      await writeFile(join(dir, "base.md"), "FILE BASE\n");
+      await writeFile(join(dir, "extra.md"), "FILE EXTRA");
+      const provider = new FakeProvider([
+        {
+          content: [
+            {
+              type: "toolCall",
+              id: "t",
+              name: "task",
+              arguments: { description: "look", prompt: "look it up" },
+            },
+          ],
+        },
+        { content: [{ type: "text", text: "child done" }] },
+        { content: [{ type: "text", text: "parent done" }] },
+      ]);
+      const { io: sink } = io();
+      const code = await runHeadless(
+        parseArgs([
+          "-p",
+          "delegate",
+          "--system-prompt",
+          join(dir, "base.md"),
+          "--append-system-prompt",
+          join(dir, "extra.md"),
+        ]),
+        { provider, model: fakeModel, tools: [] },
+        sink,
+      );
+      expect(code).toBe(EXIT.done);
+      const texts = (index: number) =>
+        (provider.requests[index]?.systemPrompt ?? []).map((section) => section.text);
+      expect(texts(0)).toEqual(["FILE BASE", "FILE EXTRA"]);
+      expect(texts(1)[0]).toBe("FILE BASE");
+      expect(texts(1).join("\n")).toContain("task subagent");
+      expect(texts(1).at(-1)).toBe("FILE EXTRA");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a missing or empty prompt file stops startup with the flag named", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "mu-prompt-files-"));
+    try {
+      await writeFile(join(dir, "empty.md"), "  \n");
+      await expect(promptOptionsFromFiles(dir, { replace: "missing.md" })).rejects.toThrow(
+        "--system-prompt:",
+      );
+      await expect(promptOptionsFromFiles(dir, { append: "empty.md" })).rejects.toThrow(
+        "--append-system-prompt: empty.md is empty",
+      );
+      const { err, io: sink } = io();
+      const code = await runHeadless(
+        parseArgs(["-p", "x", "--system-prompt", join(dir, "missing.md")]),
+        { provider: new FakeProvider([]), model: fakeModel, tools: [] },
+        sink,
+      );
+      expect(code).not.toBe(EXIT.done);
+      expect(err.join("")).toContain("--system-prompt:");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

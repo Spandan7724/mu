@@ -18,8 +18,14 @@ export async function optionsFromProfile(
     sessionProfile: overrides.sessionProfile ?? profile.name,
     sessionEnvironment: overrides.sessionEnvironment ?? environment,
     model: overrides.model ?? modelRef,
-    systemPrompt: overrides.systemPrompt ?? profile.promptFor(modelRef),
-    tools: [...profile.toolset, ...(overrides.tools ?? [])],
+    promptFor: overrides.promptFor ?? profile.promptFor,
+    // A caller's tool replaces the profile's tool of the same name.
+    tools: [
+      ...profile.toolset.filter(
+        (tool) => !overrides.tools?.some((override) => override.name === tool.name),
+      ),
+      ...(overrides.tools ?? []),
+    ],
     // Profile defaults come first so per-run rules override them (last match wins).
     permissions: [...profile.permissionDefaults, ...(overrides.permissions ?? [])],
     ...(contextMessages.length > 0 ? { initialMessages: contextMessages } : {}),

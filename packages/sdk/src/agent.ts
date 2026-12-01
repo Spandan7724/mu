@@ -93,12 +93,32 @@ const DEFAULT_PERMISSIONS: PermissionRule[] = [{ permission: "*", pattern: "*", 
 const DEFAULT_SYSTEM_PROMPT =
   "You are mu, a capable and direct assistant. Use the tools available to you to complete the user's task. Be concise: answer what was asked without padding. When a task is done, say so plainly.";
 
+// Which agent a system prompt is built for: the main conversation or a subagent.
+export type PromptAgent = "main" | "task" | "counsel" | "recall";
+
+export interface SystemPromptContext {
+  modelRef: string;
+  agent: PromptAgent;
+}
+
+// Derives the prompt actually sent from the one mu would send. Called once per model
+// and agent, and the result is reused, so the prompt stays stable for provider caching.
+export type SystemPromptBuilder = (
+  defaults: PromptSection[],
+  context: SystemPromptContext,
+) => PromptSection[];
+
 export type HaltReason = "done" | "aborted" | "error" | "maxTurns" | "maxCostUsd" | "maxTokens";
 
 export interface AgentOptions {
   model?: string | ModelInfo;
   provider?: Provider;
-  systemPrompt?: string | PromptSection[];
+  // Text or sections replace the default prompt; a function derives the prompt from it,
+  // for the main agent and every subagent.
+  systemPrompt?: string | PromptSection[] | SystemPromptBuilder;
+  // The default prompt for a model (a profile's per-model variants).
+  promptFor?: (modelRef: string) => PromptSection[];
+  promptAgent?: PromptAgent;
   tools?: AnyTool[];
   permissions?: PermissionRule[];
   // Library default is DENY: an unattended process must never hang on a prompt.
@@ -221,6 +241,7 @@ export interface ChildAgentOptions {
   model?: ModelInfo;
   thinkingLevel?: ThinkingLevel;
   systemPrompt: string;
+  promptAgent?: Exclude<PromptAgent, "main">;
   tools: AnyTool[];
   permissions?: PermissionRule[];
   budget?: Budget;
@@ -262,9 +283,20 @@ function resolveModel(model: AgentOptions["model"], extensions?: ExtensionHost):
   return found;
 }
 
-function resolveSystemPrompt(prompt: AgentOptions["systemPrompt"]): PromptSection[] {
-  if (prompt === undefined) return [{ text: DEFAULT_SYSTEM_PROMPT }];
-  return typeof prompt === "string" ? [{ text: prompt }] : prompt;
+// The prompt before a builder applies: a fixed replacement, else the model's default.
+function basePrompt(options: AgentOptions, modelRef: string): PromptSection[] {
+  const custom = options.systemPrompt;
+  if (typeof custom === "string") return [{ text: custom }];
+  if (Array.isArray(custom)) return [...custom];
+  return options.promptFor?.(modelRef) ?? [{ text: DEFAULT_SYSTEM_PROMPT }];
+}
+
+function buildSystemPrompt(options: AgentOptions, modelRef: string): PromptSection[] {
+  const base = basePrompt(options, modelRef);
+  if (typeof options.systemPrompt !== "function") return base;
+  const built = options.systemPrompt(base, { modelRef, agent: options.promptAgent ?? "main" });
+  if (!Array.isArray(built)) throw new Error("systemPrompt function must return PromptSection[]");
+  return built;
 }
 
 function lastText(messages: AgentMessage[]): string {
@@ -323,6 +355,7 @@ interface RunState {
 
 export class Agent {
   private readonly options: AgentOptions;
+  private readonly systemPrompts = new Map<string, PromptSection[]>();
   private model: ModelInfo;
   private provider: Provider;
   private readonly store: SessionStore;
@@ -442,6 +475,17 @@ export class Agent {
     return `${this.model.provider}/${this.model.id}`;
   }
 
+  // The system prompt sent with this model, after any custom prompt applies.
+  systemPromptFor(model: ModelInfo = this.model): PromptSection[] {
+    const ref = `${model.provider}/${model.id}`;
+    let sections = this.systemPrompts.get(ref);
+    if (!sections) {
+      sections = buildSystemPrompt(this.options, ref);
+      this.systemPrompts.set(ref, sections);
+    }
+    return sections.map((section) => ({ ...section }));
+  }
+
   get modelInfo(): ModelInfo {
     return this.model;
   }
@@ -517,13 +561,18 @@ export class Agent {
       );
     }
     const hasChildBudget = Object.values(childBudget).some((value) => value !== undefined);
+    const parentOptions = this.options;
     const child = new Agent({
       model,
       provider: this.providerFor(model),
-      systemPrompt: [
-        ...(options.inheritContext === false ? [] : resolveSystemPrompt(this.options.systemPrompt)),
+      promptFor: (modelRef) => [
+        ...(options.inheritContext === false ? [] : basePrompt(parentOptions, modelRef)),
         { text: options.systemPrompt },
       ],
+      ...(typeof parentOptions.systemPrompt === "function"
+        ? { systemPrompt: parentOptions.systemPrompt }
+        : {}),
+      promptAgent: options.promptAgent ?? "task",
       tools: options.tools,
       ...(this.options.imageRetentionTurns !== undefined
         ? { imageRetentionTurns: this.options.imageRetentionTurns }
@@ -683,7 +732,7 @@ export class Agent {
       totals: this.totals,
       lines: this.ledger.list(),
       context: contextBreakdown({
-        systemPrompt: resolveSystemPrompt(this.options.systemPrompt),
+        systemPrompt: this.systemPromptFor(this.model),
         tools: this.tools.map(({ name, description, inputSchema }) => ({
           name,
           description,
@@ -2147,7 +2196,7 @@ export class Agent {
         : undefined;
     if (thinkingNotice) this.thinkingNotices.add(noticeKey);
     if (opts?.model) this.lastContextUsage = undefined;
-    const systemPrompt = resolveSystemPrompt(this.options.systemPrompt);
+    const systemPrompt = this.systemPromptFor(runModel);
 
     if (opts?.output) {
       tools.push(
@@ -2741,7 +2790,7 @@ export class Agent {
   ): number {
     const overhead =
       requestOverhead ??
-      estimateTextTokens(JSON.stringify(resolveSystemPrompt(this.options.systemPrompt))) +
+      estimateTextTokens(JSON.stringify(this.systemPromptFor(this.model))) +
         estimateTextTokens(
           JSON.stringify(
             tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
@@ -2854,7 +2903,7 @@ export class Agent {
     const overhead =
       messages.length === 0
         ? 0
-        : estimateTextTokens(JSON.stringify(resolveSystemPrompt(this.options.systemPrompt))) +
+        : estimateTextTokens(JSON.stringify(this.systemPromptFor(this.model))) +
           estimateTextTokens(
             JSON.stringify(
               this.tools.map(({ name, description, inputSchema }) => ({

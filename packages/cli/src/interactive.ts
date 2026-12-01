@@ -317,6 +317,8 @@ export async function runInteractive(
       noInstructions: args.noInstructions,
       noCheckpoints: args.noCheckpoints,
       addDirs: args.addDirs,
+      systemPromptFile: args.systemPromptFile,
+      appendSystemPromptFile: args.appendSystemPromptFile,
       browser: browserFlags(args),
       resumeSessionId: args.resumeSessionId,
       agentOptions: options,

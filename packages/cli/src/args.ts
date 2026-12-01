@@ -28,6 +28,8 @@ export interface ParsedArgs {
   noCheckpoints: boolean;
   addDirs: string[];
   images: string[];
+  systemPromptFile?: string | undefined;
+  appendSystemPromptFile?: string | undefined;
   purgeData: boolean;
   browserProfile?: string | undefined;
   cdpUrl?: string | undefined;
@@ -199,6 +201,15 @@ export function parseArgs(argv: string[]): ParsedArgs {
         else parsed.errors.push("--image requires a file");
         break;
       }
+      case "--system-prompt":
+        parsed.systemPromptFile = argv[++i];
+        if (!parsed.systemPromptFile) parsed.errors.push("--system-prompt requires a file");
+        break;
+      case "--append-system-prompt":
+        parsed.appendSystemPromptFile = argv[++i];
+        if (!parsed.appendSystemPromptFile)
+          parsed.errors.push("--append-system-prompt requires a file");
+        break;
       case "--permission-mode":
         parsed.permissionMode = argv[++i];
         if (!parsed.permissionMode) parsed.errors.push("--permission-mode requires a value");
@@ -208,6 +219,14 @@ export function parseArgs(argv: string[]): ParsedArgs {
         else if (parsed.prompt === undefined && parsed.mode === "headless") parsed.prompt = arg;
         else parsed.errors.push(`Unexpected argument: ${arg}`);
     }
+  }
+  if (
+    (parsed.systemPromptFile || parsed.appendSystemPromptFile) &&
+    !["tui", "headless", "rpc"].includes(parsed.mode)
+  ) {
+    parsed.errors.push(
+      "--system-prompt and --append-system-prompt work with the app, -p and --rpc",
+    );
   }
   if (parsed.images.length > 0 && parsed.mode !== "headless") {
     parsed.errors.push("--image works with -p; in the app, paste or drop the image instead");
@@ -326,6 +345,11 @@ Options for both agents:
                              start in this mode (see each agent above)
       --allow-all            start in the profile's unrestricted mode (yolo / autonomous)
       --add-dir <folder>     let the file tools reach this folder too (repeatable)
+      --system-prompt <file> use this file's text as the system prompt instead of the
+                             agent's own (subagents add their role to it)
+      --append-system-prompt <file>
+                             add this file's text to the end of the system prompt, for
+                             the agent and its task and counsel subagents
       --max-turns <n>        stop after n model turns (-p and --rpc)
       --max-cost <usd>       stop once the run has cost this much (-p and --rpc)
   -h, --help                 show this help

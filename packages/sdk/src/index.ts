@@ -3,6 +3,7 @@ export type {
   ImageContent,
   ModelDiscoveryOptions,
   ModelInfo,
+  PromptSection,
   Provider,
   ProviderModelDiscoveryOptions,
   ThinkingLevel,
@@ -88,7 +89,10 @@ export type {
   ForkResult,
   HaltReason,
   ManualCompactionResult,
+  PromptAgent,
   RunResult,
+  SystemPromptBuilder,
+  SystemPromptContext,
   UndoPoint,
 } from "./agent.ts";
 export { Agent } from "./agent.ts";

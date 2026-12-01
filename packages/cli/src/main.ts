@@ -173,6 +173,8 @@ async function main(): Promise<number> {
           noInstructions: args.noInstructions,
           noCheckpoints: args.noCheckpoints,
           addDirs: args.addDirs,
+          systemPromptFile: args.systemPromptFile,
+          appendSystemPromptFile: args.appendSystemPromptFile,
           browser: browserFlags(args),
           resumeSessionId: args.resumeSessionId,
           maxTurns: args.maxTurns,
