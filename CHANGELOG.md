@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.3.4 — 2026-12-04
+
+### Highlights
+
+- **Send now or queue a follow-up.** During a run, Enter queues your message and Tab sends
+  it into the current run. With an empty draft, Tab sends the newest queued message.
+  Esc or Ctrl+C returns unsent messages to the composer.
+- **Review work as it streams.** In `Ctrl+O` review, open unfinished writes, edits, and
+  thinking. A write or edit stays open when it finishes. If the model sends the path
+  last, the live row shows how much it has received while you wait.
+- **Attach images to your prompt.** Paste or drop an image into the terminal, or pass
+  `--image <file>` to a one-shot run. The `read` tool can also return images to models
+  that support them. Large images are resized before they reach the model.
+- **Inspect running work.** Press `↓` to see subagents and background shells. Open a
+  subagent to read its conversation or send it a message, or open a shell to see its log.
+- **Read output that didn't fit.** When a bash result omits its middle, the result and
+  expanded tool row point to a saved log in the session folder.
+
+### Terminal UI and providers
+
+- `/model` now picks the model and then its reasoning level. It replaces `Ctrl+T` for
+  changing reasoning. llama.cpp models with reasoning controls offer the levels their
+  chat template reports; `default` leaves the choice to the model.
+- The models.dev catalog is reused for an hour and then checked for changes. Provider
+  discovery can run while the public catalog refreshes.
+- User messages use a background band instead of a left-edge marker, so copied
+  transcripts have less decoration. The light palette uses darker text colors.
+- Concurrent mu processes no longer overwrite one another's config, MCP approvals, or
+  refreshed OAuth credentials.
+
+### Browser
+
+- A denied action skips that item instead of ending the task. The browser reports
+  refused page loads and detects repeated action cycles.
+- Dropdown selection verifies choices even when a field shows a shortened label, and
+  handoff recognizes dialogs hidden in place without waiting for them to be removed.
+
+### SDK and RPC
+
+- Set a custom system prompt for the main agent and its subagents. The CLI accepts
+  `--system-prompt <file>` and `--append-system-prompt <file>`.
+- `Agent.sendQueuedNow` and the RPC `send_now` operation move a queued message into the
+  current run. RPC prompts also accept image attachments.
+- Set `profileOptions.outputFolder` to retain truncated bash output in an in-memory
+  coding session. The SDK exports `OutputLocation` for callers that supply separate
+  write and read paths.
+
+**Full commit list:** https://github.com/Spandan7724/mu/compare/v0.3.3...v0.3.4
+
 ## 0.3.3 — 2026-11-17
 
 ### Highlights
