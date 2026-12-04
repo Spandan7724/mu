@@ -788,7 +788,11 @@ export class Agent {
     if (!found || JSON.stringify(found) === JSON.stringify(this.model)) return false;
     this.model = found;
     this.provider = this.providerFor(found);
-    const nextThinking = thinkingLevelForModel(found, this.currentThinking);
+    // The level asked for may have fallen back only because the older metadata lacked it.
+    const nextThinking = thinkingLevelForModel(
+      found,
+      this.requestedThinking ?? this.currentThinking,
+    );
     if (nextThinking !== this.currentThinking) {
       this.currentThinking = nextThinking;
       this.tree.append({ type: "settings-change", thinkingLevel: nextThinking });

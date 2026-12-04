@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type ModelInfo, saveApiKey, type ThinkingLevel } from "mu";
+import { type ModelInfo, saveApiKey, type ThinkingLevel, thinkingLevelForModel } from "mu";
 import {
   applySavedThinking,
   loadUserConfig,
@@ -216,7 +216,7 @@ describe("saved thinking levels", () => {
       modelInfo,
       thinking: "" as ThinkingLevel,
       setThinking(level: ThinkingLevel) {
-        agent.thinking = level;
+        agent.thinking = thinkingLevelForModel(modelInfo, level);
       },
     };
     return agent;
@@ -271,6 +271,24 @@ describe("saved thinking levels", () => {
       model: "openai-codex/gpt-6-luna",
       permissionMode: { coding: "plan-readonly", browser: "supervised" },
     });
+  });
+
+  test("a saved level the cached model lacks is still requested, for discovery to honour", async () => {
+    const root = await mkdtemp(join(tmpdir(), "mu-thinking-request-"));
+    const file = join(root, "config.json");
+    await saveThinkingLevel("llama-cpp/local", "default", file);
+    const cached: ModelInfo = { ...model("local", ["off"], "off"), provider: "llama-cpp" };
+    let requested: ThinkingLevel | undefined;
+    applySavedThinking(
+      {
+        modelInfo: cached,
+        setThinking: (level) => {
+          requested = level;
+        },
+      },
+      file,
+    );
+    expect(requested).toBe("default");
   });
 
   test("switching models restores the saved level, or the model's own default", async () => {

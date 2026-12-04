@@ -1276,6 +1276,34 @@ describe("runtime model and thinking changes", () => {
     expect(agent.session.toJsonl().length).toBe(entries);
   });
 
+  test("refreshModelInfo applies a requested level the newer metadata now offers", async () => {
+    const listed = { ...fakeModel, id: "fake-levels", thinking: false };
+    const host = new ExtensionHost();
+    await host.register({ name: "cached", activate: (api) => api.registerModels([listed]) });
+    const agent = new Agent({
+      provider: new FakeProvider([]),
+      model: "fake/fake-levels",
+      thinkingLevel: "default",
+      extensions: host,
+    });
+    expect(agent.thinking).toBe("off");
+
+    await host.register({
+      name: "discovered",
+      activate: (api) =>
+        api.registerModels([
+          {
+            ...listed,
+            thinking: true,
+            thinkingLevels: ["default", "off", "high"],
+            defaultThinkingLevel: "default",
+          },
+        ]),
+    });
+    expect(agent.refreshModelInfo()).toBe(true);
+    expect(agent.thinking).toBe("default");
+  });
+
   test("refreshModelInfo leaves an explicitly supplied model alone", async () => {
     const host = new ExtensionHost();
     await host.register({

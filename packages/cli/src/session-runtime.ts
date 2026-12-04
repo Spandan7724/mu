@@ -22,7 +22,7 @@ import { withStoredCredentials } from "./auth.ts";
 import {
   loadUserConfig,
   resolveCliModel,
-  savedThinkingLevel,
+  savedThinkingRequest,
   thinkingCommandChoice,
 } from "./config.ts";
 import { loadBuiltInExtensions } from "./extensions.ts";
@@ -237,7 +237,7 @@ export async function createCliSessionRuntime(
   const thinkingLevel =
     resolved.thinkingLevel ??
     (useBuiltIns && modelInfo
-      ? savedThinkingLevel(await loadUserConfig(undefined, () => {}), modelInfo)
+      ? savedThinkingRequest(await loadUserConfig(undefined, () => {}), modelInfo)
       : undefined);
   const agent = new Agent({
     ...resolved,

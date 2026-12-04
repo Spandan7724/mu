@@ -257,12 +257,13 @@ export function readSkillStates(file = userConfigPath()): SkillStates {
   }
 }
 
-export function savedThinkingLevel(
+// Left unresolved: the agent resolves it against the model and keeps the request, so a
+// level the cached metadata lacks still applies once discovery brings it.
+export function savedThinkingRequest(
   config: UserConfig,
   model: ModelInfo,
 ): ThinkingLevel | undefined {
-  const saved = config.thinking?.[`${model.provider}/${model.id}`];
-  return saved ? thinkingLevelForModel(model, saved) : undefined;
+  return config.thinking?.[`${model.provider}/${model.id}`] || undefined;
 }
 
 // A model without a saved level starts at its own default rather than
@@ -278,7 +279,7 @@ export function applySavedThinking(
     // A missing or invalid config means no saved levels; startup already warns.
   }
   agent.setThinking(
-    savedThinkingLevel(config, agent.modelInfo) ??
+    savedThinkingRequest(config, agent.modelInfo) ??
       thinkingLevelForModel(agent.modelInfo, undefined),
   );
 }
