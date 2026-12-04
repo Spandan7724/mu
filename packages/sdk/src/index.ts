@@ -20,6 +20,7 @@ export {
   discoverModels,
   findModel,
   listModels,
+  MODEL_DEFAULT_THINKING,
   providerConfig,
   providerEnvVars,
   providerHasCredentials,

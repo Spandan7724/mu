@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { supportedThinkingLevels, thinkingLevelForModel } from "../thinking.ts";
 import type { LlmContext, ModelInfo } from "../types.ts";
 import { discoverLlamaCppModels, llamaCpp } from "./llama-cpp.ts";
 
@@ -92,6 +93,86 @@ describe("llama.cpp provider", () => {
         modalities: ["text"],
       }),
     ]);
+  });
+
+  test("offers the chat template's reasoning efforts, starting at the model's own default", async () => {
+    process.env.LLAMA_CPP_BASE_URL = "http://127.0.0.1:8000";
+    const discover = (props: unknown) =>
+      discoverLlamaCppModels({
+        currentModels: [],
+        fetch: (async (input) =>
+          String(input).endsWith("/v1/models")
+            ? Response.json({ object: "list", data: [{ id: "qwen", object: "model" }] })
+            : Response.json(props)) as typeof fetch,
+      });
+
+    const [reasoning] =
+      (await discover({
+        chat_template_caps: {
+          supports_reasoning_effort: true,
+          reasoning_effort_levels: ["low", "high", "xhigh"],
+          reasoning_effort_rejected: ["minimal", "medium", "max"],
+        },
+      })) ?? [];
+    expect(reasoning).toMatchObject({
+      thinking: true,
+      thinkingLevels: ["default", "off", "low", "high", "xhigh"],
+      defaultThinkingLevel: "default",
+    });
+    expect(reasoning && supportedThinkingLevels(reasoning)).toEqual([
+      "default",
+      "off",
+      "low",
+      "high",
+      "xhigh",
+    ]);
+    expect(reasoning && thinkingLevelForModel(reasoning, undefined)).toBe("default");
+    expect(reasoning && thinkingLevelForModel(reasoning, "medium")).toBe("default");
+
+    const [plain] =
+      (await discover({ chat_template_caps: { supports_reasoning_effort: false } })) ?? [];
+    expect(plain?.thinking).toBeUndefined();
+    expect(plain && supportedThinkingLevels(plain)).toEqual(["off"]);
+  });
+
+  test("sends no effort for the model's default, none for off and the chosen effort otherwise", async () => {
+    const model: ModelInfo = {
+      provider: "llama-cpp",
+      id: "qwen",
+      api: "openai-completions",
+      baseUrl: "http://127.0.0.1:8000/v1",
+      contextWindow: 131_072,
+      maxOutput: 32_768,
+      modalities: ["text"],
+      pricing: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      thinking: true,
+      thinkingLevels: ["default", "off", "low", "high"],
+      defaultThinkingLevel: "default",
+    };
+    const context: LlmContext = {
+      messages: [{ role: "user", content: [{ type: "text", text: "hello" }], timestamp: 1 }],
+    };
+    const bodyFor = async (thinkingLevel: string) => {
+      let body: Record<string, unknown> = {};
+      await llamaCpp
+        .stream(model, context, {
+          thinkingLevel,
+          fetch: (async (_input, init) => {
+            body = JSON.parse(String(init?.body));
+            return new Response(
+              'data: {"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+              { headers: { "content-type": "text/event-stream" } },
+            );
+          }) as typeof fetch,
+        })
+        .result();
+      return body;
+    };
+
+    expect(await bodyFor("default")).not.toHaveProperty("reasoning_effort");
+    expect(await bodyFor("default")).not.toHaveProperty("chat_template_kwargs");
+    expect((await bodyFor("off")).reasoning_effort).toBe("none");
+    expect((await bodyFor("high")).reasoning_effort).toBe("high");
   });
 
   test("streams without requiring or sending an API key", async () => {

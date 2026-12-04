@@ -189,6 +189,39 @@ describe("permission defaults", () => {
     );
   });
 
+  test("read reaches saved bash output, write does not, and shutdown removes it", async () => {
+    const root = await scratch();
+    const profile = await codingProfile({
+      root,
+      home: root,
+      checkpoints: false,
+      spawn: async (_command, _cwd, _signal, _timeoutMs, onOutput) => {
+        const lines = Array.from({ length: 2_000 }, (_, index) => `line ${index + 1}`).join("\n");
+        onOutput?.(`${lines}\n`, "stdout");
+        return { stdout: `${lines}\n`, stderr: "", exitCode: 0, timedOut: false };
+      },
+    });
+    const tool = (name: string) => {
+      const found = profile.toolset.find((candidate) => candidate.name === name);
+      if (!found) throw new Error(name);
+      return found;
+    };
+    const signal = new AbortController().signal;
+    const result = await tool("bash").execute("t1", { command: "noisy" }, signal);
+    const file = (result.details as { outputFile?: string }).outputFile ?? "";
+    expect(file).not.toBe("");
+
+    const read = await tool("read").execute("t2", { path: file, offset: 1000, limit: 2 }, signal);
+    expect(read.isError).toBeFalsy();
+    expect(JSON.stringify(read.content)).toContain("line 1000");
+    await expect(
+      Promise.resolve(tool("write").execute("t3", { path: file, content: "x" }, signal)),
+    ).rejects.toThrow("outside the folders");
+
+    await profile.runtime?.shutdown?.();
+    expect(await readFile(file).catch(() => undefined)).toBeUndefined();
+  });
+
   test("project config is read from .mu/config.json", async () => {
     const root = await scratch();
     await mkdir(join(root, ".mu"), { recursive: true });

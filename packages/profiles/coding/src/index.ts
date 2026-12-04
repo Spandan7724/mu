@@ -19,6 +19,7 @@ import {
   type InstructionSettings,
   SNAPSHOT_TYPE_PREFIX,
 } from "./context.ts";
+import { OutputFiles } from "./output-file.ts";
 import {
   CODING_PERMISSION_DEFAULTS,
   checkpointSettingsSchema,
@@ -231,14 +232,17 @@ export async function codingProfile(options: CodingProfileOptions = {}): Promise
     options.processEvents ?? {},
   );
 
+  const outputs = new OutputFiles();
   const toolset: AnyTool[] = [
-    readTool(deps),
+    // read reaches saved command output; the other file tools do not.
+    readTool({ ...deps, folders: () => [...(options.folders?.() ?? []), outputs.dir] }),
     writeTool(deps),
     editTool(deps),
     lsTool(deps),
     bashTool({
       root,
       processes,
+      outputs,
       ...(options.spawn ? { spawn: options.spawn } : {}),
       ...(checkpoints && !checkpointNotice
         ? { changes: commandChanges(root, checkpoints, fileState) }
@@ -294,7 +298,10 @@ export async function codingProfile(options: CodingProfileOptions = {}): Promise
       return true;
     },
     stop: () => processes.stopAll(),
-    shutdown: () => processes.killAll(),
+    shutdown: async () => {
+      await processes.killAll();
+      await outputs.remove();
+    },
   };
   let environmentPromise: Promise<Record<string, string>> | undefined;
   const environment = () => {

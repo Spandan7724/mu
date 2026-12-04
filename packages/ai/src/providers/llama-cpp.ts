@@ -1,3 +1,4 @@
+import { MODEL_DEFAULT_THINKING } from "../thinking.ts";
 import type { Credential, ModelInfo, Provider, ProviderModelDiscoveryOptions } from "../types.ts";
 import { streamOpenAICompletions } from "./openai-completions.ts";
 
@@ -13,6 +14,26 @@ function isObject(value: unknown): value is JsonObject {
 
 function positiveInteger(value: unknown): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+// llama.cpp reports the efforts the loaded chat template accepts but not the one it uses
+// when a request names none, so the model's own default is offered as a level of its own.
+function reasoningLevels(
+  props: JsonObject | undefined,
+): Pick<ModelInfo, "thinking" | "thinkingLevels" | "defaultThinkingLevel"> {
+  const caps = isObject(props?.chat_template_caps) ? props.chat_template_caps : undefined;
+  if (caps?.supports_reasoning_effort !== true) return {};
+  const efforts = Array.isArray(caps.reasoning_effort_levels)
+    ? caps.reasoning_effort_levels.filter(
+        (level): level is string =>
+          typeof level === "string" && level.length > 0 && level !== "off" && level !== "none",
+      )
+    : [];
+  return {
+    thinking: true,
+    thinkingLevels: [...new Set([MODEL_DEFAULT_THINKING, "off", ...efforts])],
+    defaultThinkingLevel: MODEL_DEFAULT_THINKING,
+  };
 }
 
 function configuredBaseUrl(): string {
@@ -111,6 +132,7 @@ async function probeLlamaCpp(
   const configuredContext = positiveInteger(settings?.n_ctx);
   const modalities = isObject(props?.modalities) ? props.modalities : undefined;
   const supportsVision = modalities?.vision === true;
+  const reasoning = reasoningLevels(props);
 
   return payload.data.flatMap((entry): ModelInfo[] => {
     if (!isObject(entry) || typeof entry.id !== "string" || entry.id.length === 0) return [];
@@ -127,6 +149,7 @@ async function probeLlamaCpp(
         maxOutput: Math.min(32_768, contextWindow),
         modalities: supportsVision ? ["text", "image"] : ["text"],
         pricing: ZERO_PRICING,
+        ...reasoning,
       },
     ];
   });

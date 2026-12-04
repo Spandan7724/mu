@@ -8,6 +8,7 @@ import {
 import { tool } from "mu";
 import { z } from "zod";
 import { type ChangedFile, type CommandChanges, changedFilesNote } from "../command-changes.ts";
+import { type OutputFiles, OutputSpill } from "../output-file.ts";
 import { shellCommand, shellEnv, terminateProcessTree } from "../shell.ts";
 import { isInspectionShellCommand, isSingleRipgrepCommand } from "../shell-inspection.ts";
 import { shellPermissionTargets } from "../shell-permissions.ts";
@@ -27,6 +28,8 @@ interface SpawnResult {
   stderr: string;
   exitCode: number | null;
   timedOut: boolean;
+  // Output was dropped from the middle of stdout or stderr.
+  truncated?: boolean;
   // The process was handed over through BackgroundHandOff and is still running.
   backgrounded?: boolean;
 }
@@ -45,6 +48,8 @@ export interface BashDeps {
   processes?: ProcessManager;
   // When present, foreground commands that may change state report the files they changed.
   changes?: CommandChanges;
+  // When present, output too long for the result is saved to a file the model can search.
+  outputs?: OutputFiles;
   // Injectable so tests never spawn real processes.
   spawn?: (
     command: string,
@@ -60,7 +65,7 @@ async function readProcessStream(
   stream: ReadableStream<Uint8Array>,
   kind: OutputStream,
   onOutput?: OutputChunk | undefined,
-): Promise<string> {
+): Promise<{ text: string; truncated: boolean }> {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   const output = new OutputBuffer();
@@ -79,7 +84,7 @@ async function readProcessStream(
     output.append(final);
     onOutput?.(final, kind);
   }
-  return output.read();
+  return { text: output.read(), truncated: output.truncated };
 }
 
 async function defaultSpawn(
@@ -121,7 +126,15 @@ async function defaultSpawn(
     readProcessStream(proc.stdout, "stdout", forward),
     readProcessStream(proc.stderr, "stderr", forward),
     proc.exited,
-  ]).then(([stdout, stderr, exitCode]): SpawnResult => ({ stdout, stderr, exitCode, timedOut }));
+  ]).then(
+    ([stdout, stderr, exitCode]): SpawnResult => ({
+      stdout: stdout.text,
+      stderr: stderr.text,
+      exitCode,
+      timedOut,
+      truncated: stdout.truncated || stderr.truncated,
+    }),
+  );
 
   let onBackground: (() => void) | undefined;
   const moved = new Promise<SpawnResult>((resolve) => {
@@ -245,6 +258,7 @@ export function bashTool(deps: BashDeps) {
       const startedAt = Date.now();
       const live = streamingUpdates(update);
       const printed = new OutputBuffer();
+      const spill = deps.outputs ? new OutputSpill(deps.outputs) : undefined;
       const processes = deps.processes;
       let movedTo: string | undefined;
       let result: SpawnResult;
@@ -256,6 +270,7 @@ export function bashTool(deps: BashDeps) {
           timeoutMs ?? DEFAULT_TIMEOUT_MS,
           (text, stream) => {
             printed.append(text);
+            spill?.append(text);
             live.push(text, stream);
           },
           processes
@@ -272,12 +287,16 @@ export function bashTool(deps: BashDeps) {
               }
             : undefined,
         );
+      } catch (error) {
+        await spill?.finish(false);
+        throw error;
       } finally {
         live.flush();
       }
       const durationMs = Date.now() - startedAt;
 
       if (result.backgrounded && movedTo) {
+        await spill?.finish(false);
         const sofar = plainTerminalText(printed.read()).trimEnd();
         const body = sofar
           ? `\n\nOutput so far:\n${withNotice(truncateOutput(sofar), "command produced a lot of output")}`
@@ -303,10 +322,13 @@ export function bashTool(deps: BashDeps) {
       const stderr = plainTerminalText(result.stderr);
       if (stdout.trim()) parts.push(stdout.trimEnd());
       if (stderr.trim()) parts.push(`[stderr]\n${stderr.trimEnd()}`);
-      const body = withNotice(
-        truncateOutput(parts.join("\n\n") || "(no output)"),
-        "command produced a lot of output",
-      );
+      const shown = truncateOutput(parts.join("\n\n") || "(no output)");
+      const truncated = shown.truncated || result.truncated === true;
+      const outputFile = spill ? await spill.finish(truncated) : undefined;
+      const body = outputFile
+        ? `${shown.text}\n\n[output truncated: the middle was dropped. The full output (${spill?.totalLines} lines) is saved at ${outputFile}; search it with rg -n or read the line ranges you need rather than rerunning the command.]`
+        : withNotice({ text: shown.text, truncated }, "command produced a lot of output");
+      const fileDetails = outputFile ? { outputFile } : {};
 
       if (result.timedOut) {
         return {
@@ -316,6 +338,7 @@ export function bashTool(deps: BashDeps) {
             exitCode: result.exitCode,
             timedOut: true,
             durationMs,
+            ...fileDetails,
             ...changedDetails,
           },
           isError: true,
@@ -330,7 +353,13 @@ export function bashTool(deps: BashDeps) {
               text: parts.length > 0 ? `${body}\n\n[no matches]` : "No matches",
             },
           ],
-          details: { command, exitCode: result.exitCode, noMatches: true, durationMs },
+          details: {
+            command,
+            exitCode: result.exitCode,
+            noMatches: true,
+            durationMs,
+            ...fileDetails,
+          },
           isError: false,
         };
       }
@@ -343,7 +372,13 @@ export function bashTool(deps: BashDeps) {
             text: `${failed ? `${body}\n\n[exit code ${result.exitCode}]` : body}${note}`,
           },
         ],
-        details: { command, exitCode: result.exitCode, durationMs, ...changedDetails },
+        details: {
+          command,
+          exitCode: result.exitCode,
+          durationMs,
+          ...fileDetails,
+          ...changedDetails,
+        },
         isError: failed,
       };
     },

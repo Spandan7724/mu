@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AnyTool } from "@mu/core";
+import { OutputFiles, OutputSpill } from "./output-file.ts";
 import { FileState } from "./state.ts";
 import { bashTool } from "./tools/bash.ts";
 import {
@@ -959,6 +960,77 @@ describe("bash", () => {
     });
     expect(textOf(result)).toContain("bytes omitted");
     expect(textOf(result).length).toBeLessThan(40_000);
+  });
+
+  test("saves the full output to a file when the middle is dropped", async () => {
+    if (process.platform === "win32") return;
+    const root = await scratch();
+    const outputs = new OutputFiles();
+    try {
+      const result = await run(bashTool({ root, outputs }), {
+        command:
+          "for i in $(seq 1 3000); do echo \"line $i\"; if [ $i = 1500 ]; then echo 'error: middle'; fi; done",
+      });
+      const text = textOf(result);
+      expect(result.isError).toBe(false);
+      expect(text).not.toContain("error: middle");
+      const file = (result.details as { outputFile?: string }).outputFile ?? "";
+      expect(text).toContain(file);
+      expect(text).toContain("3001 lines");
+      const saved = await readFile(file, "utf8");
+      expect(saved.includes("line 1500\nerror: middle\nline 1501")).toBe(true);
+      expect(saved.split("\n")).toHaveLength(3002);
+    } finally {
+      await outputs.remove();
+    }
+  });
+
+  test("short output saves no file", async () => {
+    const root = await scratch();
+    const outputs = new OutputFiles();
+    const result = await run(bashTool({ root, outputs }), { command: "echo small" });
+    expect(result.details).not.toHaveProperty("outputFile");
+    expect(await stat(outputs.dir).catch(() => undefined)).toBeUndefined();
+  });
+
+  test("output dropped from one stream only still saves the file", async () => {
+    const outputs = new OutputFiles();
+    try {
+      const tool = bashTool({
+        root: "/tmp",
+        outputs,
+        spawn: async (_command, _cwd, _signal, _timeoutMs, onOutput) => {
+          onOutput?.(`${"x".repeat(20_000)}\n`, "stdout");
+          return {
+            stdout: "x… [4000 bytes omitted] …x",
+            stderr: "",
+            exitCode: 0,
+            timedOut: false,
+            truncated: true,
+          };
+        },
+      });
+      const result = await run(tool, { command: "noisy" });
+      const file = (result.details as { outputFile?: string }).outputFile ?? "";
+      expect(textOf(result)).toContain(file);
+      expect((await readFile(file, "utf8")).length).toBe(20_001);
+    } finally {
+      await outputs.remove();
+    }
+  });
+
+  test("saved output is plain text", async () => {
+    const outputs = new OutputFiles();
+    const spill = new OutputSpill(outputs);
+    try {
+      spill.append("\u001b[31mred");
+      spill.append("\u001b[0m\nprogress 10%\rprogress 100%\n");
+      expect(await spill.finish(true).then((file) => readFile(file ?? "", "utf8"))).toBe(
+        "red\nprogress 100%\n",
+      );
+    } finally {
+      await outputs.remove();
+    }
   });
 
   test("escalates timeout termination when a process ignores SIGTERM", async () => {

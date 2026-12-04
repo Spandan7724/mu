@@ -3,6 +3,7 @@ import { usesCacheBreakpoints } from "../provider-config.ts";
 import { withRetries } from "../retry.ts";
 import { iterateSse } from "../sse.ts";
 import type { AssistantStream } from "../stream.ts";
+import { MODEL_DEFAULT_THINKING } from "../thinking.ts";
 import type {
   AiMessage,
   LlmContext,
@@ -115,7 +116,11 @@ function enabled(level: ThinkingLevel | undefined): boolean {
 }
 
 function addThinking(body: Json, model: ModelInfo, level: ThinkingLevel | undefined): void {
-  if (!model.thinking || level === undefined) return;
+  if (!model.thinking || level === undefined || level === MODEL_DEFAULT_THINKING) return;
+  if (model.provider === "llama-cpp") {
+    body.reasoning_effort = enabled(level) ? level : "none";
+    return;
+  }
   if (model.provider === "zai") {
     body.thinking = { type: enabled(level) ? "enabled" : "disabled" };
     if (enabled(level) && model.id === "glm-5.2") body.reasoning_effort = level;

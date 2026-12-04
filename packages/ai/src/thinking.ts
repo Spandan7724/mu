@@ -1,5 +1,9 @@
 import type { ModelInfo, ThinkingLevel } from "./types.ts";
 
+// A level whose request carries no effort, so the model reasons at its own default. For
+// providers that report a model's levels but not which one it uses by default.
+export const MODEL_DEFAULT_THINKING: ThinkingLevel = "default";
+
 const LEGACY_THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "low", "medium", "high"];
 
 export function supportedThinkingLevels(model: ModelInfo): ThinkingLevel[] {

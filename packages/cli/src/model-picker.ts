@@ -4,6 +4,7 @@ import {
   defaultThinkingLevel,
   type ExtensionHost,
   listModels,
+  MODEL_DEFAULT_THINKING,
   type ModelInfo,
   providerConfig,
   supportedThinkingLevels,
@@ -135,7 +136,7 @@ export function thinkingLevelRows(
   return levels.map((level) => {
     const marks = [
       level === active ? activeMark : undefined,
-      level === defaultLevel ? "default" : undefined,
+      level === defaultLevel && level !== MODEL_DEFAULT_THINKING ? "default" : undefined,
     ].filter(Boolean);
     return {
       label: level,

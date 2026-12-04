@@ -163,6 +163,7 @@ export interface ModelInfo {
 }
 
 export type ThinkingLevel =
+  | "default"
   | "off"
   | "none"
   | "minimal"

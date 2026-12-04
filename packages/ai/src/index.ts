@@ -62,6 +62,7 @@ export type { Cassette, RecordedInteraction, ReplayCall, ReplayHandle } from "./
 export { recordFetch, replayFetch } from "./testing/replay.ts";
 export {
   defaultThinkingLevel,
+  MODEL_DEFAULT_THINKING,
   supportedThinkingLevels,
   THINKING_EFFORTS,
   thinkingEffort,
