@@ -79,8 +79,8 @@ user's repository.
 | Command | Purpose |
 |---|---|
 | `/login`, `/logout` | Add or remove credentials stored by Mu |
-| `/model` | Select the active model |
-| `/thinking [level]` | Set the active model's reasoning level (same as ctrl+t); bare, it lists the levels |
+| `/model` | Select the model, then its reasoning level; during a run, only the level |
+| `/thinking [level]` | Set the active model's reasoning level; bare, it lists the levels |
 | `/show-thinking [on\|off]` | Show or hide thinking blocks; display only, what the model is sent is unchanged |
 | `/permissions` | Change the current permission mode |
 | `/resume`, `/new`, `/rename` | Open, create, or name conversations |

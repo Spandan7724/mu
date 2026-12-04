@@ -375,9 +375,9 @@ Slash commands in every session:
 
 In the app:
   !<command>       run a shell command yourself    @<path>    mention a file
-  ctrl+o           review tool output              ctrl+t     cycle thinking level
-  shift+tab        cycle permission mode           esc        stop the current run
-  ctrl+v           attach the clipboard's image    ctrl+c     exit
+  ctrl+o           review tool output              esc        stop the current run
+  shift+tab        cycle permission mode           ctrl+v     attach the clipboard's image
+  ctrl+c           exit
   Paste or drop an image file's path to attach it.
 
 RPC (--rpc):

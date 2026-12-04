@@ -34,6 +34,7 @@ import {
   customMessage,
   type DiffCommandData,
   defaultModelId,
+  defaultThinkingLevel,
   type ForkedCommandData,
   type ForkPointsCommandData,
   formatSubagentRoutes,
@@ -98,7 +99,17 @@ import {
   logoutProviders,
 } from "./login.ts";
 import type { ModelCatalog } from "./model-catalog.ts";
-import { availableModels, modelPickerDescription } from "./model-picker.ts";
+import {
+  availableModels,
+  currentFirst,
+  type ModelPickerItem,
+  modelListRow,
+  modelPickerDescription,
+  modelPickerItem,
+  pickerLevel,
+  sortPickerModels,
+  thinkingLevelRows,
+} from "./model-picker.ts";
 import { nextPermissionMode } from "./permissions.ts";
 import { createRendererRegistry, profileTagline } from "./presentation.ts";
 import { browserFlags } from "./profiles.ts";
@@ -476,16 +487,6 @@ export async function runInteractive(
         void runCommand(text);
       },
       onMentionQuery: (query) => fileMentions.query(query),
-      onThinkingChange: (level) => {
-        const target = activeAgent();
-        target.setThinking(level as ThinkingLevel);
-        void saveThinkingLevel(target.modelRef, target.thinking).catch((error: unknown) => {
-          commitLines([
-            `  could not save thinking level: ${error instanceof Error ? error.message : String(error)}`,
-          ]);
-          paint();
-        });
-      },
       onCyclePermissionMode: () => cyclePermissionMode(),
       onPermissionReply: (id, outcome, remember, source, message) => {
         if (source === "side") return;
@@ -500,27 +501,45 @@ export async function runInteractive(
   for (const markdown of await loadMarkdownCommands({ projectDir: process.cwd() })) {
     commands.register(toCommand(markdown));
   }
-  // The same change as ctrl+t, for when the key does not reach mu: `/thinking high` sets
-  // it, a bare `/thinking` lists the model's levels.
+  // `/thinking high` sets the level directly; a bare `/thinking` opens the same reasoning
+  // list as /model.
   const applyThinking = async (level: ThinkingLevel, source: ConversationSource) => {
     const target = activeAgent();
+    const running = Boolean(activeRunPromise() || target.isRunning);
     target.setThinking(level);
     app.setThinking(target.thinking, target.thinkingLevels, source);
+    const set = `  thinking set to ${target.thinking}${running ? " · from the next turn" : ""}`;
     try {
       await saveThinkingLevel(target.modelRef, target.thinking);
-      commitLines(
-        [`  thinking set to ${target.thinking} · saved for ${target.modelInfo.id}`],
-        source,
-      );
+      commitLines([`${set} · saved for ${target.modelInfo.id}`], source);
     } catch (error) {
       commitLines(
         [
-          `  thinking set to ${target.thinking}`,
+          set,
           `  could not save thinking level: ${error instanceof Error ? error.message : String(error)}`,
         ],
         source,
       );
     }
+    paint();
+  };
+  const openCurrentThinking = (source: ConversationSource, onBack?: () => void) => {
+    const target = activeAgent();
+    const running = Boolean(activeRunPromise() || target.isRunning);
+    app.openPicker({
+      title: `thinking for ${target.modelInfo.id}${running ? " · model locked until the run ends" : ""}`,
+      items: thinkingLevelRows(
+        target.thinkingLevels,
+        target.thinking,
+        "current",
+        defaultThinkingLevel(target.modelInfo),
+      ),
+      selected: target.thinking,
+      onChoose: (level) => {
+        if (level !== activeAgent().thinking) void applyThinking(level as ThinkingLevel, source);
+      },
+      ...(onBack ? { onBack } : {}),
+    });
   };
   commands.register({
     name: "thinking",
@@ -529,23 +548,13 @@ export async function runInteractive(
     run: async (ctx) => {
       const source = app.activeConversation;
       const target = activeAgent();
-      const levels = target.thinkingLevels;
-      const choice = thinkingCommandChoice(target.modelInfo.id, levels, ctx.args);
+      const choice = thinkingCommandChoice(target.modelInfo.id, target.thinkingLevels, ctx.args);
       if ("message" in choice) return { handled: true, message: choice.message };
       if (choice.level) {
         await applyThinking(choice.level, source);
         return { handled: true };
       }
-      app.openPicker({
-        title: `thinking for ${target.modelInfo.id}`,
-        items: levels.map((level) => ({
-          label: level,
-          value: level,
-          ...(level === target.thinking ? { description: "current" } : {}),
-        })),
-        onChoose: (level) => void applyThinking(level as ThinkingLevel, source),
-        onBack: () => app.openCommandMenu(),
-      });
+      openCurrentThinking(source, () => app.openCommandMenu());
       return { handled: true };
     },
   });
@@ -569,16 +578,21 @@ export async function runInteractive(
       }
     },
   });
-  // /model and /resume open selection lists rather than needing exact typing.
+  // /model lists the models, then the chosen model's reasoning levels; nothing changes
+  // until a level is chosen. During a run only the level of the current model can change.
   commands.register({
     name: "model",
-    description: "Switch the active model",
+    description: "Switch the model and its reasoning level",
     side: true,
     run: async () => {
       const source = app.activeConversation;
       const target = activeAgent();
       if (activeRunPromise() || target.isRunning) {
-        return { handled: true, message: "Cannot switch models during a run." };
+        if (target.thinkingLevels.length < 2) {
+          return { handled: true, message: "Cannot switch models during a run." };
+        }
+        openCurrentThinking(source);
+        return { handled: true };
       }
       let auth: Awaited<ReturnType<typeof readAuthFile>>;
       try {
@@ -591,68 +605,128 @@ export async function runInteractive(
           }`,
         };
       }
+      const config = await loadUserConfig(userConfigPath(), () => {});
       const authenticatedProviders = new Set(Object.keys(auth.providers));
       const pickerItems = () =>
-        availableModels(extensions, authenticatedProviders).map((model) => {
-          const ref = `${model.provider}/${model.id}`;
-          const credential = auth.providers[model.provider];
-          return {
-            label: ref,
-            description: modelPickerDescription(
+        currentFirst(
+          sortPickerModels(availableModels(extensions, authenticatedProviders)).map((model) => {
+            const ref = `${model.provider}/${model.id}`;
+            const credential = auth.providers[model.provider];
+            return modelPickerItem(
               model,
-              credential?.type ??
-                (extensions.models.has(ref)
-                  ? "extension"
-                  : providerConfig(model.provider)?.auth === "none"
-                    ? "local"
-                    : "apiKey"),
+              modelPickerDescription(
+                model,
+                credential?.type ??
+                  (extensions.models.has(ref)
+                    ? "extension"
+                    : providerConfig(model.provider)?.auth === "none"
+                      ? "local"
+                      : "apiKey"),
+              ),
+            );
+          }),
+          target.modelRef,
+        );
+      const rows = (items: ModelPickerItem[]) =>
+        items.map((item) =>
+          item.label === target.modelRef
+            ? modelListRow(item, target.thinking, true)
+            : modelListRow(item, pickerLevel(item, config.thinking?.[item.label]), false),
+        );
+      const title = (count: number, suffix: string) =>
+        `select a model · ${count} available${suffix}`;
+
+      const switchModel = async (label: string, level: string | undefined) => {
+        target.setModel(label);
+        if (level) target.setThinking(level as ThinkingLevel);
+        else applySavedThinking(target);
+        app.setModel(label, target.contextWindow, source);
+        app.setThinking(target.thinking, target.thinkingLevels, source);
+        const shown = target.thinkingLevels.length > 1 ? ` · ${target.thinking}` : "";
+        const problems: string[] = [];
+        if (level) {
+          await saveThinkingLevel(label, target.thinking).catch((error: unknown) =>
+            problems.push(
+              `  could not save thinking level: ${error instanceof Error ? error.message : String(error)}`,
             ),
-          };
+          );
+        }
+        if (source === "side") {
+          commitLines([`  side model set to ${label}${shown}`, ...problems], source);
+          paint();
+          return;
+        }
+        try {
+          await saveDefaultModel(label);
+          commitLines([`  model set to ${label}${shown} · saved as default`, ...problems], source);
+        } catch (error) {
+          commitLines(
+            [
+              `  model set to ${label}${shown}`,
+              `  could not save default: ${error instanceof Error ? error.message : String(error)}`,
+              ...problems,
+            ],
+            source,
+          );
+        }
+        paint();
+      };
+
+      let items = pickerItems();
+      const openLevels = (item: ModelPickerItem) => {
+        const levels = item.thinkingLevels ?? [];
+        const isCurrent = item.label === target.modelRef;
+        const saved = config.thinking?.[item.label];
+        const active = isCurrent ? target.thinking : (pickerLevel(item, saved) ?? levels[0] ?? "");
+        app.openPicker({
+          title: `thinking for ${item.label.slice(item.label.indexOf("/") + 1)}`,
+          items: thinkingLevelRows(
+            levels,
+            active,
+            isCurrent ? "current" : saved === active ? "saved" : undefined,
+            item.defaultThinking,
+          ),
+          selected: active,
+          onChoose: (level) => {
+            if (!isCurrent) void switchModel(item.label, level);
+            else if (level !== target.thinking) void applyThinking(level as ThinkingLevel, source);
+          },
+          onBack: () => openList(item.label),
         });
-      const items = pickerItems();
+        paint();
+      };
+      const choose = (label: string) => {
+        const item = items.find((candidate) => candidate.label === label);
+        if (item?.thinkingLevels) openLevels(item);
+        else if (label !== target.modelRef) void switchModel(label, undefined);
+      };
+      const openList = (selected?: string): PickerRequest => {
+        const picker: PickerRequest = {
+          title: title(items.length, ""),
+          filterable: true,
+          items: rows(items),
+          ...(selected ? { selected } : {}),
+          onChoose: choose,
+          onBack: () => app.openCommandMenu(),
+        };
+        app.openPicker(picker);
+        return picker;
+      };
+
       const refreshing = modelCatalog !== undefined && !modelCatalog.hasFreshModels;
       if (items.length === 0 && !refreshing) {
         return { handled: true, message: "No authenticated models. Run /login first." };
       }
-      const picker: PickerRequest = {
-        title: `select a model · ${items.length} available${refreshing ? " · refreshing" : ""}`,
-        filterable: true,
-        items,
-        onChoose: async (label) => {
-          target.setModel(label);
-          applySavedThinking(target);
-          app.setModel(label, target.contextWindow, source);
-          app.setThinking(target.thinking, target.thinkingLevels, source);
-          if (source === "side") {
-            commitLines([`  side model set to ${label}`], source);
-            paint();
-            return;
-          }
-          try {
-            await saveDefaultModel(label);
-            commitLines([`  model set to ${label} · saved as default`], source);
-          } catch (error) {
-            commitLines(
-              [
-                `  model set to ${label}`,
-                `  could not save default: ${error instanceof Error ? error.message : String(error)}`,
-              ],
-              source,
-            );
-          }
-          paint();
-        },
-        onBack: () => app.openCommandMenu(),
-      };
-      app.openPicker(picker);
+      const picker = openList();
       if (refreshing) {
+        picker.title = title(items.length, " · refreshing");
         void modelCatalog.ensureFresh().then((refresh) => {
           if (exiting) return;
-          const refreshedItems = pickerItems();
+          items = pickerItems();
           const suffix = refresh.ok ? "" : ` · ${refresh.fallback}`;
           const updated = app.updatePicker(picker, {
-            title: `select a model · ${refreshedItems.length} available${suffix}`,
-            items: refreshedItems,
+            title: title(items.length, suffix),
+            items: rows(items),
           });
           let diagnosed = false;
           if (!refresh.ok) {

@@ -110,6 +110,8 @@ export interface PickerRequest {
   // Space and Enter call this and keep the picker open; Escape closes it through onCancel.
   onToggle?: (value: string) => void;
   filterable?: boolean;
+  // The item highlighted when the picker opens; the first one otherwise.
+  selected?: string;
 }
 
 export interface InputPromptRequest {
@@ -159,7 +161,6 @@ export interface AppCallbacks {
     message?: string,
   ) => void;
   onCommand?: (text: string) => void;
-  onThinkingChange?: (level: string) => void;
   onCloseSide?: () => void;
   // Shift+Tab. The surface owns the mode list (profile-defined), so this is
   // just a "cycle to the next one" signal, same shape as onAbort/onExit.
@@ -1097,7 +1098,7 @@ export class App {
     this.picker = request;
     this.pickerQuery = "";
     this.pickerDeleteValue = undefined;
-    this.commandList.setItems(request.items);
+    this.commandList.setItems(request.items, request.selected);
     this.mode = "picker";
   }
 
@@ -1596,7 +1597,7 @@ export class App {
       ? ` ${styleText(`v${this.options.version}`, { dim: true }, depth)}`
       : "";
     const affordances = styleText(
-      `${this.footerData.model} ${GLYPHS.separator} / for commands ${GLYPHS.separator} @ for files${shell} ${GLYPHS.separator} ctrl+o review ${GLYPHS.separator} ctrl+t thinking ${GLYPHS.separator} ctrl+c to exit`,
+      `${this.footerData.model} ${GLYPHS.separator} / for commands ${GLYPHS.separator} @ for files${shell} ${GLYPHS.separator} ctrl+o review ${GLYPHS.separator} ctrl+c to exit`,
       { dim: true },
       depth,
     );
@@ -2281,7 +2282,7 @@ export class App {
               ? "press ctrl+c again to exit"
               : this.isShellMode
                 ? `enter run ${GLYPHS.separator} esc cancel`
-                : `${toolHint} ${GLYPHS.separator} think ${this.thinkingLevel}${this.view.permissionMode ? "" : ` ${GLYPHS.separator} ctrl+t`}`;
+                : `${toolHint} ${GLYPHS.separator} think ${this.thinkingLevel}`;
     lines.push(
       ...footer(
         {
@@ -3930,16 +3931,6 @@ export class App {
       return;
     }
 
-    // Ctrl+T cycles thinking depth without leaving the composer.
-    if (key.ctrl && key.name === "t") {
-      const levels = this.thinkingLevels;
-      if (levels.length < 2) return;
-      const next = levels[(levels.indexOf(this.thinkingLevel) + 1) % levels.length] as string;
-      this.thinkingLevel = next;
-      this.options.callbacks.onThinkingChange?.(next);
-      return;
-    }
-
     if (key.alt && !key.ctrl && key.name === "t") {
       this.handleLocalCommand(`/${COLLAPSE_COMMAND.label}`);
       return;
@@ -3947,7 +3938,7 @@ export class App {
 
     // Shift+Tab cycles permission modes. The mode list itself is
     // profile-owned (the surface decides what "next" means), so this is a
-    // bare signal — unlike Ctrl+T, App holds no permission-mode state.
+    // bare signal: App holds no permission-mode state.
     if (key.shift && key.name === "tab") {
       this.options.callbacks.onCyclePermissionMode?.();
       return;

@@ -194,4 +194,21 @@ describe("worker snapshots", () => {
     expect(() => parseWorkerOutput(snapshotLine(sent), token)).not.toThrow();
     expect(snapshotCommandDescription("short")).toBe("short");
   });
+
+  test("snapshot models carry their reasoning levels for the /model submenu", () => {
+    const line = (model: Record<string, unknown>) => {
+      const parsed = JSON.parse(snapshotLine("short"));
+      parsed.snapshot.models = [model];
+      return JSON.stringify(parsed);
+    };
+    const model = {
+      label: "fake/deep",
+      description: "Deep · API key",
+      thinkingLevels: ["low", "medium", "high"],
+      defaultThinking: "medium",
+    };
+    expect(() => parseWorkerOutput(line(model), token)).not.toThrow();
+    expect(() => parseWorkerOutput(line({ ...model, thinkingLevels: [""] }), token)).toThrow();
+    expect(() => parseWorkerOutput(line({ ...model, extra: true }), token)).toThrow();
+  });
 });

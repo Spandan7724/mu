@@ -423,7 +423,12 @@ export interface AgentViewAttachment {
   contextPercent: number;
   isRunning: boolean;
   events?: AgentEvent[];
-  models?: { label: string; description?: string }[];
+  models?: {
+    label: string;
+    description?: string;
+    thinkingLevels?: string[];
+    defaultThinking?: string;
+  }[];
   permissionModes?: {
     id: string;
     label: string;
@@ -463,6 +468,8 @@ export const attachmentSchema = z
           .object({
             label: z.string().min(1).max(512),
             description: z.string().max(512).optional(),
+            thinkingLevels: z.array(z.string().min(1).max(128)).max(64).optional(),
+            defaultThinking: z.string().max(128).optional(),
           })
           .strict(),
       )

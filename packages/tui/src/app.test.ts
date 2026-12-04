@@ -690,16 +690,16 @@ describe("fake-agent session", () => {
     expect(rendered).toContain("4 tool outputs cleared");
   });
 
-  test("the footer names the permission mode where the thinking shortcut was", () => {
+  test("the footer names the thinking level and the permission mode, no thinking key", () => {
     const { app } = harness();
     app.setSize(100, 30);
     const footerRow = () => stripAnsi(app.renderBottom().at(-1) ?? "");
-    expect(footerRow()).toContain("ctrl+t");
+    expect(footerRow()).toContain("think off");
+    expect(footerRow()).not.toContain("ctrl+t");
 
     app.setPermissionMode({ label: "accept edits", tone: "permissive" });
     expect(footerRow()).toContain("think");
     expect(footerRow()).toContain("accept edits");
-    expect(footerRow()).not.toContain("ctrl+t");
 
     const colored = harness({}, { depth: "truecolor" }).app;
     colored.setSize(100, 30);
@@ -4484,6 +4484,23 @@ describe("selection pickers (/model, /resume)", () => {
     expect(h.app.currentMode).toBe("composing");
   });
 
+  test("a picker opens on its selected item", () => {
+    const chosen: string[] = [];
+    const h = harness();
+    h.app.openPicker({
+      title: "thinking for gpt-6.1-sol",
+      items: [{ label: "low" }, { label: "medium" }, { label: "high", description: "current" }],
+      selected: "high",
+      onChoose: (label) => chosen.push(label),
+    });
+    expect(h.app.renderBottom().map(stripAnsi).join("\n")).toContain("❯ high · current");
+    h.app.handleInput({
+      type: "key",
+      key: { name: "return", ctrl: false, alt: false, shift: false },
+    });
+    expect(chosen).toEqual(["high"]);
+  });
+
   test("a toggle picker cycles with space or enter, stays open, and escape closes it", () => {
     const h = harness();
     const toggled: string[] = [];
@@ -5209,57 +5226,32 @@ describe("command popup filtering", () => {
   });
 });
 
-describe("thinking toggle", () => {
-  test("ctrl+t cycles the level and reports it", () => {
-    const levels: string[] = [];
+describe("thinking level", () => {
+  test("ctrl+t no longer changes the level", () => {
     const app = new App({
       width: 60,
       depth: "none",
       model: "fake/fake-1",
-      callbacks: {
-        onSubmit: () => {},
-        onAbort: () => {},
-        onExit: () => {},
-        onThinkingChange: (level) => levels.push(level),
-      },
+      callbacks: { onSubmit: () => {}, onAbort: () => {}, onExit: () => {} },
     });
-
-    const ctrlT = {
-      type: "key" as const,
-      key: { name: "t", ctrl: true, alt: false, shift: false },
-    };
-    app.handleInput(ctrlT);
-    app.handleInput(ctrlT);
-    expect(levels).toEqual(["low", "medium"]);
-    expect(app.thinking).toBe("medium");
+    app.handleInput({ type: "key", key: { name: "t", ctrl: true, alt: false, shift: false } });
+    expect(app.thinking).toBe("off");
   });
 
-  test("ctrl+t follows the active model's thinking levels", () => {
-    const levels: string[] = [];
+  test("setThinking follows the active model's levels", () => {
     const app = new App({
       width: 60,
       depth: "none",
       model: "openai-codex/gpt-specific",
       thinkingLevels: ["low", "xhigh", "max", "ultra"],
-      callbacks: {
-        onSubmit: () => {},
-        onAbort: () => {},
-        onExit: () => {},
-        onThinkingChange: (level) => levels.push(level),
-      },
+      callbacks: { onSubmit: () => {}, onAbort: () => {}, onExit: () => {} },
     });
-    app.setThinking("low");
-
-    const ctrlT = {
-      type: "key" as const,
-      key: { name: "t", ctrl: true, alt: false, shift: false },
-    };
-    app.handleInput(ctrlT);
-    app.handleInput(ctrlT);
-    app.handleInput(ctrlT);
-
-    expect(levels).toEqual(["xhigh", "max", "ultra"]);
-    expect(app.thinking).toBe("ultra");
+    app.setThinking("max");
+    expect(app.thinking).toBe("max");
+    app.setThinking("medium", ["low", "medium"]);
+    expect(app.thinking).toBe("medium");
+    app.setThinking("ultra");
+    expect(app.thinking).toBe("low");
   });
 
   test("the footer shows the current thinking level when idle", () => {
@@ -5291,7 +5283,7 @@ describe("permission mode cycling", () => {
     expect(calls).toBe(0);
   });
 
-  test("shift+tab works from any mode, like ctrl+t", () => {
+  test("shift+tab works from any mode", () => {
     let calls = 0;
     const h = harness({ onCyclePermissionMode: () => calls++ });
     h.app.openCommandMenu();
@@ -5312,7 +5304,7 @@ describe("startup banner", () => {
     expect(styledBanner).toContain(styleText("v1.2.3", { dim: true }, "truecolor"));
     expect(banner).toContain("openai/gpt-5.1");
     expect(banner).toContain("/ for commands");
-    expect(banner).toContain("ctrl+t");
+    expect(banner).not.toContain("ctrl+t");
     expect(banner).toContain("ctrl+c to exit");
   });
 

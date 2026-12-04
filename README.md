@@ -110,7 +110,7 @@ mu --model inception/mercury-3
 
 Mercury 3 is the default; Mercury 2.5 and Mercury 2 are also bundled. Mu refreshes
 available chat/tool models and pricing from Inception's API. Reasoning levels are
-`instant`, `low`, `medium`, and `high` (`/thinking` or `Ctrl+T`).
+`instant`, `low`, `medium`, and `high` (`/model` or `/thinking`).
 
 ### Local llama.cpp models
 

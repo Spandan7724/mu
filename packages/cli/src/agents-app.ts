@@ -56,7 +56,14 @@ import {
   renderCheckpointCommand,
   renderDiffCommand,
 } from "./interactive.ts";
-import { modelPickerItems } from "./model-picker.ts";
+import {
+  currentFirst,
+  type ModelPickerItem,
+  modelListRow,
+  modelPickerItems,
+  pickerLevel,
+  thinkingLevelRows,
+} from "./model-picker.ts";
 import { createRendererRegistry } from "./presentation.ts";
 import { DEFAULT_PROFILE, resolveProfile } from "./profiles.ts";
 
@@ -650,6 +657,84 @@ export async function runAgentView(
       const { registry } = presentation;
       disposePresentation = presentation.dispose;
       let conversation: App;
+      const setThinking = async (level: string) => {
+        await client.sessionOp(sessionId, { type: "thinking", level });
+        snapshot.thinking = level;
+        conversation.setThinking(level, snapshot.thinkingLevels);
+      };
+      // As interactive /model: models, then the chosen model's levels; nothing changes
+      // until a level is chosen. During a run only the current model's level can change.
+      const openSessionModels = async (models: ModelPickerItem[], selected?: string) => {
+        const config = await loadUserConfig(undefined, () => {});
+        const current = snapshot.model;
+        const levelsOf = (item: ModelPickerItem) =>
+          item.label === current ? snapshot.thinkingLevels : (item.thinkingLevels ?? []);
+        const openLevels = (item: ModelPickerItem, running: boolean) => {
+          const isCurrent = item.label === current;
+          const saved = config.thinking?.[item.label];
+          const levels = levelsOf(item);
+          const active = isCurrent ? snapshot.thinking : (pickerLevel(item, saved) ?? "");
+          conversation.openPicker({
+            title: `thinking for ${item.label.slice(item.label.indexOf("/") + 1)}${running ? " · model locked until the run ends" : ""}`,
+            items: thinkingLevelRows(
+              levels,
+              active,
+              isCurrent ? "current" : saved === active ? "saved" : undefined,
+              item.defaultThinking,
+            ),
+            selected: active,
+            onChoose: (level) => {
+              if (isCurrent && level === snapshot.thinking) return;
+              void (async () => {
+                if (!isCurrent) {
+                  await client.sessionOp(sessionId, {
+                    type: "command",
+                    text: `/model ${item.label}`,
+                  });
+                  snapshot.thinkingLevels = levels;
+                }
+                await setThinking(level);
+                conversation.appendTranscript([
+                  `  thinking set to ${level}${running ? " · from the next turn" : ""} · saved`,
+                ]);
+                paint();
+              })().catch(showError);
+            },
+            ...(running ? {} : { onBack: () => void openSessionModels(models, item.label) }),
+          });
+          paint();
+        };
+        if (conversation.isRunning) {
+          const item = models.find((candidate) => candidate.label === current);
+          if (snapshot.thinkingLevels.length < 2 || !item) {
+            conversation.appendTranscript(["  Cannot switch models during a run."]);
+          } else openLevels(item, true);
+          paint();
+          return;
+        }
+        const items = currentFirst(models, current);
+        conversation.openPicker({
+          title: `select a model · ${items.length} available`,
+          filterable: true,
+          items: items.map((item) =>
+            item.label === current
+              ? modelListRow(item, snapshot.thinking, true)
+              : modelListRow(item, pickerLevel(item, config.thinking?.[item.label]), false),
+          ),
+          ...(selected ? { selected } : {}),
+          onChoose: (label) => {
+            const item = items.find((candidate) => candidate.label === label);
+            if (item && levelsOf(item).length > 1) openLevels(item, false);
+            else if (label !== current) {
+              void client
+                .sessionOp(sessionId, { type: "command", text: `/model ${label}` })
+                .catch(showError);
+            }
+          },
+          onBack: () => conversation.openCommandMenu(),
+        });
+        paint();
+      };
       conversation = new App({
         width: terminal.columns,
         height: terminal.rows,
@@ -713,16 +798,7 @@ export async function runAgentView(
               return;
             }
             if (text.trim() === "/model" && snapshot.models?.length) {
-              conversation.openPicker({
-                title: `select a model · ${snapshot.models.length} available`,
-                filterable: true,
-                items: snapshot.models,
-                onChoose: (model) =>
-                  void client
-                    .sessionOp(sessionId, { type: "command", text: `/model ${model}` })
-                    .catch(showError),
-                onBack: () => conversation.openCommandMenu(),
-              });
+              void openSessionModels(snapshot.models);
               return;
             }
             if (text.trim() === "/permissions" && snapshot.permissionModes?.length) {
@@ -743,8 +819,6 @@ export async function runAgentView(
             }
             void client.sessionOp(sessionId, { type: "command", text }).catch(showError);
           },
-          onThinkingChange: (level) =>
-            void client.sessionOp(sessionId, { type: "thinking", level }).catch(showError),
           onCyclePermissionMode: () =>
             void client.sessionOp(sessionId, { type: "cycle_permission_mode" }).catch(showError),
           onPermissionReply: (requestId, outcome, remember, _source, message) =>
@@ -842,6 +916,10 @@ export async function runAgentView(
       response.sessionId === active.sessionId
     ) {
       if (response.runtime) {
+        active.snapshot.model = response.runtime.model;
+        active.snapshot.contextWindow = response.runtime.contextWindow;
+        active.snapshot.thinking = response.runtime.thinking;
+        active.snapshot.thinkingLevels = response.runtime.thinkingLevels;
         active.app.setModel(response.runtime.model, response.runtime.contextWindow);
         active.app.setThinking(response.runtime.thinking, response.runtime.thinkingLevels);
       }
