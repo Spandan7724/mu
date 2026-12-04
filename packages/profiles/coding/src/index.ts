@@ -56,9 +56,9 @@ export interface CodingProfileOptions {
   checkpoints?: boolean;
   // Folders besides the root that the file tools reach, read on every call (D92).
   folders?: () => readonly string[];
-  // The current session's folder for bash output too long for a result; without it
-  // bash keeps no file.
-  outputFolder?: () => OutputLocation | undefined;
+  // Where bash saves output too long for a result: a folder used for writing and
+  // reading, or the current session's location. Without it bash keeps no file.
+  outputFolder?: string | (() => OutputLocation | undefined);
 }
 
 export interface CodingProfile extends Profile {
@@ -235,7 +235,12 @@ export async function codingProfile(options: CodingProfileOptions = {}): Promise
     options.processEvents ?? {},
   );
 
-  const outputs = new OutputFiles(options.outputFolder);
+  const outputFolder = options.outputFolder;
+  const outputs = new OutputFiles(
+    typeof outputFolder === "string"
+      ? () => ({ write: resolve(outputFolder), read: resolve(outputFolder) })
+      : outputFolder,
+  );
   const toolset: AnyTool[] = [
     // read reaches saved command output; the other file tools do not.
     readTool({ ...deps, folders: () => [...(options.folders?.() ?? []), ...outputs.readable()] }),

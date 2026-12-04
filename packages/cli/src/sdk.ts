@@ -23,7 +23,13 @@ import { sessionOutputFolder } from "./session-output.ts";
 
 export * from "mu";
 export { browserProfile, codingProfile };
-export type { BrowserProfile, BrowserProfileOptions, CodingProfile, CodingProfileOptions };
+export type {
+  BrowserProfile,
+  BrowserProfileOptions,
+  CodingProfile,
+  CodingProfileOptions,
+  OutputLocation,
+};
 
 export type CreateAgentOptions = AgentOptions &
   (

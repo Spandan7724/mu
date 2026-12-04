@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakeProvider, fakeModel } from "@mu/core/testing/fake-provider.ts";
 import { z } from "zod";
-import { Agent, createAgent, type Profile } from "./sdk.ts";
+import { Agent, createAgent, FileSessionStore, type Profile } from "./sdk.ts";
 
 describe("public SDK factory", () => {
   test("creates a domain-neutral Agent when no profile is selected", async () => {
@@ -112,5 +112,57 @@ describe("public SDK factory", () => {
       "subagent_send",
       "subagent_stop",
     ]);
+  });
+});
+
+describe("saved bash output through the SDK", () => {
+  const noisy = async (
+    _command: string,
+    _cwd: string,
+    _signal: AbortSignal,
+    _timeoutMs: number,
+    onOutput?: (text: string, stream: "stdout" | "stderr") => void,
+  ) => {
+    const text = `${Array.from({ length: 2_000 }, (_, index) => `line ${index + 1}`).join("\n")}\n`;
+    onOutput?.(text, "stdout");
+    return { stdout: text, stderr: "", exitCode: 0, timedOut: false };
+  };
+
+  async function savedFile(
+    options: Parameters<typeof createAgent>[0],
+  ): Promise<string | undefined> {
+    const agent = await createAgent(options);
+    const bash = agent.tools.find((candidate) => candidate.name === "bash");
+    const result = await bash?.execute("b1", { command: "noisy" }, new AbortController().signal);
+    return (result?.details as { outputFile?: string } | undefined)?.outputFile;
+  }
+
+  async function coding(extra: Record<string, unknown> = {}) {
+    const root = await mkdtemp(join(tmpdir(), "mu-public-sdk-"));
+    return {
+      root,
+      profile: "coding" as const,
+      model: fakeModel,
+      provider: new FakeProvider([]),
+      profileOptions: { root, home: root, checkpoints: false, spawn: noisy, ...extra },
+    };
+  }
+
+  test("a file session store keeps it in the session's folder", async () => {
+    const { root: _root, ...options } = await coding();
+    const sessions = await mkdtemp(join(tmpdir(), "mu-public-sdk-sessions-"));
+    const file = await savedFile({ ...options, session: new FileSessionStore({ root: sessions }) });
+    expect(file).toStartWith(join(sessions, "output"));
+  });
+
+  test("in-memory sessions keep it only where the caller says", async () => {
+    const { root: _root, ...options } = await coding();
+    expect(await savedFile(options)).toBeUndefined();
+
+    const folder = await mkdtemp(join(tmpdir(), "mu-public-sdk-out-"));
+    const { root: _other, ...chosen } = await coding({ outputFolder: folder });
+    const file = await savedFile(chosen);
+    expect(file).toStartWith(folder);
+    expect((await readFile(file ?? "", "utf8")).split("\n")).toHaveLength(2_001);
   });
 });
