@@ -2600,6 +2600,29 @@ describe("renderer registry", () => {
     expect(liveLineCounts({ toolName: "edit", args: edit("one", "1") }, undefined)).toBeUndefined();
   });
 
+  for (const stopReason of ["aborted", "error"] as const) {
+    test(`a call still streaming when the reply ends ${stopReason} leaves no row behind`, () => {
+      const { app } = harness();
+      app.handleEvent({ type: "agent_start" });
+      const message = {
+        ...assistant(""),
+        content: [{ type: "toolCall" as const, id: "e1", name: "edit", arguments: { edits: [] } }],
+      };
+      app.handleEvent({
+        type: "message_update",
+        message,
+        delta: { kind: "toolcall_delta", contentIndex: 0, argsFragment: "{" },
+      } as AgentEvent);
+      expect(app.renderBottom().map(stripAnsi)).toContain("  › edit");
+
+      app.handleEvent({ type: "message_end", message: { ...message, stopReason } });
+      app.handleEvent({ type: "agent_end", messages: [], reason: stopReason });
+      app.handleEvent({ type: "agent_start" });
+      expect(app.renderBottom().map(stripAnsi)).not.toContain("  › edit");
+      expect(app.renderTranscript().map(stripAnsi)).not.toContain("  › edit");
+    });
+  }
+
   test("a running edit commits in place as its completed row", () => {
     const { app } = harness();
     app.registry.setFileProbe({ occurrences: () => 1, exists: () => true });

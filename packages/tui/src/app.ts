@@ -1325,6 +1325,15 @@ export class App {
           if (message.stopReason === "error" && message.errorMessage) {
             this.lastError = message.errorMessage;
           }
+          // Calls in a reply that ended aborted or failed never run, so nothing would settle their rows.
+          if (message.stopReason === "aborted" || message.stopReason === "error") {
+            for (const block of message.content) {
+              if (block.type !== "toolCall") continue;
+              const pending = this.pendingTools.get(block.id);
+              if (pending && !pending.running && !pending.settled)
+                this.pendingTools.delete(block.id);
+            }
+          }
           if (hasAssistantDisplay(message)) {
             const item: Extract<TranscriptItem, { kind: "assistant" }> = {
               kind: "assistant",
