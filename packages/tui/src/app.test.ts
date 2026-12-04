@@ -9,6 +9,7 @@ import { InputDecoder } from "./input.ts";
 import {
   codingRenderers,
   genericRenderer,
+  knownPath,
   liveLineCounts,
   RendererRegistry,
   subagentRenderers,
@@ -6967,5 +6968,53 @@ describe("unfinished work in review", () => {
     expect(screen(app)).toMatch(/❯ thinking\n[\s\S]*Then I write the change\./);
     press(app, "left");
     expect(screen(app)).toContain("❯ thinking · Planning");
+  });
+});
+
+describe("a write or edit that sends its path last", () => {
+  const ctx = { width: 80, depth: "none" as const };
+  const registry = new RendererRegistry();
+  registry.registerAll(codingRenderers);
+  // Only the whole path exists; any prefix of it does not, as on disk.
+  registry.setFileProbe({
+    occurrences: (path) => (path === "src/app.ts" ? 1 : undefined),
+    exists: (path) => path === "src/app.ts",
+  });
+  const row = (toolName: string, args: unknown, argsStreaming = true) =>
+    registry.render({ toolName, args, argsStreaming }, ctx).map(stripAnsi);
+  const content = "x".repeat(2_000);
+
+  test("shows the size received while the path has not arrived", () => {
+    expect(row("write", { content })).toEqual(["    write · 2.0 KB so far"]);
+    const edits = [
+      { oldString: "a", newString: "b".repeat(500) },
+      { oldString: "c", newString: "d" },
+    ];
+    expect(row("edit", { edits })).toEqual(["    edit · 2 edits · 503 B so far"]);
+    expect(row("edit", { edits: [] })).toEqual(["    edit"]);
+  });
+
+  test("a half-written last path is neither shown nor probed", () => {
+    // `src/a` does not exist, so a write would otherwise count as a new file.
+    expect(row("write", { content, path: "src/a" })).toEqual(["    write · 2.0 KB so far"]);
+    expect(
+      liveLineCounts(
+        { toolName: "write", args: { content, path: "src/a" }, argsStreaming: true },
+        registry.fileProbe,
+      ),
+    ).toBeUndefined();
+    // Whole once the arguments end: an existing file, so no counts are guessed.
+    expect(row("write", { content, path: "src/app.ts" }, false)).toEqual(["    write src/app.ts"]);
+  });
+
+  test("a path followed by another key is whole", () => {
+    const edit = { path: "src/app.ts", edits: [{ oldString: "a", newString: "a\nb" }] };
+    expect(row("edit", edit)).toEqual(["    edit src/app.ts · +1 −0"]);
+    expect(
+      knownPath({ toolName: "edit", args: { path: "src/ap" }, argsStreaming: true }),
+    ).toBeUndefined();
+    expect(
+      knownPath({ toolName: "edit", args: { path: "src/app.ts" }, argsStreaming: false }),
+    ).toBe("src/app.ts");
   });
 });

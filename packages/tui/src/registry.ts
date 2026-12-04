@@ -375,7 +375,7 @@ export function liveLineCounts(
   info: ToolRenderInfo,
   probe: FileProbe | undefined,
 ): LineCounts | undefined {
-  const path = stringArg(info.args, "path");
+  const path = knownPath(info);
   if (!path || !probe) return undefined;
   if (info.toolName === "write") {
     if (probe.exists(path) !== false) return undefined;
@@ -400,6 +400,38 @@ export function liveLineCounts(
     };
   }
   return counts;
+}
+
+// The path once it is whole: some models send it last, a character at a time, and
+// a half-written path would name a file that does not exist (a write would then
+// count as a new file). It is whole once another key follows it or the arguments end.
+export function knownPath(info: ToolRenderInfo): string | undefined {
+  const path = stringArg(info.args, "path");
+  if (!path) return undefined;
+  if (!info.argsStreaming) return path;
+  const keys = Object.keys(info.args as Record<string, unknown>);
+  return keys.indexOf("path") < keys.length - 1 ? path : undefined;
+}
+
+// How much of the body has arrived while the path has not, so a long call that sends
+// its path last still shows progress. A size, not a line count, so it cannot be
+// mistaken for the +N −M that replaces it.
+function receivedSummary(info: ToolRenderInfo): string | undefined {
+  const edits = streamedEdits(info.args);
+  const texts =
+    info.toolName === "write"
+      ? [stringArg(info.args, "content")]
+      : edits.flatMap((edit) => [edit.oldString ?? "", edit.newString ?? ""]);
+  const bytes = texts.reduce((sum, text) => sum + Buffer.byteLength(text), 0);
+  if (bytes === 0) return undefined;
+  const size =
+    bytes < 1024
+      ? `${bytes} B`
+      : bytes < 1024 * 1024
+        ? `${(bytes / 1024).toFixed(1)} KB`
+        : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  const count = info.toolName === "edit" && edits.length > 1 ? `${edits.length} edits · ` : "";
+  return `${count}${size} so far`;
 }
 
 // Edits as streamed, keeping a key that has not arrived apart from an empty one.
@@ -498,7 +530,8 @@ function liveWriteBody(
   for (let at = content.indexOf("\n"); at !== -1; at = content.indexOf("\n", at + 1)) total++;
   const tail = newest.split("\n");
   const first = total - tail.length + 1;
-  const kind = registry?.fileProbe?.exists(path) === false ? "add" : "context";
+  const whole = knownPath(info);
+  const kind = whole && registry?.fileProbe?.exists(whole) === false ? "add" : "context";
   const [, ...body] = diffCell(
     {
       path,
@@ -570,11 +603,17 @@ function liveFileRow(
   registry: RendererRegistry | undefined,
   cell: ToolCellOptions,
 ): string[] {
+  const path = knownPath(info);
+  const separator = styleText(` ${GLYPHS.separator} `, { dim: true }, ctx.depth);
   const counts = liveLineCounts(info, registry?.fileProbe);
+  const received = path ? undefined : receivedSummary(info);
   const suffix = counts
-    ? `${styleText(` ${GLYPHS.separator} `, { dim: true }, ctx.depth)}${styleText(`+${counts.added}`, { green: true }, ctx.depth)} ${styleText(`−${counts.removed}`, { red: true }, ctx.depth)}`
-    : "";
-  const [header = ""] = toolCell(cell, ctx);
+    ? `${separator}${styleText(`+${counts.added}`, { green: true }, ctx.depth)} ${styleText(`−${counts.removed}`, { red: true }, ctx.depth)}`
+    : received
+      ? `${separator}${styleText(received, { dim: true }, ctx.depth)}`
+      : "";
+  const { primaryArg: _partial, primaryRole: _role, ...bare } = cell;
+  const [header = ""] = toolCell(path ? cell : bare, ctx);
   if (!suffix) return [header];
   const room = Math.max(1, ctx.width - stringWidth(stripAnsi(suffix)));
   const fitted = stringWidth(stripAnsi(header)) > room ? truncateToWidth(header, room) : header;
