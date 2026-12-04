@@ -230,11 +230,11 @@ diffs, tool activity, approvals, and live background output. Notable controls ar
 | Input | Action |
 |---|---|
 | `Ctrl+O` | Review the transcript and expand tool activity |
-| `Ctrl+T` | Cycle the active model's reasoning level |
 | `Alt+T` | Collapse all expanded tool activity |
 | `Shift+Tab` | Cycle permission modes |
-| `Enter` during a run | Steer before the next model request |
-| `Tab` during a run | Queue a follow-up turn |
+| `Enter` during a run | Queue the message for after the run |
+| `Tab` during a run | Send now: the draft, or with an empty draft the newest queued message |
+| `Esc` during a run | Interrupt; queued messages return to the composer |
 | `Alt+Up` | Withdraw the newest queued input for editing |
 | `Ctrl+J` | Insert a newline |
 | `!command` | Run a user-authored shell command without a model call |

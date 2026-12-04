@@ -275,6 +275,20 @@ function userInput(input: string | UserContent[]): UserMessage {
     : { role: "user", content: input, timestamp: Date.now() };
 }
 
+// Newest first, so the message a surface shows as newest is the one matched.
+function queuedUserIndex(queue: readonly AgentMessage[], text: string): number {
+  for (let index = queue.length - 1; index >= 0; index--) {
+    const message = queue[index];
+    if (message?.role !== "user") continue;
+    const queuedText = message.content
+      .filter((block) => block.type === "text")
+      .map((block) => block.text)
+      .join("");
+    if (queuedText === text) return index;
+  }
+  return -1;
+}
+
 function resolveModel(model: AgentOptions["model"], extensions?: ExtensionHost): ModelInfo {
   if (model && typeof model !== "string") return model;
   const ref = model ?? defaultModelRef();
@@ -1038,19 +1052,23 @@ export class Agent {
   // a message that the loop has already begun delivering.
   removeQueuedMessage(kind: "steer" | "follow-up", text: string): boolean {
     const queue = kind === "steer" ? this.steering : this.followUps;
-    for (let index = queue.length - 1; index >= 0; index--) {
-      const message = queue[index];
-      if (message?.role !== "user") continue;
-      const queuedText = message.content
-        .filter((block) => block.type === "text")
-        .map((block) => block.text)
-        .join("");
-      if (queuedText !== text) continue;
-      queue.splice(index, 1);
-      this.resolveIdleIfDone();
-      return true;
-    }
-    return false;
+    const index = queuedUserIndex(queue, text);
+    if (index === -1) return false;
+    queue.splice(index, 1);
+    this.resolveIdleIfDone();
+    return true;
+  }
+
+  // Moves a queued follow-up into the running turn, as if it had been sent with send().
+  // Fails while nothing is running or compacting: the follow-up is then already next.
+  sendQueuedNow(text: string): boolean {
+    if (!this.running || this.compacting) return false;
+    const index = queuedUserIndex(this.followUps, text);
+    const message = index === -1 ? undefined : this.followUps[index];
+    if (!message) return false;
+    this.followUps.splice(index, 1);
+    this.steering.push(message);
+    return true;
   }
 
   // Profile runtimes forward background-task events here. Active streams see

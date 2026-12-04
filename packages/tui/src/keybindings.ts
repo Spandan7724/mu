@@ -38,7 +38,7 @@ export const KEYBINDING_GROUPS: KeybindingGroup[] = [
     bindings: [
       {
         keys: "enter",
-        description: "submit — steers a running turn, or queues a follow-up during compaction",
+        description: "submit — while the agent is running, queues the message for after the run",
       },
       {
         keys: "shift+enter · ctrl+enter · alt+enter",
@@ -48,13 +48,13 @@ export const KEYBINDING_GROUPS: KeybindingGroup[] = [
       {
         keys: "tab",
         description:
-          "complete the highlighted command or file; queues a follow-up while the agent is running",
+          "complete the highlighted command or file; while the agent is running, sends the draft now (or the newest queued message when the draft is empty)",
       },
-      { keys: "alt+up", description: "edit the most recently queued steer/follow-up message" },
+      { keys: "alt+up", description: "edit the most recently queued message" },
       {
         keys: "escape",
         description:
-          "abort a running turn, clear a started !shell line, or close an idle side conversation",
+          "abort a running turn (queued messages return to the composer), clear a started !shell line, or close an idle side conversation",
       },
       { keys: "/ at the start of an empty line", description: "open the command menu" },
       { keys: "@", description: "open the file-mention popup" },

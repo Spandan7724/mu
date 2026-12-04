@@ -766,6 +766,10 @@ export async function runAgentView(
               .catch(showError);
             return true;
           },
+          onSendQueuedNow: (text) => {
+            void client.sessionOp(sessionId, { type: "send_now", text }).catch(showError);
+            return true;
+          },
           onShell: (command) =>
             void client.sessionOp(sessionId, { type: "shell", command }).catch(showError),
           onMentionQuery: (query) => fileMentions.query(query),

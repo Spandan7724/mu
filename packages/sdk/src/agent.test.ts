@@ -880,6 +880,37 @@ describe("steering, follow-ups and abort", () => {
     expect(delivered).not.toContain("edit this");
   });
 
+  test("a queued follow-up sent now joins the running turn, images included", async () => {
+    const provider = new FakeProvider([
+      { content: [{ type: "text", text: "first" }], delayMs: 20 },
+      { content: [{ type: "text", text: "second" }] },
+      { content: [{ type: "text", text: "third" }] },
+    ]);
+    const agent = new Agent({ provider, model: { ...fakeModel, modalities: ["text", "image"] } });
+    const image = { type: "image" as const, mimeType: "image/png", data: "AAAA" };
+    expect(agent.sendQueuedNow("nothing runs")).toBe(false);
+    const running = agent.run("go");
+    await Bun.sleep(3);
+    agent.followUp("later");
+    agent.followUp([{ type: "text", text: "urgent [image 1 · 1×1]" }, image]);
+
+    expect(agent.sendQueuedNow("not queued")).toBe(false);
+    expect(agent.sendQueuedNow("urgent [image 1 · 1×1]")).toBe(true);
+    expect(agent.removeQueuedMessage("follow-up", "urgent [image 1 · 1×1]")).toBe(false);
+    await running;
+
+    const users = (index: number) =>
+      (provider.requests[index]?.messages ?? []).filter((message) => message.role === "user");
+    expect(JSON.stringify(users(1))).toContain("urgent");
+    expect(JSON.stringify(users(1))).not.toContain("later");
+    expect(
+      users(1)
+        .at(-1)
+        ?.content.some((block) => block.type === "image"),
+    ).toBe(true);
+    expect(JSON.stringify(users(2))).toContain("later");
+  });
+
   test("abort ends the run with reason aborted", async () => {
     const provider = new FakeProvider([{ content: [{ type: "text", text: "slow" }], delayMs: 60 }]);
     const agent = agentWith(provider);

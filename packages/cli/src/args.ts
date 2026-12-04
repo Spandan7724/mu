@@ -383,9 +383,9 @@ In the app:
 RPC (--rpc):
   One JSON object per line. Ops in: input, steer, follow_up, command, shell,
   permission_reply, permission_mode, cycle_permission_mode, thinking, resume,
-  remove_queued, snapshot, resize, abort, shutdown. Out: ready, event, snapshot,
-  command_result, op_result, error, shutdown. input, steer and follow_up take an
-  optional "images" list of image file paths.
+  remove_queued, send_now, snapshot, resize, abort, shutdown. Out: ready, event,
+  snapshot, command_result, op_result, error, shutdown. input, steer and follow_up
+  take an optional "images" list of image file paths.
 
 Files:
   ~/.mu/config.json        default model, and a "browser" section (browserProfile, connect,

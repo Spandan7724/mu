@@ -462,6 +462,7 @@ export async function runInteractive(
         })();
       },
       onEditQueued: (kind, text) => activeAgent().removeQueuedMessage(kind, text),
+      onSendQueuedNow: (text) => activeAgent().sendQueuedNow(text),
       onShell: (command) => beginUserShell(command),
       onAbort: (via) => {
         if (shellController) shellController.abort();

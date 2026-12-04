@@ -444,6 +444,21 @@ describe("runRpc", () => {
     expect(agent.modelRef).toBe("fake/fake-2");
   });
 
+  test("send_now moves a queued follow-up into the running turn, or reports it gone", async () => {
+    const agent = new Agent({ provider: new FakeProvider([]), model: fakeModel });
+    const { io, written } = harness([
+      JSON.stringify({ type: "send_now", operationId: "op-1", text: "not queued" }),
+      JSON.stringify({ type: "shutdown" }),
+    ]);
+    await runRpc(io, { agent });
+    expect(parsed(written).find((out) => out.type === "op_result")).toEqual({
+      type: "op_result",
+      operationId: "op-1",
+      ok: false,
+      message: "queued follow-up is no longer available",
+    });
+  });
+
   test("hosted conversation operations cover shell, queued edits, and permission cycling", async () => {
     const agent = new Agent({ provider: new FakeProvider([]), model: fakeModel });
     agent.send("queued steer");

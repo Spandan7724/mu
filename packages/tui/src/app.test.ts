@@ -32,6 +32,7 @@ function harness(
   const submitted: string[] = [];
   const steers: string[] = [];
   const followUps: string[] = [];
+  const sentNow: string[] = [];
   const commands: string[] = [];
   const replies: {
     id: string;
@@ -64,6 +65,10 @@ function harness(
         followUps.push(text);
         return true;
       },
+      onSendQueuedNow: (text) => {
+        sentNow.push(text);
+        return true;
+      },
       onAbort: (via) => {
         aborted = via;
       },
@@ -82,6 +87,7 @@ function harness(
     submitted,
     steers,
     followUps,
+    sentNow,
     commands,
     replies,
     get aborted() {
@@ -357,11 +363,11 @@ describe("fake-agent session", () => {
     app.handleEvent({ type: "agent_start" });
     const runningHint = () => app.renderBottom().map(stripAnsi).join(" ").replace(/\s+/g, " ");
     expect(runningHint()).toContain("esc interrupt · ctrl+o transcript");
-    expect(runningHint()).not.toContain("enter steer");
+    expect(runningHint()).not.toContain("enter queue");
     feed(app, "also lint");
-    expect(runningHint()).toContain("enter steer · tab follow-up · esc interrupt");
+    expect(runningHint()).toContain("enter queue · tab send now · esc interrupt");
     app.handleEvent({ type: "agent_end", messages: [], reason: "done" });
-    expect(stripAnsi(app.renderBottom().at(-1) ?? "")).not.toContain("enter steer");
+    expect(stripAnsi(app.renderBottom().at(-1) ?? "")).not.toContain("enter queue");
   });
 
   test("the running row shows elapsed time, ticking without a new event", () => {
@@ -1374,18 +1380,20 @@ describe("input handling", () => {
     expect(h.submitted).toEqual(["first\nsecond"]);
   });
 
-  test("tab queues a follow-up only while the agent is running", () => {
+  test("enter queues a follow-up while the agent is running; tab does nothing when idle", () => {
     const h = harness();
     feed(h.app, "not yet\t");
     expect(h.followUps).toEqual([]);
+    expect(h.steers).toEqual([]);
     expect(h.app.editor.text).toBe("not yet");
 
     h.app.handleEvent({ type: "agent_start" });
-    feed(h.app, "\t");
+    feed(h.app, "\r");
     expect(h.followUps).toEqual(["not yet"]);
+    expect(h.steers).toEqual([]);
     expect(h.submitted).toEqual([]);
     expect(h.app.editor.text).toBe("");
-    expect(h.app.renderBottom().map(stripAnsi).join("\n")).toContain("▹ not yet · follow-up");
+    expect(h.app.renderBottom().map(stripAnsi).join("\n")).toContain("▹ not yet · queued");
 
     h.app.handleEvent({
       type: "message_end",
@@ -1398,25 +1406,25 @@ describe("input handling", () => {
     expect(h.app.renderBottom().map(stripAnsi).join("\n")).not.toContain("▹ not yet");
   });
 
-  test("pending steers and follow-ups stay labeled until each is delivered", () => {
+  test("queued and sent-now inputs stay labeled until each is delivered", () => {
     const h = harness();
     h.app.handleEvent({ type: "agent_start" });
-    feed(h.app, "same\t");
     feed(h.app, "same\r");
+    feed(h.app, "same\t");
 
     expect(h.followUps).toEqual(["same"]);
     expect(h.steers).toEqual(["same"]);
     let pending = h.app.renderBottom().map(stripAnsi).join("\n");
-    expect(pending).toContain("▹ same · steer");
-    expect(pending).toContain("▹ same · follow-up");
+    expect(pending).toContain("▹ same · sending");
+    expect(pending).toContain("▹ same · queued");
 
     h.app.handleEvent({
       type: "message_end",
       message: { role: "user", content: [{ type: "text", text: "same" }], timestamp: 1 },
     });
     pending = h.app.renderBottom().map(stripAnsi).join("\n");
-    expect(pending).not.toContain("▹ same · steer");
-    expect(pending).toContain("▹ same · follow-up");
+    expect(pending).not.toContain("▹ same · sending");
+    expect(pending).toContain("▹ same · queued");
     expect(h.app.renderScreen().map(stripAnsi)).toContain("   same · steered");
   });
 
@@ -1429,12 +1437,12 @@ describe("input handling", () => {
       },
     });
     h.app.handleEvent({ type: "agent_start" });
-    feed(h.app, "run tests\t");
-    feed(h.app, "dojopj\r");
+    feed(h.app, "run tests\r");
+    feed(h.app, "dojopj\t");
 
     const before = h.app.renderBottom().map(stripAnsi).join("\n");
-    expect(before).toContain("▹ dojopj · steer · alt+up edit");
-    expect(before).not.toContain("run tests · follow-up · alt+up edit");
+    expect(before).toContain("▹ dojopj · sending · alt+up edit");
+    expect(before).toContain("▹ run tests · queued · tab send now\n");
 
     feed(h.app, "draft");
     feed(h.app, `${ESC}[1;3A`);
@@ -1442,47 +1450,47 @@ describe("input handling", () => {
     expect(edited).toEqual([{ kind: "steer", text: "dojopj" }]);
     expect(h.app.editor.text).toBe("dojopj\n\ndraft");
     const after = h.app.renderBottom().map(stripAnsi).join("\n");
-    expect(after).not.toContain("dojopj · steer");
-    expect(after).toContain("▹ run tests · follow-up · alt+up edit");
+    expect(after).not.toContain("dojopj · sending");
+    expect(after).toContain("▹ run tests · queued · alt+up edit");
   });
 
   test("alt+up leaves a queued message visible when it is already being delivered", () => {
     const h = harness({ onEditQueued: () => false });
     h.app.handleEvent({ type: "agent_start" });
-    feed(h.app, "too late\t");
+    feed(h.app, "too late\r");
     feed(h.app, `${ESC}[1;3A`);
 
     expect(h.app.editor.text).toBe("");
     expect(h.app.renderBottom().map(stripAnsi).join("\n")).toContain(
-      "▹ too late · follow-up · alt+up edit",
+      "▹ too late · queued · tab send now · alt+up edit",
     );
   });
 
   test("rejected follow-ups are not displayed as queued", () => {
     const h = harness({ onFollowUp: () => false });
     h.app.handleEvent({ type: "agent_start" });
-    feed(h.app, "cannot queue\t");
+    feed(h.app, "cannot queue\r");
     expect(h.app.renderBottom().map(stripAnsi).join("\n")).not.toContain("cannot queue");
   });
 
   test("the pending area keeps the newest inputs and summarizes older ones", () => {
     const h = harness();
     h.app.handleEvent({ type: "agent_start" });
-    for (const text of ["first", "second", "third", "fourth"]) feed(h.app, `${text}\t`);
+    for (const text of ["first", "second", "third", "fourth"]) feed(h.app, `${text}\r`);
 
     const pending = h.app.renderBottom().map(stripAnsi).join("\n");
     expect(pending).toContain("… 1 earlier queued input");
-    expect(pending).not.toContain("first · follow-up");
-    expect(pending).toContain("second · follow-up");
-    expect(pending).toContain("third · follow-up");
-    expect(pending).toContain("fourth · follow-up");
+    expect(pending).not.toContain("first · queued");
+    expect(pending).toContain("second · queued");
+    expect(pending).toContain("third · queued");
+    expect(pending).toContain("fourth · queued");
   });
 
   test("a queued message shows in full above the composer", () => {
     const h = harness();
     h.app.handleEvent({ type: "agent_start" });
     const text = "then update the changelog entry ".repeat(6).trim();
-    feed(h.app, `${text}\t`);
+    feed(h.app, `${text}\r`);
 
     const bottom = h.app.renderBottom().map(stripAnsi);
     const first = bottom.findIndex((row) => row.startsWith("  ▹ then update"));
@@ -1491,9 +1499,86 @@ describe("input handling", () => {
     expect(box).toBeGreaterThan(first + 1);
     expect(bottom[box - 1]).toBe("");
     const rows = bottom.slice(first, box - 1);
-    expect(rows.join(" ").replace(/\s+/g, " ")).toContain(`${text} · follow-up`);
-    expect(bottom.slice(box, box + 3).join("\n")).not.toContain("follow-up");
+    expect(rows.join(" ").replace(/\s+/g, " ")).toContain(`${text} · queued`);
+    expect(bottom.slice(box, box + 3).join("\n")).not.toContain("queued");
   });
+
+  test("tab with an empty draft sends the newest queued message now", () => {
+    const h = harness();
+    h.app.handleEvent({ type: "agent_start" });
+    feed(h.app, "first\r");
+    feed(h.app, "second\r");
+    let pending = h.app.renderBottom().map(stripAnsi).join("\n");
+    expect(pending).toContain("▹ second · queued · tab send now\n");
+    expect(pending).not.toContain("first · queued · tab send now");
+
+    feed(h.app, "\t");
+    expect(h.sentNow).toEqual(["second"]);
+    pending = h.app.renderBottom().map(stripAnsi).join("\n");
+    expect(pending).toContain("▹ first · queued · tab send now\n");
+    expect(pending).toContain("▹ second · sending\n");
+
+    feed(h.app, "draft");
+    pending = h.app.renderBottom().map(stripAnsi).join("\n");
+    expect(pending).not.toContain("first · queued · tab send now");
+    expect(pending).toContain("▹ first · queued\n");
+
+    h.app.handleEvent({
+      type: "message_end",
+      message: { role: "user", content: [{ type: "text", text: "second" }], timestamp: 1 },
+    });
+    expect(h.app.renderScreen().map(stripAnsi)).toContain("   second · steered");
+  });
+
+  test("a queued message the loop already took is not relabeled as sent now", () => {
+    const h = harness({ onSendQueuedNow: () => false });
+    h.app.handleEvent({ type: "agent_start" });
+    feed(h.app, "late\r\t");
+    expect(h.app.renderBottom().map(stripAnsi).join("\n")).toContain("▹ late · queued");
+  });
+
+  test("during compaction tab queues and nothing can be sent now", () => {
+    const h = harness();
+    h.app.handleEvent({ type: "agent_start" });
+    feed(h.app, "earlier\r");
+    h.app.handleEvent({ type: "compaction_start", layer: 2, trigger: "manual" });
+    feed(h.app, "\t");
+    expect(h.sentNow).toEqual([]);
+    feed(h.app, "later");
+    expect(h.app.renderBottom().map(stripAnsi).join(" ")).not.toContain("tab send now");
+    feed(h.app, "\t");
+    expect(h.steers).toEqual([]);
+    expect(h.followUps).toEqual(["earlier", "later"]);
+  });
+
+  for (const [key, interrupt] of [
+    ["esc", (app: App) => press(app, "escape")],
+    ["ctrl+c", (app: App) => feed(app, "\u0003")],
+  ] as const) {
+    test(`${key} returns queued messages to the composer before interrupting`, () => {
+      const edited: string[] = [];
+      const h = harness({
+        onEditQueued: (_kind, text) => {
+          edited.push(text);
+          return text !== "taken";
+        },
+      });
+      h.app.handleEvent({ type: "agent_start" });
+      feed(h.app, "one\r");
+      feed(h.app, "taken\r");
+      feed(h.app, "two\t");
+      feed(h.app, "draft");
+      interrupt(h.app);
+
+      expect(h.aborted).toBe(key);
+      expect(edited).toEqual(["one", "taken", "two"]);
+      expect(h.app.editor.text).toBe("one\n\ntwo\n\ndraft");
+      const pending = h.app.renderBottom().map(stripAnsi).join("\n");
+      expect(pending).toContain("▹ taken · queued");
+      expect(pending).not.toContain("▹ one");
+      expect(pending).not.toContain("▹ two");
+    });
+  }
 
   test("a multi-line paste does not submit", () => {
     const h = harness();
@@ -6374,7 +6459,19 @@ describe("image attachments", () => {
     expect(sent).toEqual([{ text: "look ", content: undefined }]);
   });
 
-  test("a steer carries its images too", () => {
+  test("a queued message and a sent-now message carry their images too", () => {
+    const queued: unknown[] = [];
+    const { app: queuing } = harness({
+      onFollowUp: (_text, content) => {
+        queued.push(content);
+        return true;
+      },
+    });
+    queuing.handleEvent({ type: "agent_start" });
+    queuing.attachImage(image("AAA"), { width: 1, height: 1 });
+    press(queuing, "return");
+    expect(queued).toEqual([[{ type: "text", text: "[image 1 · 1×1] " }, image("AAA")]]);
+
     const steered: unknown[] = [];
     const { app } = harness({
       onSteer: (_text, content) => {
@@ -6384,7 +6481,7 @@ describe("image attachments", () => {
     });
     app.handleEvent({ type: "agent_start" });
     app.attachImage(image("BBB"), { width: 1, height: 1 });
-    press(app, "return");
+    press(app, "tab");
     expect(steered).toEqual([[{ type: "text", text: "[image 1 · 1×1] " }, image("BBB")]]);
   });
 
@@ -6544,7 +6641,7 @@ describe("subagents and shells panel", () => {
 
     feed(app, "keep the old name\r");
     expect(sent).toEqual([{ id: "task-1", text: "keep the old name" }]);
-    expect(screen(app)).toContain("▹ keep the old name · steer");
+    expect(screen(app)).toContain("▹ keep the old name · sending");
 
     const user = {
       role: "user",
@@ -6641,13 +6738,13 @@ describe("subagents and shells panel", () => {
     expect(app.currentMode).toBe("composing");
   });
 
-  test("a steer waiting on subagents says so", () => {
+  test("a message sent now while subagents run says it waits for them", () => {
     const { app } = harness();
     app.setSize(100, 30);
     startSubagent(app);
-    feed(app, "use the new API everywhere\r");
+    feed(app, "use the new API everywhere\t");
     expect(bottom(app).join("\n")).toContain(
-      "▹ use the new API everywhere · steer · waits for 1 subagent",
+      "▹ use the new API everywhere · sending · waits for 1 subagent",
     );
   });
 });

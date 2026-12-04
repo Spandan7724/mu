@@ -35,6 +35,7 @@ export type RpcOp =
     | { type: "command"; text: string }
     | { type: "shell"; command: string }
     | { type: "remove_queued"; kind: "steer" | "follow-up"; text: string }
+    | { type: "send_now"; text: string }
     | { type: "cycle_permission_mode" }
     | { type: "permission_mode"; id: string }
     | { type: "snapshot" }
@@ -138,6 +139,7 @@ const rpcOpSchema = z.discriminatedUnion("type", [
       text,
     })
     .strict(),
+  z.object({ type: z.literal("send_now"), text }).strict(),
   z.object({ type: z.literal("cycle_permission_mode") }).strict(),
   z.object({ type: z.literal("permission_mode"), id: z.string().min(1).max(128) }).strict(),
   z.object({ type: z.literal("snapshot") }).strict(),
@@ -398,6 +400,12 @@ export async function runRpc(io: RpcIo, deps: RpcDeps): Promise<void> {
         case "remove_queued":
           if (!deps.agent.removeQueuedMessage(op.kind, op.text)) {
             reject(op, "queued input is no longer available");
+          } else accept(op);
+          break;
+
+        case "send_now":
+          if (!deps.agent.sendQueuedNow(op.text)) {
+            reject(op, "queued follow-up is no longer available");
           } else accept(op);
           break;
 

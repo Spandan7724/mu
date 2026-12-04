@@ -165,6 +165,7 @@ export class AgentViewClient {
       | { type: "input" | "steer" | "follow_up" | "command"; text: string }
       | { type: "shell"; command: string }
       | { type: "remove_queued"; kind: "steer" | "follow-up"; text: string }
+      | { type: "send_now"; text: string }
       | { type: "cycle_permission_mode" }
       | { type: "permission_mode"; id: string }
       | {

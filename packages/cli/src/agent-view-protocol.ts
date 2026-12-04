@@ -99,6 +99,7 @@ export const agentViewRequestSchema = z.discriminatedUnion("type", [
             text: text.min(1),
           })
           .strict(),
+        z.object({ type: z.literal("send_now"), text: text.min(1) }).strict(),
         z.object({ type: z.literal("cycle_permission_mode") }).strict(),
         z.object({ type: z.literal("permission_mode"), id: z.string().min(1).max(128) }).strict(),
         z

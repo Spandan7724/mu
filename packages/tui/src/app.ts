@@ -136,6 +136,8 @@ export interface AppCallbacks {
   // Ctrl+V / Alt+V: the surface reads an image from the clipboard.
   onPasteImage?: () => void;
   onEditQueued?: (kind: QueuedInputKind, text: string) => boolean;
+  // Delivers a queued follow-up into the running turn, like onSteer.
+  onSendQueuedNow?: (text: string) => boolean;
   // Explicit user shell escape. The leading `!` stays in editor history, but
   // only the command text is passed to the surface.
   onShell?: (command: string) => void;
@@ -2107,6 +2109,15 @@ export class App {
       });
     }
     const editable = this.options.callbacks.onEditQueued !== undefined && !this.itemWindow;
+    const sendable =
+      this.options.callbacks.onSendQueuedNow !== undefined &&
+      this.running &&
+      !this.itemWindow &&
+      !this.compacting &&
+      this.editor.text.trim().length === 0
+        ? this.newestQueuedFollowUp()
+        : undefined;
+    const sep = ` ${GLYPHS.separator} `;
     for (const [index, pending] of visiblePending.entries()) {
       const newest = index === visiblePending.length - 1;
       const waiting =
@@ -2117,7 +2128,10 @@ export class App {
         waiting > 0
           ? ` ${GLYPHS.separator} waits for ${waiting} subagent${waiting === 1 ? "" : "s"}`
           : "";
-      const note = `${pending.kind}${waits}${newest && editable ? ` ${GLYPHS.separator} alt+up edit` : ""}`;
+      const label = pending.kind === "steer" ? "sending" : "queued";
+      const sendNow = pending === sendable ? `${sep}tab send now` : "";
+      const edit = newest && editable ? `${sep}alt+up edit` : "";
+      const note = `${label}${waits}${sendNow}${edit}`;
       const rows = userCell(pending.text, this.ctx, { queued: true, note });
       live.push({ lines: rows, spacing: { first: "user", last: "user", rows: rows.length } });
     }
@@ -2314,10 +2328,11 @@ export class App {
     }
     if (this.isShellMode) return `enter run${sep}esc interrupt`;
     if (text.startsWith("/")) return "esc interrupt";
-    const send = [
-      ...(callbacks.onSteer ? ["enter steer"] : []),
-      ...(callbacks.onFollowUp ? ["tab follow-up"] : []),
-    ];
+    const send = callbacks.onFollowUp
+      ? ["enter queue", ...(callbacks.onSteer && !this.compacting ? ["tab send now"] : [])]
+      : callbacks.onSteer
+        ? ["enter send now"]
+        : [];
     return [...send, "esc interrupt"].join(sep);
   }
 
@@ -3831,13 +3846,45 @@ export class App {
     }
   }
 
+  // A user interrupt hands queued input back to the composer, so nothing the user
+  // typed starts a new run after they stopped one. Input the loop already took stays.
+  private interruptRun(via: "esc" | "ctrl+c"): void {
+    const { onEditQueued } = this.options.callbacks;
+    if (onEditQueued && !this.itemWindow) {
+      const restored: string[] = [];
+      this.pendingInputs = this.pendingInputs.filter((pending) => {
+        if (!onEditQueued(pending.kind, pending.text)) return true;
+        restored.push(pending.text);
+        return false;
+      });
+      if (restored.length > 0) {
+        this.editor.setText(
+          [...restored, this.editor.text].filter((part) => part.trim().length > 0).join("\n\n"),
+        );
+      }
+    }
+    this.options.callbacks.onAbort(via);
+  }
+
+  private newestQueuedFollowUp(): PendingInput | undefined {
+    return this.pendingInputs.findLast((pending) => pending.kind === "follow-up");
+  }
+
+  private sendQueuedNow(): void {
+    const pending = this.newestQueuedFollowUp();
+    if (!pending || this.compacting || !this.options.callbacks.onSendQueuedNow?.(pending.text)) {
+      return;
+    }
+    pending.kind = "steer";
+  }
+
   // Mirrors Escape: aborts an active run rather than killing the session
   // outright. When idle, clears composer text like a normal interrupt (pi's
   // behavior); an empty composer arms a "press again" exit window instead of
   // exiting immediately, so a single stray keystroke can't drop in-flight work.
   private handleCtrlC(): void {
     if (this.running) {
-      this.options.callbacks.onAbort("ctrl+c");
+      this.interruptRun("ctrl+c");
       this.ctrlCArmedAt = 0;
       return;
     }
@@ -3988,7 +4035,7 @@ export class App {
 
     switch (key.name) {
       case "escape":
-        if (this.running) this.options.callbacks.onAbort("esc");
+        if (this.running) this.interruptRun("esc");
         else if (this.isShellMode) this.editor.setText("");
         else if (
           this.activeSource === "side" &&
@@ -4024,25 +4071,40 @@ export class App {
           if (!this.handleLocalCommand(text)) this.options.callbacks.onCommand?.(text);
         } else {
           const content = this.contentWithImages(text);
-          const queueDuringCompaction =
-            this.running && this.compacting && this.options.callbacks.onFollowUp;
-          const accepted = queueDuringCompaction
-            ? this.options.callbacks.onFollowUp?.(text, content)
-            : this.running && this.options.callbacks.onSteer
-              ? this.options.callbacks.onSteer(text, content)
-              : this.submitUser(text, content);
+          const { onFollowUp, onSteer } = this.options.callbacks;
+          const kind = !this.running
+            ? undefined
+            : onFollowUp
+              ? "follow-up"
+              : onSteer
+                ? "steer"
+                : undefined;
+          const accepted =
+            kind === "follow-up"
+              ? onFollowUp?.(text, content)
+              : kind === "steer"
+                ? onSteer?.(text, content)
+                : this.submitUser(text, content);
           if (this.running && accepted !== false) {
-            this.pendingInputs.push({ kind: queueDuringCompaction ? "follow-up" : "steer", text });
+            this.pendingInputs.push({ kind: kind ?? "steer", text });
           }
         }
         return;
       }
       case "tab": {
-        if (!this.running || !this.options.callbacks.onFollowUp) return;
+        if (!this.running) return;
+        if (this.editor.text.trim().length === 0) {
+          this.sendQueuedNow();
+          return;
+        }
+        const { onFollowUp, onSteer } = this.options.callbacks;
+        const kind = this.compacting || !onSteer ? "follow-up" : "steer";
+        const send = kind === "steer" ? onSteer : onFollowUp;
+        if (!send) return;
         const text = this.editor.submit();
         if (text.trim().length === 0) return;
-        if (this.options.callbacks.onFollowUp(text, this.contentWithImages(text)) !== false) {
-          this.pendingInputs.push({ kind: "follow-up", text });
+        if (send(text, this.contentWithImages(text)) !== false) {
+          this.pendingInputs.push({ kind, text });
         }
         return;
       }
