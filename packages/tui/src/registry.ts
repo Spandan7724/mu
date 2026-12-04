@@ -514,7 +514,8 @@ function liveWriteBody(
 
 // An edit being written: per edit, the rows its new text repeats from the start
 // of the old are context, then the old rows and the new ones. A half-written last
-// row joins the context only once it is complete. Unnumbered: where the edit
+// row joins the context only once it is complete, and rows repeated at the end
+// only once the edit's text is, as in the live counts. Unnumbered: where the edit
 // lands is known only once the tool runs.
 function liveEditBody(info: ToolRenderInfo, ctx: RenderContext, rows: number): string[] {
   const edits = streamedEdits(info.args);
@@ -528,13 +529,29 @@ function liveEditBody(info: ToolRenderInfo, ctx: RenderContext, rows: number): s
     while (prefix < settled && prefix < oldRows.length && oldRows[prefix] === newRows[prefix]) {
       prefix++;
     }
+    let suffix = 0;
+    if (complete) {
+      while (
+        suffix < oldRows.length - prefix &&
+        suffix < newRows.length - prefix &&
+        oldRows[oldRows.length - 1 - suffix] === newRows[newRows.length - 1 - suffix]
+      ) {
+        suffix++;
+      }
+    }
     if (lines.length > 0 && oldRows.length + newRows.length > 0) {
       lines.push({ kind: "gap", text: "" });
     }
+    const context = (text: string): DiffLine => ({ kind: "context", text });
     lines.push(
-      ...oldRows.slice(0, prefix).map((text): DiffLine => ({ kind: "context", text })),
-      ...oldRows.slice(prefix).map((text): DiffLine => ({ kind: "del", text })),
-      ...newRows.slice(prefix).map((text): DiffLine => ({ kind: "add", text })),
+      ...oldRows.slice(0, prefix).map(context),
+      ...oldRows
+        .slice(prefix, oldRows.length - suffix)
+        .map((text): DiffLine => ({ kind: "del", text })),
+      ...newRows
+        .slice(prefix, newRows.length - suffix)
+        .map((text): DiffLine => ({ kind: "add", text })),
+      ...oldRows.slice(oldRows.length - suffix).map(context),
     );
   }
   if (lines.length === 0) return [];

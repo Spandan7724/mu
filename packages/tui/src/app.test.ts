@@ -6878,6 +6878,29 @@ describe("unfinished work in review", () => {
     expect(body).toEqual(["a", "− b", "− c", "+ B", "+ c2"]);
   });
 
+  test("an edit's rows repeated at the end become context once its text is complete", () => {
+    const { app } = harness();
+    const edit = (newString: string) => ({
+      path: "a.ts",
+      edits: [{ oldString: "function hit() {\n  hp--;\n}", newString }],
+    });
+    const full = "let shake = 0;\n\nfunction hit() {\n  hp--;\n}";
+    const body = () =>
+      screen(app)
+        .split("\n")
+        .filter((row) => /^ {10}[ +−]( |$)/.test(row))
+        .map((row) => row.trim());
+
+    app.handleEvent(streamed([call("edit-1", "edit", edit(full))], 0));
+    feed(app, "\u000f");
+    press(app, "right");
+    // Still streaming: more text could follow, so nothing at the end is matched yet.
+    expect(body()).toContain("− function hit() {");
+
+    app.handleEvent(streamed([call("edit-1", "edit", edit(full))], 0, true));
+    expect(body()).toEqual(["+ let shake = 0;", "+", "function hit() {", "hp--;", "}"]);
+  });
+
   test("an opened write stays open and selected when it commits into a group", () => {
     const { app } = harness();
     app.registry.setFileProbe({ occurrences: () => undefined, exists: () => false });
