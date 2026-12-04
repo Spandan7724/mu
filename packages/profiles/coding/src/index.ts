@@ -19,7 +19,7 @@ import {
   type InstructionSettings,
   SNAPSHOT_TYPE_PREFIX,
 } from "./context.ts";
-import { OutputFiles } from "./output-file.ts";
+import { OutputFiles, type OutputLocation } from "./output-file.ts";
 import {
   CODING_PERMISSION_DEFAULTS,
   checkpointSettingsSchema,
@@ -56,6 +56,9 @@ export interface CodingProfileOptions {
   checkpoints?: boolean;
   // Folders besides the root that the file tools reach, read on every call (D92).
   folders?: () => readonly string[];
+  // The current session's folder for bash output too long for a result; without it
+  // bash keeps no file.
+  outputFolder?: () => OutputLocation | undefined;
 }
 
 export interface CodingProfile extends Profile {
@@ -232,10 +235,10 @@ export async function codingProfile(options: CodingProfileOptions = {}): Promise
     options.processEvents ?? {},
   );
 
-  const outputs = new OutputFiles();
+  const outputs = new OutputFiles(options.outputFolder);
   const toolset: AnyTool[] = [
     // read reaches saved command output; the other file tools do not.
-    readTool({ ...deps, folders: () => [...(options.folders?.() ?? []), outputs.dir] }),
+    readTool({ ...deps, folders: () => [...(options.folders?.() ?? []), ...outputs.readable()] }),
     writeTool(deps),
     editTool(deps),
     lsTool(deps),
@@ -411,6 +414,7 @@ export {
   type InstructionSnapshot,
   type InstructionSource,
 } from "./context.ts";
+export type { OutputLocation } from "./output-file.ts";
 export {
   CODING_PERMISSION_DEFAULTS,
   CODING_PERMISSION_MODES,

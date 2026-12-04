@@ -40,6 +40,7 @@ import {
   resolveProfile,
   sessionStoreForProfile,
 } from "./profiles.ts";
+import { sessionOutputFolder } from "./session-output.ts";
 import { subagentRouteOverride, usableModels } from "./subagent-routes.ts";
 
 export interface SessionRuntimeOptions {
@@ -166,6 +167,7 @@ export async function createCliSessionRuntime(
     }
   });
   let folders: SessionFolders | undefined;
+  let outputFolder: (() => { write: string; read: string } | undefined) | undefined;
   if (useBuiltIns) {
     const profileName = options.profile ?? DEFAULT_PROFILE;
     profile = await resolveProfile(profileName, {
@@ -178,6 +180,7 @@ export async function createCliSessionRuntime(
         profileName,
       ),
       folders: () => folders?.reach() ?? flaggedFolders,
+      outputFolder: () => outputFolder?.(),
       ...(options.profileOptions ?? {}),
     });
     for (const diagnostic of profile.diagnostics ?? [])
@@ -258,6 +261,7 @@ export async function createCliSessionRuntime(
         }
       : {}),
   });
+  outputFolder = sessionOutputFolder(agent);
   if (useBuiltIns) {
     const workspace = (profile as { config?: { workspace?: unknown } } | undefined)?.config
       ?.workspace;

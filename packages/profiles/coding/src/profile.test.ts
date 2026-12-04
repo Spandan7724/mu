@@ -189,12 +189,14 @@ describe("permission defaults", () => {
     );
   });
 
-  test("read reaches saved bash output, write does not, and it outlives the process", async () => {
+  test("read reaches every session's saved bash output in the project, write does not", async () => {
     const root = await scratch();
+    const output = join(await scratch(), "sessions", "output");
     const profile = await codingProfile({
       root,
       home: root,
       checkpoints: false,
+      outputFolder: () => ({ write: join(output, "first"), read: output }),
       spawn: async (_command, _cwd, _signal, _timeoutMs, onOutput) => {
         const lines = Array.from({ length: 2_000 }, (_, index) => `line ${index + 1}`).join("\n");
         onOutput?.(`${lines}\n`, "stdout");
@@ -209,7 +211,7 @@ describe("permission defaults", () => {
     const signal = new AbortController().signal;
     const result = await tool("bash").execute("t1", { command: "noisy" }, signal);
     const file = (result.details as { outputFile?: string }).outputFile ?? "";
-    expect(file).not.toBe("");
+    expect(file).toStartWith(join(output, "first"));
 
     const read = await tool("read").execute("t2", { path: file, offset: 1000, limit: 2 }, signal);
     expect(read.isError).toBeFalsy();
@@ -219,7 +221,12 @@ describe("permission defaults", () => {
     ).rejects.toThrow("outside the folders");
 
     await profile.runtime?.shutdown?.();
-    const resumed = await codingProfile({ root, home: root, checkpoints: false });
+    const resumed = await codingProfile({
+      root,
+      home: root,
+      checkpoints: false,
+      outputFolder: () => ({ write: join(output, "forked"), read: output }),
+    });
     const reread = await resumed.toolset
       .find((candidate) => candidate.name === "read")
       ?.execute("t4", { path: file, offset: 2000, limit: 1 }, signal);

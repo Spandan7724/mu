@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { appendFile, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SESSION_VERSION, SessionTree, userMessage } from "@mu/core";
@@ -213,5 +223,45 @@ describe("FileSessionStore", () => {
     await appendFile(await only(root), "not json at all\n");
 
     expect(await store.list()).toEqual(["listed"]);
+  });
+});
+
+describe("session output folders", () => {
+  test("each session has one beside the transcripts, and listing ignores them", async () => {
+    const root = await mkdtemp(join(tmpdir(), "mu-file-store-"));
+    const store = new FileSessionStore({ root, scope: "project" });
+    await store.save("s1", tree("s1"));
+    expect(store.outputFolder()).toBe(join(root, "project", "output"));
+    expect(store.outputFolder("s1")).toBe(join(root, "project", "output", "czE"));
+    await mkdir(store.outputFolder("s1"), { recursive: true });
+    expect(await store.list()).toEqual(["s1"]);
+  });
+
+  test("deleting a session deletes its output", async () => {
+    const root = await mkdtemp(join(tmpdir(), "mu-file-store-"));
+    const store = new FileSessionStore({ root });
+    await store.save("s1", tree("s1"));
+    await mkdir(store.outputFolder("s1"), { recursive: true });
+    await writeFile(join(store.outputFolder("s1"), "bash.log"), "x");
+    await store.delete("s1");
+    expect(await stat(store.outputFolder("s1")).catch(() => undefined)).toBeUndefined();
+  });
+
+  test("pruning removes folders untouched for 30 days in every scope", async () => {
+    const root = await mkdtemp(join(tmpdir(), "mu-file-store-"));
+    const here = new FileSessionStore({ root, scope: "a" });
+    const there = new FileSessionStore({ root, scope: "b" });
+    const old = there.outputFolder("old");
+    const fresh = there.outputFolder("fresh");
+    const current = here.outputFolder("current");
+    for (const folder of [old, fresh, current]) await mkdir(folder, { recursive: true });
+    const day = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    await utimes(old, new Date(now - 31 * day), new Date(now - 31 * day));
+    await utimes(fresh, new Date(now - 29 * day), new Date(now - 29 * day));
+    await here.pruneOutput(undefined, now);
+    expect(await stat(old).catch(() => undefined)).toBeUndefined();
+    expect((await stat(fresh)).isDirectory()).toBe(true);
+    expect((await stat(current)).isDirectory()).toBe(true);
   });
 });

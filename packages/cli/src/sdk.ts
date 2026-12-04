@@ -3,7 +3,12 @@ import {
   type BrowserProfileOptions,
   browserProfile,
 } from "@mu/profile-browser";
-import { type CodingProfile, type CodingProfileOptions, codingProfile } from "@mu/profile-coding";
+import {
+  type CodingProfile,
+  type CodingProfileOptions,
+  codingProfile,
+  type OutputLocation,
+} from "@mu/profile-coding";
 import {
   Agent,
   type AgentOptions,
@@ -13,6 +18,8 @@ import {
   type Profile,
   subagentsExtension,
 } from "mu";
+
+import { sessionOutputFolder } from "./session-output.ts";
 
 export * from "mu";
 export { browserProfile, codingProfile };
@@ -24,9 +31,13 @@ export type CreateAgentOptions = AgentOptions &
     | { profile: "browser"; profileOptions?: BrowserProfileOptions }
   );
 
-async function builtInProfile(options: CreateAgentOptions): Promise<Profile | undefined> {
+async function builtInProfile(
+  options: CreateAgentOptions,
+  outputFolder: () => OutputLocation | undefined,
+): Promise<Profile | undefined> {
   if (options.profile === "browser") return browserProfile(options.profileOptions);
-  if (options.profile === "coding") return codingProfile(options.profileOptions);
+  if (options.profile === "coding")
+    return codingProfile({ outputFolder, ...options.profileOptions });
   return options.profile;
 }
 
@@ -38,12 +49,14 @@ function modelRefFor(options: AgentOptions): string {
 
 export async function createAgent(options: CreateAgentOptions = {}): Promise<Agent> {
   const { profile: _profile, profileOptions: _profileOptions, ...agentOptions } = options;
-  const resolvedProfile = await builtInProfile(options);
+  let outputFolder: (() => OutputLocation | undefined) | undefined;
+  const resolvedProfile = await builtInProfile(options, () => outputFolder?.());
   const resolved = resolvedProfile
     ? await optionsFromProfile(resolvedProfile, modelRefFor(agentOptions), agentOptions)
     : agentOptions;
   const extensions = resolved.extensions ?? new ExtensionHost();
   const agent = new Agent({ ...resolved, extensions });
+  outputFolder = sessionOutputFolder(agent);
   const restrictiveMode = resolvedProfile?.permissionModes?.find(
     (mode) => mode.tone === "restrictive",
   );

@@ -23,6 +23,8 @@ export interface FileSessionStoreOptions {
 }
 
 const HEADER_CHUNK_BYTES = 64 * 1024;
+const OUTPUT_FOLDER = "output";
+export const OUTPUT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 function lineHash(line: string): string {
   return createHash("sha1").update(line).digest("base64");
@@ -54,19 +56,48 @@ async function firstLine(path: string): Promise<string> {
 }
 
 export class FileSessionStore implements SessionStore {
+  private readonly root: string;
   private readonly dir: string;
   // What this store last left in each file, to tell an append from a rewrite.
   private readonly written = new Map<string, { hashes: string[]; size: number }>();
   private readonly queue = new Map<string, Promise<void>>();
 
   constructor(options: FileSessionStoreOptions = {}) {
-    const root = options.root ?? join(homedir(), ".mu", "sessions");
-    this.dir = options.scope ? join(root, options.scope) : root;
+    this.root = options.root ?? join(homedir(), ".mu", "sessions");
+    this.dir = options.scope ? join(this.root, options.scope) : this.root;
+  }
+
+  private encoded(sessionId: string): string {
+    return Buffer.from(sessionId, "utf8").toString("base64url");
   }
 
   private path(sessionId: string): string {
-    const encoded = Buffer.from(sessionId, "utf8").toString("base64url");
-    return join(this.dir, `${encoded}.jsonl`);
+    return join(this.dir, `${this.encoded(sessionId)}.jsonl`);
+  }
+
+  // Files a session keeps beside its transcript (command output too long for a
+  // tool result), one folder per session under this scope's output folder.
+  outputFolder(sessionId?: string): string {
+    const scoped = join(this.dir, OUTPUT_FOLDER);
+    return sessionId === undefined ? scoped : join(scoped, this.encoded(sessionId));
+  }
+
+  // Removes every scope's session output folders untouched for `maxAgeMs`.
+  async pruneOutput(maxAgeMs = OUTPUT_MAX_AGE_MS, now = Date.now()): Promise<void> {
+    const scopes = await readdir(this.root).catch(() => [] as string[]);
+    const folders = [this.root, ...scopes.map((scope) => join(this.root, scope))].map((dir) =>
+      join(dir, OUTPUT_FOLDER),
+    );
+    for (const folder of folders) {
+      const sessions = await readdir(folder).catch(() => [] as string[]);
+      for (const session of sessions) {
+        const path = join(folder, session);
+        const info = await stat(path).catch(() => undefined);
+        if (info?.isDirectory() && now - info.mtimeMs > maxAgeMs) {
+          await rm(path, { recursive: true, force: true }).catch(() => {});
+        }
+      }
+    }
   }
 
   private fallbackId(name: string): string {
@@ -181,6 +212,7 @@ export class FileSessionStore implements SessionStore {
 
   async delete(sessionId: string): Promise<boolean> {
     this.written.delete(this.path(sessionId));
+    await rm(this.outputFolder(sessionId), { recursive: true, force: true }).catch(() => {});
     try {
       await rm(this.path(sessionId));
       return true;

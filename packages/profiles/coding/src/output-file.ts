@@ -1,5 +1,4 @@
-import { chmod, lstat, mkdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { FileSink } from "bun";
 import { plainTerminalText } from "./terminal-text.ts";
@@ -12,39 +11,32 @@ export const MAX_FILE_BYTES = 64 * 1024 * 1024;
 // A line redrawn without a newline (a spinner) must not grow the carry forever.
 const MAX_CARRY_CHARS = 64 * 1024;
 
-// One folder per user, shared by every mu process so a resumed session can still read
-// what an earlier one saved. Files stay until the OS clears its temp folder.
-export class OutputFiles {
-  readonly dir: string;
-  private ready: Promise<boolean> | undefined;
+// Where the current session keeps command output too long for a result (`write`)
+// and the folder `read` may reach for it (`read`), which also holds the output of
+// sessions this one was forked from.
+export interface OutputLocation {
+  write: string;
+  read: string;
+}
 
-  constructor(base = tmpdir()) {
-    const uid = process.getuid?.();
-    this.dir = join(base, uid === undefined ? "mu-output" : `mu-output-${uid}`);
+export class OutputFiles {
+  constructor(private readonly locate: () => OutputLocation | undefined = () => undefined) {}
+
+  readable(): string[] {
+    const location = this.locate();
+    return location ? [location.read] : [];
   }
 
   async create(): Promise<string | undefined> {
-    this.ready ??= privateFolder(this.dir);
-    if (!(await this.ready)) return undefined;
+    const location = this.locate();
+    if (!location) return undefined;
+    try {
+      await mkdir(location.write, { recursive: true, mode: 0o700 });
+    } catch {
+      return undefined;
+    }
     const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
-    return join(this.dir, `bash-${stamp}-${crypto.randomUUID().slice(0, 8)}.log`);
-  }
-}
-
-// The name is predictable in a shared temp folder, so it is used only when it is a real
-// directory that belongs to this user and that nobody else can enter.
-async function privateFolder(dir: string): Promise<boolean> {
-  await mkdir(dir, { mode: 0o700 }).catch(() => {});
-  try {
-    const info = await lstat(dir);
-    if (!info.isDirectory()) return false;
-    const uid = process.getuid?.();
-    if (uid === undefined) return true;
-    if (info.uid !== uid) return false;
-    if ((info.mode & 0o077) !== 0) await chmod(dir, 0o700);
-    return true;
-  } catch {
-    return false;
+    return join(location.write, `bash-${stamp}-${crypto.randomUUID().slice(0, 8)}.log`);
   }
 }
 

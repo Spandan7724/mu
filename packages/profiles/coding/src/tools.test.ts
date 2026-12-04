@@ -1,17 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import {
-  chmod,
-  mkdir,
-  mkdtemp,
-  readFile,
-  rm,
-  stat,
-  symlink,
-  utimes,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { AnyTool } from "@mu/core";
 import { OutputFiles, OutputSpill } from "./output-file.ts";
 import { FileState } from "./state.ts";
@@ -29,6 +19,23 @@ import { truncateOutput } from "./truncate.ts";
 
 async function scratch(): Promise<string> {
   return mkdtemp(join(tmpdir(), "mu-coding-"));
+}
+
+async function outputFiles(): Promise<{ outputs: OutputFiles; dir: string }> {
+  const dir = join(await scratch(), "output", "session");
+  return { outputs: new OutputFiles(() => ({ write: dir, read: dirname(dir) })), dir };
+}
+
+async function noisy(
+  _command: string,
+  _cwd: string,
+  _signal: AbortSignal,
+  _timeoutMs: number,
+  onOutput?: (text: string, stream: "stdout" | "stderr") => void,
+) {
+  const text = `${Array.from({ length: 2_000 }, (_, index) => `line ${index + 1}`).join("\n")}\n`;
+  onOutput?.(text, "stdout");
+  return { stdout: text, stderr: "", exitCode: 0, timedOut: false };
 }
 
 const signal = new AbortController().signal;
@@ -975,7 +982,7 @@ describe("bash", () => {
   test("saves the full output to a file when the middle is dropped", async () => {
     if (process.platform === "win32") return;
     const root = await scratch();
-    const outputs = new OutputFiles(await scratch());
+    const { outputs, dir } = await outputFiles();
     try {
       const result = await run(bashTool({ root, outputs }), {
         command:
@@ -991,20 +998,20 @@ describe("bash", () => {
       expect(saved.includes("line 1500\nerror: middle\nline 1501")).toBe(true);
       expect(saved.split("\n")).toHaveLength(3002);
     } finally {
-      await rm(outputs.dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true });
     }
   });
 
   test("short output saves no file", async () => {
     const root = await scratch();
-    const outputs = new OutputFiles(await scratch());
+    const { outputs, dir } = await outputFiles();
     const result = await run(bashTool({ root, outputs }), { command: "echo small" });
     expect(result.details).not.toHaveProperty("outputFile");
-    expect(await stat(outputs.dir).catch(() => undefined)).toBeUndefined();
+    expect(await stat(dir).catch(() => undefined)).toBeUndefined();
   });
 
   test("output dropped from one stream only still saves the file", async () => {
-    const outputs = new OutputFiles(await scratch());
+    const { outputs, dir } = await outputFiles();
     try {
       const tool = bashTool({
         root: "/tmp",
@@ -1025,12 +1032,12 @@ describe("bash", () => {
       expect(textOf(result)).toContain(file);
       expect((await readFile(file, "utf8")).length).toBe(20_001);
     } finally {
-      await rm(outputs.dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true });
     }
   });
 
   test("saved output is plain text", async () => {
-    const outputs = new OutputFiles(await scratch());
+    const { outputs, dir } = await outputFiles();
     const spill = new OutputSpill(outputs);
     try {
       spill.append("\u001b[31mred");
@@ -1039,23 +1046,21 @@ describe("bash", () => {
         "red\nprogress 100%\n",
       );
     } finally {
-      await rm(outputs.dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true });
     }
   });
 
-  test("saved output goes only to a private folder of this user", async () => {
-    if (process.platform === "win32") return;
-    const base = await scratch();
-    const elsewhere = await scratch();
-    const shared = new OutputFiles(base);
-    await symlink(elsewhere, shared.dir);
-    expect(await shared.create()).toBeUndefined();
+  test("the session's output folder is created private; without one no file is kept", async () => {
+    const { outputs, dir } = await outputFiles();
+    const file = await outputs.create();
+    expect(file).toStartWith(dir);
+    if (process.platform !== "win32") expect((await stat(dir)).mode & 0o777).toBe(0o700);
 
-    const loose = new OutputFiles(await scratch());
-    await mkdir(loose.dir, { mode: 0o755 });
-    await chmod(loose.dir, 0o755);
-    expect(await loose.create()).toStartWith(loose.dir);
-    expect((await stat(loose.dir)).mode & 0o777).toBe(0o700);
+    const result = await run(bashTool({ root: "/tmp", outputs: new OutputFiles(), spawn: noisy }), {
+      command: "noisy",
+    });
+    expect(result.details).not.toHaveProperty("outputFile");
+    expect(textOf(result)).toContain("Narrow the request");
   });
 
   test("escalates timeout termination when a process ignores SIGTERM", async () => {
