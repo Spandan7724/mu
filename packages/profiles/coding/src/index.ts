@@ -298,10 +298,7 @@ export async function codingProfile(options: CodingProfileOptions = {}): Promise
       return true;
     },
     stop: () => processes.stopAll(),
-    shutdown: async () => {
-      await processes.killAll();
-      await outputs.remove();
-    },
+    shutdown: () => processes.killAll(),
   };
   let environmentPromise: Promise<Record<string, string>> | undefined;
   const environment = () => {

@@ -328,7 +328,10 @@ export function bashTool(deps: BashDeps) {
       const body = outputFile
         ? `${shown.text}\n\n[output truncated: the middle was dropped. The full output (${spill?.totalLines} lines) is saved at ${outputFile}; search it with rg -n or read the line ranges you need rather than rerunning the command.]`
         : withNotice({ text: shown.text, truncated }, "command produced a lot of output");
-      const fileDetails = outputFile ? { outputFile } : {};
+      const fileDetails =
+        outputFile && spill
+          ? { outputFile, outputLines: spill.totalLines, outputBytes: spill.totalBytes }
+          : {};
 
       if (result.timedOut) {
         return {

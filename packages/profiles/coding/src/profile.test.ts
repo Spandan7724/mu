@@ -189,7 +189,7 @@ describe("permission defaults", () => {
     );
   });
 
-  test("read reaches saved bash output, write does not, and shutdown removes it", async () => {
+  test("read reaches saved bash output, write does not, and it outlives the process", async () => {
     const root = await scratch();
     const profile = await codingProfile({
       root,
@@ -219,7 +219,11 @@ describe("permission defaults", () => {
     ).rejects.toThrow("outside the folders");
 
     await profile.runtime?.shutdown?.();
-    expect(await readFile(file).catch(() => undefined)).toBeUndefined();
+    const resumed = await codingProfile({ root, home: root, checkpoints: false });
+    const reread = await resumed.toolset
+      .find((candidate) => candidate.name === "read")
+      ?.execute("t4", { path: file, offset: 2000, limit: 1 }, signal);
+    expect(JSON.stringify(reread?.content)).toContain("line 2000");
   });
 
   test("project config is read from .mu/config.json", async () => {

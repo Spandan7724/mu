@@ -108,3 +108,39 @@ describe("a bash command that changed files", () => {
     expect(stripAnsi(summary)).toBe("Ran 3 commands, changed 2 files +4 −2");
   });
 });
+
+describe("a bash command whose full output was saved", () => {
+  const file = "/tmp/mu-output-1000/bash-20261204-171102-9468bc41.log";
+  const output = `line 1\n\n… [2001 lines omitted] …\n\nline 4001\n\n[output truncated: the middle was dropped. The full output (4001 lines) is saved at ${file}; search it with rg -n or read the line ranges you need rather than rerunning the command.]`;
+  const details = { exitCode: 0, outputFile: file, outputLines: 4001, outputBytes: 52_000 };
+
+  test("expanded, it ends with where the output is, and the model's note is gone", () => {
+    const lines = render(bash("bun test", output, details, true));
+    expect(lines.join("\n")).not.toContain("the middle was dropped");
+    expect(lines.slice(-2)).toEqual([
+      "    … full output (4,001 lines · 51 KB) saved to",
+      `    ${file}`,
+    ]);
+  });
+
+  test("the path shares the row when it fits", () => {
+    const lines = registry
+      .render(bash("bun test", output, details, true), { ...ctx, width: 160 })
+      .map(stripAnsi);
+    expect(lines.at(-1)).toBe(`    … full output (4,001 lines · 51 KB) saved to ${file}`);
+  });
+
+  test("collapsed, it shows neither", () => {
+    const text = render(bash("bun test", output, details)).join("\n");
+    expect(text).not.toContain("saved to");
+    expect(text).not.toContain("the middle was dropped");
+  });
+});
+
+describe("expanded output", () => {
+  test("a blank line stays blank; only empty output says so", () => {
+    const lines = render(bash("make", "built\n\n[exit code 2]", { exitCode: 2 }, true));
+    expect(lines.slice(1)).toEqual(["    built", "", "    [exit code 2]"]);
+    expect(render(bash("true", "", { exitCode: 0 }, true)).slice(1)).toEqual(["    (no output)"]);
+  });
+});

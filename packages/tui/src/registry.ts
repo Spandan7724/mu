@@ -18,7 +18,15 @@ import {
 import { subagentCheckRenderers, taskCheckRenderers } from "./check-renderers.ts";
 import { renderMarkdown } from "./markdown.ts";
 import { sanitizeUntrusted } from "./sanitize.ts";
-import { type ColorDepth, GLYPHS, INDENT, MARGIN, stripAnsi, styleText } from "./style.ts";
+import {
+  type ColorDepth,
+  GLYPHS,
+  hyperlink,
+  INDENT,
+  MARGIN,
+  stripAnsi,
+  styleText,
+} from "./style.ts";
 import { highlightCode } from "./syntax-highlight.ts";
 import { stringWidth, truncateToWidth } from "./width.ts";
 import { wrapLine, wrapText } from "./wrap.ts";
@@ -165,9 +173,9 @@ function expandedResultLines(info: ToolRenderInfo): string[] {
 
 function expandedResult(info: ToolRenderInfo, ctx: RenderContext): string[] {
   const lineWidth = Math.max(18, ctx.width - 4);
-  return expandedResultLines(info).flatMap((line) =>
-    toolOutputCell(truncateToWidth(line, lineWidth), ctx),
-  );
+  const lines = expandedResultLines(info);
+  if (lines.every((line) => line.trim() === "")) return toolOutputCell("(no output)", ctx);
+  return lines.flatMap((line) => toolOutputCell(truncateToWidth(line, lineWidth), ctx));
 }
 
 function resultPreview(info: ToolRenderInfo, ctx: RenderContext, maxLines?: number): string[] {
@@ -501,14 +509,59 @@ function fileCount(count: number): string {
 
 // The result ends with a line naming the changed files for the model; the row
 // already shows them, so the user's view of the output leaves it out.
-function withoutChangeNote(info: ToolRenderInfo): ToolRenderInfo {
-  if (!info.result || commandChanges(info).length === 0) return info;
-  const content = info.result.content.map((block, index, blocks) =>
-    block.type === "text" && index === blocks.length - 1
-      ? { ...block, text: block.text.replace(/\n*\[changed \d+ files?: [^\n]*\]$/, "") }
-      : block,
-  );
+// The notes bash writes for the model; the row shows the same facts its own way.
+function withoutModelNotes(info: ToolRenderInfo): ToolRenderInfo {
+  const changed = commandChanges(info).length > 0;
+  if (!info.result || (!changed && savedOutput(info) === undefined)) return info;
+  const content = info.result.content.map((block, index, blocks) => {
+    if (block.type !== "text" || index !== blocks.length - 1) return block;
+    let text = block.text.replace(/\n*\[output truncated: the middle was dropped\.[^\n]*\]/, "");
+    if (changed) text = text.replace(/\n*\[changed \d+ files?: [^\n]*\]$/, "");
+    return { ...block, text };
+  });
   return { ...info, result: { ...info.result, content } };
+}
+
+interface SavedOutput {
+  file: string;
+  lines: number;
+  bytes: number;
+}
+
+function savedOutput(info: ToolRenderInfo): SavedOutput | undefined {
+  const details = info.result?.details as
+    | { outputFile?: unknown; outputLines?: unknown; outputBytes?: unknown }
+    | undefined;
+  if (typeof details?.outputFile !== "string") return undefined;
+  return {
+    file: details.outputFile,
+    lines: typeof details.outputLines === "number" ? details.outputLines : 0,
+    bytes: typeof details.outputBytes === "number" ? details.outputBytes : 0,
+  };
+}
+
+// One row when it fits; otherwise the path gets a row of its own so it is never broken.
+function savedOutputRows(info: ToolRenderInfo, ctx: RenderContext): string[] {
+  const saved = savedOutput(info);
+  if (!saved) return [];
+  const size = [
+    saved.lines > 0 ? `${saved.lines.toLocaleString("en-US")} lines` : "",
+    saved.bytes > 0 ? formatBytes(saved.bytes) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const prefix = `… full output${size ? ` (${size})` : ""} saved to`;
+  const room = Math.max(18, ctx.width - stringWidth(MARGIN + INDENT));
+  const path = (text: string) =>
+    hyperlink(`file://${saved.file}`, styleText(sanitizeUntrusted(text), { dim: true }, ctx.depth));
+  const dimmed = styleText(prefix, { dim: true }, ctx.depth);
+  if (stringWidth(`${prefix} ${saved.file}`) <= room) {
+    return [`${MARGIN}${INDENT}${dimmed} ${path(saved.file)}`];
+  }
+  return [
+    `${MARGIN}${INDENT}${dimmed}`,
+    `${MARGIN}${INDENT}${path(truncateToWidth(saved.file, room))}`,
+  ];
 }
 
 function commandDiffs(info: ToolRenderInfo, ctx: RenderContext): string[] {
@@ -1437,7 +1490,7 @@ export const codingRenderers: Record<string, ToolRendererFn> = {
       changes.length > 0
         ? `${styleText(` ${GLYPHS.separator} `, { dim: true }, ctx.depth)}${fileCount(changes.length)} ${diffLineCounts(changeTotals(changes), ctx.depth)}`
         : "";
-    const shown = withoutChangeNote(info);
+    const shown = withoutModelNotes(info);
     const [header = "", ...cell] = toolCell(
       {
         name: userShell ? "$" : info.running ? "running" : info.result ? "ran" : "bash",
@@ -1458,7 +1511,7 @@ export const codingRenderers: Record<string, ToolRendererFn> = {
       header + changed,
       ...cell,
       ...(info.expanded && info.result
-        ? [...expandedResult(shown, ctx), ...commandDiffs(info, ctx)]
+        ? [...expandedResult(shown, ctx), ...savedOutputRows(info, ctx), ...commandDiffs(info, ctx)]
         : resultPreview(shown, ctx)),
     ];
   },

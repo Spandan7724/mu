@@ -274,8 +274,8 @@ export function toolCell(options: ToolCellOptions, ctx: RenderContext): string[]
 
 export function toolOutputCell(text: string, ctx: RenderContext): string[] {
   const safe = sanitizeUntrusted(text).replace(/\t/g, "    ");
-  const content = safe.length > 0 ? safe : "(no output)";
-  return wrapText(content, body(ctx) - 2).map((line) => MARGIN + INDENT + dim(line, ctx.depth));
+  if (safe.trim() === "") return [""];
+  return wrapText(safe, body(ctx) - 2).map((line) => MARGIN + INDENT + dim(line, ctx.depth));
 }
 
 // Exactly `rows` one-row lines, padded with blank rows, so a live tail keeps

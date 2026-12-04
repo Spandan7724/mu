@@ -1,4 +1,4 @@
-import { mkdir, rm } from "node:fs/promises";
+import { chmod, lstat, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FileSink } from "bun";
@@ -12,27 +12,39 @@ export const MAX_FILE_BYTES = 64 * 1024 * 1024;
 // A line redrawn without a newline (a spinner) must not grow the carry forever.
 const MAX_CARRY_CHARS = 64 * 1024;
 
-// One private folder per profile instance, created on first use and removed at shutdown.
+// One folder per user, shared by every mu process so a resumed session can still read
+// what an earlier one saved. Files stay until the OS clears its temp folder.
 export class OutputFiles {
-  readonly dir = join(tmpdir(), `mu-output-${process.pid}-${crypto.randomUUID().slice(0, 8)}`);
-  private created: Promise<string | undefined> | undefined;
-  private next = 0;
+  readonly dir: string;
+  private ready: Promise<boolean> | undefined;
 
-  async create(): Promise<string | undefined> {
-    this.created ??= mkdir(this.dir, { mode: 0o700 }).then(
-      () => this.dir,
-      () => undefined,
-    );
-    const dir = await this.created;
-    if (!dir) return undefined;
-    this.next += 1;
-    return join(dir, `bash-${this.next}.log`);
+  constructor(base = tmpdir()) {
+    const uid = process.getuid?.();
+    this.dir = join(base, uid === undefined ? "mu-output" : `mu-output-${uid}`);
   }
 
-  async remove(): Promise<void> {
-    if (this.created && (await this.created)) {
-      await rm(this.dir, { recursive: true, force: true }).catch(() => {});
-    }
+  async create(): Promise<string | undefined> {
+    this.ready ??= privateFolder(this.dir);
+    if (!(await this.ready)) return undefined;
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+    return join(this.dir, `bash-${stamp}-${crypto.randomUUID().slice(0, 8)}.log`);
+  }
+}
+
+// The name is predictable in a shared temp folder, so it is used only when it is a real
+// directory that belongs to this user and that nobody else can enter.
+async function privateFolder(dir: string): Promise<boolean> {
+  await mkdir(dir, { mode: 0o700 }).catch(() => {});
+  try {
+    const info = await lstat(dir);
+    if (!info.isDirectory()) return false;
+    const uid = process.getuid?.();
+    if (uid === undefined) return true;
+    if (info.uid !== uid) return false;
+    if ((info.mode & 0o077) !== 0) await chmod(dir, 0o700);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -54,6 +66,10 @@ export class OutputSpill {
 
   get totalLines(): number {
     return this.lines + (this.carry ? 1 : 0);
+  }
+
+  get totalBytes(): number {
+    return this.bytes + Buffer.byteLength(this.carry);
   }
 
   append(chunk: string): void {
