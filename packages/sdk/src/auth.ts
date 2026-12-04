@@ -1,10 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
-import { chmod, mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, stat } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Credential } from "@mu/ai";
 import { authErrorPage, authSuccessPage } from "./auth-page.ts";
+import { withFileLock, writeFileAtomic } from "./file-lock.ts";
 
 const AUTH_VERSION = 1;
 const OPENAI_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
@@ -216,23 +217,25 @@ export async function readAuthFile(options: AuthStoreOptions = {}): Promise<Auth
 
 async function writeAuthFile(file: AuthFile, options: AuthStoreOptions = {}): Promise<void> {
   const path = options.authFile ?? defaultAuthFile();
+  await writeFileAtomic(path, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 });
+}
+
+// Every change re-reads the file under the lock, so concurrent mu processes never drop
+// each other's logins or refreshed tokens. `change` returns false to skip the write.
+async function updateAuthFile<T>(
+  options: AuthStoreOptions,
+  change: (file: AuthFile) => Promise<T> | T,
+): Promise<T> {
+  const path = options.authFile ?? defaultAuthFile();
   const directory = dirname(path);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   if (process.platform !== "win32") await chmod(directory, 0o700);
-
-  const temporary = join(directory, `.auth-${process.pid}-${randomBytes(8).toString("hex")}.tmp`);
-  try {
-    await writeFile(temporary, `${JSON.stringify(file, null, 2)}\n`, {
-      encoding: "utf8",
-      mode: 0o600,
-      flag: "wx",
-    });
-    await rename(temporary, path);
-    if (process.platform !== "win32") await chmod(path, 0o600);
-  } catch (error) {
-    await unlink(temporary).catch(() => {});
-    throw error;
-  }
+  return withFileLock(path, async () => {
+    const file = await readAuthFile(options);
+    const result = await change(file);
+    if (result !== false) await writeAuthFile(file, options);
+    return result;
+  });
 }
 
 export async function saveApiKey(
@@ -244,10 +247,10 @@ export async function saveApiKey(
   const normalizedKey = apiKey.trim();
   if (!normalizedProvider) throw new Error("Provider is required");
   if (!normalizedKey) throw new Error("API key cannot be empty");
-  const file = await readAuthFile(options);
-  file.providers[normalizedProvider] = { type: "apiKey", apiKey: normalizedKey };
-  file.activeProvider = normalizedProvider;
-  await writeAuthFile(file, options);
+  await updateAuthFile(options, (file) => {
+    file.providers[normalizedProvider] = { type: "apiKey", apiKey: normalizedKey };
+    file.activeProvider = normalizedProvider;
+  });
 }
 
 export async function removeStoredCredential(
@@ -256,17 +259,16 @@ export async function removeStoredCredential(
 ): Promise<boolean> {
   const normalizedProvider = provider.trim();
   if (!normalizedProvider) throw new Error("Provider is required");
-  const file = await readAuthFile(options);
-  if (!file.providers[normalizedProvider]) return false;
-
-  delete file.providers[normalizedProvider];
-  if (file.activeProvider === normalizedProvider) {
-    const nextProvider = Object.keys(file.providers)[0];
-    if (nextProvider) file.activeProvider = nextProvider;
-    else delete file.activeProvider;
-  }
-  await writeAuthFile(file, options);
-  return true;
+  return updateAuthFile(options, (file) => {
+    if (!file.providers[normalizedProvider]) return false;
+    delete file.providers[normalizedProvider];
+    if (file.activeProvider === normalizedProvider) {
+      const nextProvider = Object.keys(file.providers)[0];
+      if (nextProvider) file.activeProvider = nextProvider;
+      else delete file.activeProvider;
+    }
+    return true;
+  });
 }
 
 export async function storedAuthProviders(options: AuthStoreOptions = {}): Promise<string[]> {
@@ -287,10 +289,10 @@ async function saveOAuthCredential(
   credential: StoredPlanOAuth,
   options: AuthStoreOptions,
 ): Promise<void> {
-  const file = await readAuthFile(options);
-  file.providers[provider] = credential;
-  file.activeProvider = provider;
-  await writeAuthFile(file, options);
+  await updateAuthFile(options, (file) => {
+    file.providers[provider] = credential;
+    file.activeProvider = provider;
+  });
 }
 
 function decodeJwt(token: string): JwtClaims | undefined {
@@ -639,21 +641,25 @@ export function createCredentialResolver(
     const activeRefresh = refreshes.get(provider);
     if (activeRefresh) return activeRefresh;
 
+    // Refresh tokens rotate: two processes refreshing the same one would revoke each
+    // other's result, so the refresh holds the lock and first takes a token another
+    // process may have stored meanwhile.
     const refresh = (async () => {
-      // Another process may have refreshed since this invocation first read.
-      const latestFile = await readAuthFile(options);
-      const latest = latestFile.providers[provider];
-      if (!latest || latest.type !== "oauth") {
-        throw new Error(`${provider} login is no longer available`);
-      }
-      const latestNow = (options.now ?? Date.now)();
-      const next = storedOAuthIsFresh(provider, latest, latestNow)
-        ? latest
-        : await refreshPlanOAuth(provider, latest, options);
-      if (next !== latest) {
-        latestFile.providers[provider] = next;
-        await writeAuthFile(latestFile, options);
-      }
+      let next: StoredPlanOAuth | undefined;
+      await updateAuthFile(options, async (file) => {
+        const latest = file.providers[provider];
+        if (!latest || latest.type !== "oauth") {
+          throw new Error(`${provider} login is no longer available`);
+        }
+        if (storedOAuthIsFresh(provider, latest, (options.now ?? Date.now)())) {
+          next = latest;
+          return false;
+        }
+        next = await refreshPlanOAuth(provider, latest, options);
+        file.providers[provider] = next;
+        return true;
+      });
+      if (!next) throw new Error(`${provider} login is no longer available`);
       return runtimeCredential(next);
     })().finally(() => {
       refreshes.delete(provider);
@@ -817,10 +823,10 @@ export async function loginOpenAI(options: OpenAiLoginOptions = {}): Promise<Ope
       await readTokenResponse(response, "exchange"),
       (options.now ?? Date.now)(),
     );
-    const file = await readAuthFile(options);
-    file.providers[OPENAI_CODEX_PROVIDER] = credential;
-    file.activeProvider = OPENAI_CODEX_PROVIDER;
-    await writeAuthFile(file, options);
+    await updateAuthFile(options, (file) => {
+      file.providers[OPENAI_CODEX_PROVIDER] = credential;
+      file.activeProvider = OPENAI_CODEX_PROVIDER;
+    });
     return { provider: OPENAI_CODEX_PROVIDER, accountId: credential.accountId };
   } finally {
     clearTimeout(timeout);

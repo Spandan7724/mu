@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import {
   defaultAuthFile,
   defaultModelRef,
@@ -13,6 +13,7 @@ import {
   type SkillStates,
   type ThinkingLevel,
   thinkingLevelForModel,
+  updateFile,
 } from "mu";
 import { z } from "zod";
 
@@ -160,13 +161,22 @@ export async function resolveCliModel(
   return resolved;
 }
 
+// Saves run under the file's lock against the latest text, so two mu processes saving
+// different choices both keep theirs.
+async function updateUserConfig(
+  file: string,
+  change: (config: UserConfig) => Record<string, unknown>,
+): Promise<void> {
+  await updateFile(
+    file,
+    (raw) =>
+      `${JSON.stringify(change(raw === undefined ? {} : parseConfig(raw, file)), null, 2)}\n`,
+    { mode: 0o600 },
+  );
+}
+
 export async function saveDefaultModel(model: string, file = userConfigPath()): Promise<void> {
-  const config = await readUserConfig(file);
-  await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, `${JSON.stringify({ ...config, model }, null, 2)}\n`, {
-    encoding: "utf8",
-    mode: 0o600,
-  });
+  await updateUserConfig(file, (config) => ({ ...config, model }));
 }
 
 export async function saveThinkingLevel(
@@ -174,26 +184,15 @@ export async function saveThinkingLevel(
   level: string,
   file = userConfigPath(),
 ): Promise<void> {
-  const config = await readUserConfig(file);
-  await mkdir(dirname(file), { recursive: true });
-  const thinking = { ...config.thinking, [model]: level };
-  await writeFile(file, `${JSON.stringify({ ...config, thinking }, null, 2)}\n`, {
-    encoding: "utf8",
-    mode: 0o600,
-  });
+  await updateUserConfig(file, (config) => ({
+    ...config,
+    thinking: { ...config.thinking, [model]: level },
+  }));
 }
 
 export async function saveShowThinking(show: boolean, file = userConfigPath()): Promise<void> {
-  const config = await readUserConfig(file);
-  await mkdir(dirname(file), { recursive: true });
-  const { showThinking: _, ...rest } = config;
-  await writeFile(
-    file,
-    `${JSON.stringify(show ? rest : { ...rest, showThinking: false }, null, 2)}\n`,
-    {
-      encoding: "utf8",
-      mode: 0o600,
-    },
+  await updateUserConfig(file, ({ showThinking: _, ...rest }) =>
+    show ? rest : { ...rest, showThinking: false },
   );
 }
 
@@ -202,13 +201,10 @@ export async function savePermissionMode(
   mode: string,
   file = userConfigPath(),
 ): Promise<void> {
-  const config = await readUserConfig(file);
-  await mkdir(dirname(file), { recursive: true });
-  const permissionMode = { ...config.permissionMode, [profile]: mode };
-  await writeFile(file, `${JSON.stringify({ ...config, permissionMode }, null, 2)}\n`, {
-    encoding: "utf8",
-    mode: 0o600,
-  });
+  await updateUserConfig(file, (config) => ({
+    ...config,
+    permissionMode: { ...config.permissionMode, [profile]: mode },
+  }));
 }
 
 // `pin` undefined returns the subagent to its default; `kind` undefined resets every
@@ -219,18 +215,14 @@ export async function saveSubagentPin(
   pin: SubagentPin | undefined,
   file = userConfigPath(),
 ): Promise<void> {
-  const { subagents: current, ...config } = await readUserConfig(file);
-  const pins: SubagentPins = kind ? { ...current?.[profile] } : {};
-  if (kind && pin && (pin.model || pin.thinking)) pins[kind] = pin;
-  else if (kind) delete pins[kind];
-  const { [profile]: _previous, ...others } = current ?? {};
-  const subagents = Object.keys(pins).length > 0 ? { ...others, [profile]: pins } : others;
-  await mkdir(dirname(file), { recursive: true });
-  await writeFile(
-    file,
-    `${JSON.stringify(Object.keys(subagents).length > 0 ? { ...config, subagents } : config, null, 2)}\n`,
-    { encoding: "utf8", mode: 0o600 },
-  );
+  await updateUserConfig(file, ({ subagents: current, ...config }) => {
+    const pins: SubagentPins = kind ? { ...current?.[profile] } : {};
+    if (kind && pin && (pin.model || pin.thinking)) pins[kind] = pin;
+    else if (kind) delete pins[kind];
+    const { [profile]: _previous, ...others } = current ?? {};
+    const subagents = Object.keys(pins).length > 0 ? { ...others, [profile]: pins } : others;
+    return Object.keys(subagents).length > 0 ? { ...config, subagents } : config;
+  });
 }
 
 // Read on every subagent call so a change from the TUI, another process or a hand edit
@@ -249,15 +241,11 @@ export async function saveSkillState(
   state: SkillState | undefined,
   file = userConfigPath(),
 ): Promise<void> {
-  const { skills: current, ...config } = await readUserConfig(file);
-  const { [name]: _previous, ...others } = current ?? {};
-  const skills: SkillStates = state ? { ...others, [name]: state } : others;
-  await mkdir(dirname(file), { recursive: true });
-  await writeFile(
-    file,
-    `${JSON.stringify(Object.keys(skills).length > 0 ? { ...config, skills } : config, null, 2)}\n`,
-    { encoding: "utf8", mode: 0o600 },
-  );
+  await updateUserConfig(file, ({ skills: current, ...config }) => {
+    const { [name]: _previous, ...others } = current ?? {};
+    const skills: SkillStates = state ? { ...others, [name]: state } : others;
+    return Object.keys(skills).length > 0 ? { ...config, skills } : config;
+  });
 }
 
 // Read on every skill lookup, like subagent pins. A missing or invalid file means no choices.

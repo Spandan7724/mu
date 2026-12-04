@@ -1,9 +1,10 @@
 // MCP server configuration: mu's own `mcpServers` plus servers configured for other
 // agents (read-only). Project-defined servers run only after the user approves them.
-import { createHash, randomUUID } from "node:crypto";
-import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { updateFile } from "./file-lock.ts";
 
 export type McpTransport =
   | { type: "stdio"; command: string; args?: string[]; env?: Record<string, string>; cwd?: string }
@@ -568,17 +569,18 @@ export function expandTransport(
   };
 }
 
-async function writePrivateJson(file: string, value: unknown): Promise<void> {
+// Re-reads under the file's lock, so another process's approvals or entries survive.
+async function updatePrivateJson(file: string, change: (current: Raw) => Raw): Promise<void> {
   await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-  const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
-  try {
-    await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-    await rename(temp, file);
-    await chmod(file, 0o600).catch(() => {});
-  } catch (error) {
-    await rm(temp, { force: true });
-    throw error;
-  }
+  await updateFile(
+    file,
+    (text) => {
+      const parsed = text === undefined ? {} : (JSON.parse(text) as unknown);
+      if (!isRecord(parsed)) throw new Error(`${file} is not a JSON object`);
+      return `${JSON.stringify(change(parsed), null, 2)}\n`;
+    },
+    { mode: 0o600 },
+  );
 }
 
 async function readJsonObject(file: string): Promise<Raw> {
@@ -607,19 +609,27 @@ export async function loadMcpApprovals(file: string): Promise<McpApprovals> {
     isApproved: (projectDir, spec) =>
       projects[projectDir]?.[spec.name] === transportFingerprint(spec.transport),
     approve: async (projectDir, spec) => {
-      projects[projectDir] = {
-        ...(projects[projectDir] ?? {}),
-        [spec.name]: transportFingerprint(spec.transport),
-      };
-      await writePrivateJson(file, { ...data, projects });
+      const fingerprint = transportFingerprint(spec.transport);
+      projects[projectDir] = { ...(projects[projectDir] ?? {}), [spec.name]: fingerprint };
+      await updatePrivateJson(file, (current) => {
+        const saved = (isRecord(current.projects) ? current.projects : {}) as Record<string, Raw>;
+        return {
+          ...current,
+          projects: {
+            ...saved,
+            [projectDir]: { ...(saved[projectDir] ?? {}), [spec.name]: fingerprint },
+          },
+        };
+      });
     },
   };
 }
 
 // Writes `mcpServers.<name>` fields into the user config, keeping everything else.
 export async function updateUserServerEntry(file: string, name: string, patch: Raw): Promise<void> {
-  const config = await readJsonObject(file);
-  const servers = isRecord(config.mcpServers) ? { ...config.mcpServers } : {};
-  servers[name] = { ...(isRecord(servers[name]) ? (servers[name] as Raw) : {}), ...patch };
-  await writePrivateJson(file, { ...config, mcpServers: servers });
+  await updatePrivateJson(file, (config) => {
+    const servers = isRecord(config.mcpServers) ? { ...config.mcpServers } : {};
+    servers[name] = { ...(isRecord(servers[name]) ? (servers[name] as Raw) : {}), ...patch };
+    return { ...config, mcpServers: servers };
+  });
 }

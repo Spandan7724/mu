@@ -255,6 +255,16 @@ describe("permission defaults", () => {
     expect(evaluate(profile.permissionDefaults, "bash", "npm test")).toBe("allow");
   });
 
+  test("answers saved at the same time are all kept", async () => {
+    const root = await scratch();
+    const patterns = Array.from({ length: 12 }, (_, index) => `tool-${index} *`);
+    await Promise.all(patterns.map((pattern) => rememberAllow(root, "bash", pattern)));
+    const saved = JSON.parse(await readFile(join(root, ".mu", "config.local.json"), "utf8"));
+    expect(saved.permissions.map((rule: { pattern: string }) => rule.pattern).sort()).toEqual(
+      [...patterns].sort(),
+    );
+  });
+
   test("remembering preserves other keys of the local config", async () => {
     const root = await scratch();
     const local = join(root, ".mu", "config.local.json");

@@ -147,6 +147,8 @@ export type {
 export { usageDelta } from "./cost-report.ts";
 export type { LoadOptions, LoadReport } from "./extension-loader.ts";
 export { loadExtensions, resolveExtensionFiles } from "./extension-loader.ts";
+export type { AtomicWriteOptions, FileLockOptions } from "./file-lock.ts";
+export { updateFile, withFileLock, writeFileAtomic } from "./file-lock.ts";
 export type { FileSessionStoreOptions } from "./file-store.ts";
 export { FileSessionStore } from "./file-store.ts";
 export type { ImageCheck, ImageInfo, LoadedImage } from "./images.ts";

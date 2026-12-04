@@ -251,6 +251,27 @@ describe("variables, approvals and writes", () => {
     expect(reloaded.isApproved("/elsewhere", server)).toBe(false);
   });
 
+  test("approvals from two sessions loaded at the same time are both kept", async () => {
+    const { root } = await sandbox();
+    const file = join(root, "approvals.json");
+    const server = {
+      name: "repo",
+      transport: { type: "stdio" as const, command: "./mcp" },
+      source: "claude" as const,
+      scope: "project" as const,
+      file: "/r/.mcp.json",
+      enabled: true,
+      exposure: "open" as const,
+    };
+    const first = await loadMcpApprovals(file);
+    const second = await loadMcpApprovals(file);
+    await first.approve("/a", server);
+    await second.approve("/b", { ...server, name: "other" });
+    const reloaded = await loadMcpApprovals(file);
+    expect(reloaded.isApproved("/a", server)).toBe(true);
+    expect(reloaded.isApproved("/b", { ...server, name: "other" })).toBe(true);
+  });
+
   test("updating a server entry keeps the rest of the user config", async () => {
     const { root } = await sandbox();
     const file = join(root, "config.json");

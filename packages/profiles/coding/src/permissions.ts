@@ -1,11 +1,12 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type {
   PermissionMode,
   PermissionRule,
   ProfileSideAccess,
   SavedPermissionRule,
 } from "@mu/core";
+import { updateFile, withFileLock, writeFileAtomic } from "mu";
 import { z } from "zod";
 import type { InstructionSettings } from "./context.ts";
 
@@ -221,16 +222,30 @@ export async function loadPermissionsFile(
   return result.data.permissions ?? [];
 }
 
-async function writePermissions(path: string, rules: PermissionRule[]): Promise<void> {
-  const raw = await readJsonObject(path);
-  if (!raw) throw new Error(`Cannot update ${path}: it is not a valid config file`);
-  const { permissions: _old, ...rest } = raw;
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(
-    path,
-    `${JSON.stringify(rules.length > 0 ? { ...rest, permissions: rules } : rest, null, 2)}\n`,
-    "utf8",
-  );
+// Under the file's lock against the latest text, so concurrent sessions saving answers
+// keep each other's. `change` returns undefined to leave the file alone.
+async function updatePermissions(
+  path: string,
+  change: (rules: PermissionRule[]) => PermissionRule[] | undefined,
+): Promise<void> {
+  await updateFile(path, (text) => {
+    let raw: unknown = {};
+    if (text !== undefined) {
+      try {
+        raw = JSON.parse(text);
+      } catch {
+        raw = undefined;
+      }
+    }
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+      throw new Error(`Cannot update ${path}: it is not a valid config file`);
+    }
+    const parsed = permissionsFileSchema.safeParse(raw);
+    const rules = change(parsed.success ? (parsed.data.permissions ?? []) : []);
+    if (!rules) return undefined;
+    const { permissions: _old, ...rest } = raw as Record<string, unknown>;
+    return `${JSON.stringify(rules.length > 0 ? { ...rest, permissions: rules } : rest, null, 2)}\n`;
+  });
 }
 
 // Answers belong to this user on this machine, not to the shared project
@@ -255,13 +270,14 @@ export async function rememberAllow(
   permission: string,
   pattern: string,
 ): Promise<void> {
-  const path = localConfigPath(root);
-  const rules = await loadPermissionsFile(path);
-  const exists = rules.some(
-    (rule) => rule.permission === permission && rule.pattern === pattern && rule.action === "allow",
+  await updatePermissions(localConfigPath(root), (rules) =>
+    rules.some(
+      (rule) =>
+        rule.permission === permission && rule.pattern === pattern && rule.action === "allow",
+    )
+      ? undefined
+      : [...rules, { permission, pattern, action: "allow" }],
   );
-  if (exists) return;
-  await writePermissions(path, [...rules, { permission, pattern, action: "allow" }]);
   await ignoreLocalConfig(root);
 }
 
@@ -275,28 +291,28 @@ export async function savedPermissions(paths: string[]): Promise<SavedPermission
 }
 
 export async function forgetPermission(rule: SavedPermissionRule): Promise<void> {
-  const rules = await loadPermissionsFile(rule.source);
-  const index = rules.findLastIndex(
-    (candidate) =>
-      candidate.permission === rule.permission &&
-      candidate.pattern === rule.pattern &&
-      candidate.action === rule.action,
-  );
-  if (index === -1) return;
-  await writePermissions(rule.source, rules.toSpliced(index, 1));
+  await updatePermissions(rule.source, (rules) => {
+    const index = rules.findLastIndex(
+      (candidate) =>
+        candidate.permission === rule.permission &&
+        candidate.pattern === rule.pattern &&
+        candidate.action === rule.action,
+    );
+    return index === -1 ? undefined : rules.toSpliced(index, 1);
+  });
 }
 
 // Paths added with /track: recorded by checkpoints even when ignored.
 export async function saveCheckpointIncludes(root: string, include: string[]): Promise<void> {
   const path = configPath(root);
-  const config = await loadProjectConfig(root);
-  const { include: _previous, ...checkpoints } = config.checkpoints ?? {};
-  const next = include.length > 0 ? { ...checkpoints, include } : checkpoints;
-  const { checkpoints: _old, ...rest } = config;
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(
-    path,
-    `${JSON.stringify(Object.keys(next).length > 0 ? { ...rest, checkpoints: next } : rest, null, 2)}\n`,
-    "utf8",
-  );
+  await withFileLock(path, async () => {
+    const config = await loadProjectConfig(root);
+    const { include: _previous, ...checkpoints } = config.checkpoints ?? {};
+    const next = include.length > 0 ? { ...checkpoints, include } : checkpoints;
+    const { checkpoints: _old, ...rest } = config;
+    await writeFileAtomic(
+      path,
+      `${JSON.stringify(Object.keys(next).length > 0 ? { ...rest, checkpoints: next } : rest, null, 2)}\n`,
+    );
+  });
 }

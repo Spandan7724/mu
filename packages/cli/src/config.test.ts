@@ -292,3 +292,21 @@ describe("saved thinking levels", () => {
     expect(astra.thinking).toBe("medium");
   });
 });
+
+describe("concurrent user config saves", () => {
+  test("saves made at the same time all survive", async () => {
+    const file = join(await mkdtemp(join(tmpdir(), "mu-user-config-")), "config.json");
+    const models = Array.from({ length: 10 }, (_, index) => `openai/model-${index}`);
+    await Promise.all([
+      ...models.map((model) => saveThinkingLevel(model, "high", file)),
+      savePermissionMode("coding", "accept-edits", file),
+      saveDefaultModel("openai/model-3", file),
+      saveSkillState("pdf", "manual", file),
+    ]);
+    const config = await loadUserConfig(file);
+    expect(Object.keys(config.thinking ?? {}).sort()).toEqual([...models].sort());
+    expect(config.permissionMode).toEqual({ coding: "accept-edits" });
+    expect(config.model).toBe("openai/model-3");
+    expect(config.skills).toEqual({ pdf: "manual" });
+  });
+});

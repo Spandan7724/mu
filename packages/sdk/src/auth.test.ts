@@ -286,3 +286,104 @@ describe("OpenAI account login", () => {
     });
   });
 });
+
+describe("credential refresh across processes", () => {
+  test("one process refreshes a rotating token; the other takes the stored result", async () => {
+    const authFile = await authPath();
+    const root = dirname(dirname(authFile));
+    let current = "refresh-0";
+    let refreshes = 0;
+    let rejected = 0;
+    const server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        const body = (await request.json()) as { refresh_token?: string };
+        if (body.refresh_token !== current) {
+          rejected++;
+          return Response.json({ error: "invalid_grant" }, { status: 400 });
+        }
+        refreshes++;
+        await Bun.sleep(300);
+        current = `refresh-${refreshes}`;
+        return Response.json({
+          access_token: jwt("account-123"),
+          refresh_token: current,
+          expires_in: 3_600,
+        });
+      },
+    });
+    try {
+      await mkdir(dirname(authFile), { recursive: true });
+      await writeFile(
+        authFile,
+        JSON.stringify({
+          version: 1,
+          providers: {
+            "openai-codex": {
+              type: "oauth",
+              accessToken: jwt("account-123", Math.floor(Date.now() / 1_000) - 10),
+              refreshToken: "refresh-0",
+              expiresAt: Date.now() - 10_000,
+              accountId: "account-123",
+            },
+          },
+        }),
+        { mode: 0o600 },
+      );
+      const script = join(root, "resolve.ts");
+      await writeFile(
+        script,
+        `import { createCredentialResolver } from ${JSON.stringify(join(import.meta.dir, "auth.ts"))};
+const resolve = createCredentialResolver({ authFile: process.argv[2], openAiIssuer: process.argv[3] });
+const credential = await resolve("openai-codex");
+process.stdout.write(credential?.type === "oauth" ? credential.accessToken : "none");
+`,
+      );
+      const children = Array.from({ length: 3 }, () =>
+        Bun.spawn([process.execPath, script, authFile, server.url.origin], {
+          stdout: "pipe",
+          stderr: "pipe",
+        }),
+      );
+      const results = await Promise.all(
+        children.map(async (child) => ({
+          code: await child.exited,
+          out: await new Response(child.stdout).text(),
+          err: await new Response(child.stderr).text(),
+        })),
+      );
+      expect(results.map((result) => [result.code, result.err])).toEqual([
+        [0, ""],
+        [0, ""],
+        [0, ""],
+      ]);
+      expect(refreshes).toBe(1);
+      expect(rejected).toBe(0);
+      expect(new Set(results.map((result) => result.out)).size).toBe(1);
+      expect((await readAuthFile({ authFile })).providers["openai-codex"]).toMatchObject({
+        refreshToken: "refresh-1",
+      });
+    } finally {
+      server.stop(true);
+    }
+  }, 30_000);
+
+  test("saves from concurrent processes keep every provider", async () => {
+    const authFile = await authPath();
+    const script = join(dirname(dirname(authFile)), "save.ts");
+    await writeFile(
+      script,
+      `import { saveApiKey } from ${JSON.stringify(join(import.meta.dir, "auth.ts"))};
+await saveApiKey(process.argv[3], "key-" + process.argv[3], { authFile: process.argv[2] });
+`,
+    );
+    const providers = ["anthropic", "openai", "google", "xai-api", "groq", "mistral"];
+    const codes = await Promise.all(
+      providers.map((provider) => Bun.spawn([process.execPath, script, authFile, provider]).exited),
+    );
+    expect(codes.every((code) => code === 0)).toBe(true);
+    expect(Object.keys((await readAuthFile({ authFile })).providers).sort()).toEqual(
+      [...providers].sort(),
+    );
+  }, 30_000);
+});
