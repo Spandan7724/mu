@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ModelInfo } from "mu";
+import type { ModelDiscoveryOptions, ModelInfo } from "mu";
 import { ModelCatalog, modelCatalogCachePath, modelCatalogDiagnostics } from "./model-catalog.ts";
 
 function model(id: string): ModelInfo {
@@ -70,6 +70,69 @@ describe("model catalog cache", () => {
     expect(await second.loadCache()).toBe(1);
     expect(secondRegistered).toEqual([discovered]);
     expect(second.fallback).toBe("cached");
+  });
+
+  test("the public catalog is reused for an hour, then revalidated with its etag", async () => {
+    const root = await mkdtemp(join(tmpdir(), "mu-model-catalog-"));
+    const file = join(root, ".mu", "models.json");
+    const publicCatalog = { etag: 'W/"v1"', providers: ["openai"], models: [model("gpt-public")] };
+    const calls: ModelDiscoveryOptions[] = [];
+    const refresh = async (options?: ModelDiscoveryOptions) => {
+      if (options) calls.push(options);
+      if (!options?.catalog) options?.onCatalog?.(publicCatalog);
+      return [model("gpt-public")];
+    };
+
+    await new ModelCatalog({ cacheFile: file, refresh, register: () => {} }).refresh();
+    expect(calls[0]?.catalog).toBeUndefined();
+
+    const reopened = new ModelCatalog({ cacheFile: file, refresh, register: () => {} });
+    await reopened.loadCache();
+    await reopened.refresh();
+    expect(calls[1]?.catalog).toMatchObject(publicCatalog);
+    expect(calls[1]?.reuseCatalog).toBe(true);
+
+    const stale = new ModelCatalog({
+      cacheFile: file,
+      catalogMaxAgeMs: 0,
+      refresh,
+      register: () => {},
+    });
+    await stale.loadCache();
+    await stale.refresh();
+    expect(calls[2]?.catalog?.etag).toBe('W/"v1"');
+    expect(calls[2]?.reuseCatalog).toBe(false);
+  });
+
+  test("a confirmed catalog restarts the freshness window", async () => {
+    const root = await mkdtemp(join(tmpdir(), "mu-model-catalog-"));
+    const file = join(root, ".mu", "models.json");
+    const publicCatalog = { providers: ["openai"], models: [model("gpt-public")] };
+    const old = "2026-01-01T00:00:00.000Z";
+    await mkdir(join(root, ".mu"), { recursive: true });
+    await writeFile(
+      file,
+      JSON.stringify({
+        version: 7,
+        updatedAt: old,
+        models: [model("gpt-public")],
+        catalog: { ...publicCatalog, checkedAt: old },
+      }),
+    );
+    const catalog = new ModelCatalog({
+      cacheFile: file,
+      refresh: async (options) => {
+        expect(options?.reuseCatalog).toBe(false);
+        if (options?.catalog) options.onCatalog?.(options.catalog);
+        return [model("gpt-public")];
+      },
+      register: () => {},
+    });
+    await catalog.loadCache();
+    await catalog.refresh();
+
+    const saved = JSON.parse(await readFile(file, "utf8")) as { catalog: { checkedAt: string } };
+    expect(Date.parse(saved.catalog.checkedAt)).toBeGreaterThan(Date.parse(old));
   });
 
   test("a malformed cache is ignored without poisoning the registry", async () => {

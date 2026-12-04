@@ -529,4 +529,157 @@ describe("catalog refresh merges rather than replaces", () => {
     });
     expect(findModel("github-copilot/gpt-account-unavailable")).toBeUndefined();
   });
+
+  const catalogModel = (provider: string, id: string): ModelInfo => ({
+    provider,
+    id,
+    contextWindow: 100_000,
+    maxOutput: 10_000,
+    modalities: ["text"],
+    pricing: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
+  });
+  const stored = {
+    etag: 'W/"v1"',
+    providers: ["anthropic"],
+    models: [catalogModel("anthropic", "stored-only")],
+  };
+
+  test("a reused catalog is authoritative without asking the server", async () => {
+    let requests = 0;
+    const reported: unknown[] = [];
+    await refreshModels({
+      providers: [],
+      catalog: stored,
+      reuseCatalog: true,
+      onCatalog: (catalog) => reported.push(catalog),
+      fetch: async () => {
+        requests++;
+        return Response.json({});
+      },
+    });
+
+    expect(requests).toBe(0);
+    expect(reported).toEqual([]);
+    expect(findModel("anthropic/stored-only")).toBeDefined();
+    expect(findModel("anthropic/claude-opus-5")).toBeUndefined();
+  });
+
+  test("an unchanged catalog (304) keeps the stored one and confirms it", async () => {
+    let sentEtag: string | null | undefined;
+    const reported: unknown[] = [];
+    await refreshModels({
+      providers: [],
+      catalog: stored,
+      onCatalog: (catalog) => reported.push(catalog),
+      fetch: async (_input, init) => {
+        sentEtag = new Headers(init?.headers).get("if-none-match");
+        return new Response(null, { status: 304 });
+      },
+    });
+
+    expect(sentEtag).toBe('W/"v1"');
+    expect(reported).toEqual([stored]);
+    expect(findModel("anthropic/stored-only")).toBeDefined();
+  });
+
+  test("a changed catalog is reported with its etag and providers", async () => {
+    const reported: Array<{ etag?: string; providers: string[]; models: ModelInfo[] }> = [];
+    await refreshModels({
+      providers: [],
+      catalog: stored,
+      onCatalog: (catalog) => reported.push(catalog),
+      fetch: async () =>
+        Response.json(
+          {
+            google: {
+              models: {
+                fresh: { id: "gemini-fresh", tool_call: true, limit: { context: 1, output: 1 } },
+              },
+            },
+          },
+          { headers: { etag: 'W/"v2"' } },
+        ),
+    });
+
+    expect(reported).toHaveLength(1);
+    expect(reported[0]?.etag).toBe('W/"v2"');
+    expect(reported[0]?.providers).toEqual(["google"]);
+    expect(reported[0]?.models.map((model) => model.id)).toEqual(["gemini-fresh"]);
+    expect(findModel("anthropic/claude-opus-5")).toBeDefined();
+  });
+
+  test("provider discovery does not wait for the public catalog", async () => {
+    let releaseCatalog = () => {};
+    const catalogHeld = new Promise<void>((resolve) => {
+      releaseCatalog = resolve;
+    });
+    let providerStarted = false;
+    const refresh = refreshModels({
+      providers: [
+        {
+          id: "local",
+          discoverModels: async () => {
+            providerStarted = true;
+            releaseCatalog();
+            return [catalogModel("local", "loaded")];
+          },
+        } as unknown as Provider,
+      ],
+      fetch: async () => {
+        await catalogHeld;
+        return Response.json({});
+      },
+    });
+
+    await refresh;
+    expect(providerStarted).toBe(true);
+    expect(findModel("local/loaded")).toBeDefined();
+  });
+
+  test("a stalled catalog download is abandoned and retried", async () => {
+    let requests = 0;
+    const error = await refreshModels({
+      providers: [],
+      catalogStallTimeoutMs: 50,
+      fetch: async () => {
+        requests++;
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode("{"));
+            },
+          }),
+        );
+      },
+    }).catch((caught: unknown) => caught);
+
+    expect(requests).toBe(2);
+    expect(String(error)).toContain("no catalog data");
+  });
+
+  test("a slow download that keeps arriving is not cut off", async () => {
+    const body = JSON.stringify({
+      google: {
+        models: { slow: { id: "gemini-slow", tool_call: true, limit: { context: 1, output: 1 } } },
+      },
+    });
+    await refreshModels({
+      providers: [],
+      catalogStallTimeoutMs: 80,
+      fetch: async () =>
+        new Response(
+          new ReadableStream({
+            async start(controller) {
+              for (const piece of body.match(/.{1,8}/gs) ?? []) {
+                await new Promise((resolve) => setTimeout(resolve, 20));
+                controller.enqueue(new TextEncoder().encode(piece));
+              }
+              controller.close();
+            },
+          }),
+        ),
+    });
+
+    expect(findModel("google/gemini-slow")).toBeDefined();
+  });
 });

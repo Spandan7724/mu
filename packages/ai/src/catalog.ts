@@ -9,7 +9,10 @@ import { providers as registeredProviders } from "./registry.ts";
 import type { Credential, LlmApi, ModelInfo, Provider } from "./types.ts";
 
 const MODELS_DEV_URL = "https://models.dev/api.json";
-const DISCOVERY_TIMEOUT_MS = 15_000;
+// A slow link can need far longer than this for the whole catalog, so it bounds a
+// stalled request (no response, or no data for this long) rather than the download.
+const CATALOG_STALL_TIMEOUT_MS = 10_000;
+const CATALOG_ATTEMPTS = 2;
 const ZERO_PRICING = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } as const;
 const PUBLIC_PROVIDER_SOURCES: ReadonlyArray<{
   source: string;
@@ -117,6 +120,14 @@ const authoritativeProviders = new Set<string>();
 type JsonObject = Record<string, unknown>;
 type CatalogFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
+// The models.dev catalog as mu last received it: the providers it described and their
+// models. Callers persist it to revalidate (etag) or reuse it instead of downloading.
+export interface PublicCatalog {
+  etag?: string;
+  providers: string[];
+  models: ModelInfo[];
+}
+
 export interface ModelDiscoveryOptions {
   fetch?: CatalogFetch;
   url?: string;
@@ -124,6 +135,12 @@ export interface ModelDiscoveryOptions {
   getCredentials?: (provider: string) => Promise<Credential | undefined>;
   providers?: Iterable<Provider>;
   onWarning?: (warning: string) => void;
+  catalog?: PublicCatalog;
+  // Use `catalog` as it is, without asking the server whether it changed.
+  reuseCatalog?: boolean;
+  // Called when the server sent a new catalog or confirmed `catalog` is current.
+  onCatalog?: (catalog: PublicCatalog) => void;
+  catalogStallTimeoutMs?: number;
 }
 
 function isObject(value: unknown): value is JsonObject {
@@ -287,16 +304,111 @@ interface DiscoveryResult {
   authoritativeProviders: Set<string>;
 }
 
-async function discoverPublicModels(options: ModelDiscoveryOptions): Promise<DiscoveryResult> {
-  const response = await (options.fetch ?? fetch)(options.url ?? MODELS_DEV_URL, {
-    headers: { accept: "application/json" },
-    signal: options.signal ?? AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
-  });
-  if (!response.ok) {
-    throw new Error(`Could not discover models: ${response.status} ${response.statusText}`.trim());
-  }
+function abortError(signal: AbortSignal): unknown {
+  return signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+}
 
-  const payload: unknown = await response.json();
+async function readWithIdleTimeout(
+  response: Response,
+  signal: AbortSignal,
+  idleMs: number,
+): Promise<string> {
+  if (!response.body) return response.text();
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  for (;;) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
+    const stalled = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(`no catalog data for ${idleMs / 1000} s`)), idleMs);
+      onAbort = () => reject(abortError(signal));
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+    try {
+      const chunk = await Promise.race([reader.read(), stalled]);
+      if (chunk.done) return text + decoder.decode();
+      text += decoder.decode(chunk.value, { stream: true });
+    } catch (error) {
+      await reader.cancel().catch(() => {});
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      if (onAbort) signal.removeEventListener("abort", onAbort);
+    }
+  }
+}
+
+async function requestCatalog(
+  options: ModelDiscoveryOptions,
+  etag: string | undefined,
+): Promise<{ status: "unchanged" } | { status: "changed"; payload: unknown; etag?: string }> {
+  const parent = options.signal;
+  const controller = new AbortController();
+  const stop = () => controller.abort(parent ? abortError(parent) : undefined);
+  if (parent?.aborted) stop();
+  parent?.addEventListener("abort", stop, { once: true });
+  const stallMs = options.catalogStallTimeoutMs ?? CATALOG_STALL_TIMEOUT_MS;
+  const responseTimer = setTimeout(
+    () => controller.abort(new Error(`no catalog response in ${stallMs / 1000} s`)),
+    stallMs,
+  );
+  try {
+    const response = await (options.fetch ?? fetch)(options.url ?? MODELS_DEV_URL, {
+      headers: { accept: "application/json", ...(etag ? { "if-none-match": etag } : {}) },
+      signal: controller.signal,
+    });
+    clearTimeout(responseTimer);
+    if (etag && response.status === 304) return { status: "unchanged" };
+    if (!response.ok) {
+      throw new Error(
+        `Could not discover models: ${response.status} ${response.statusText}`.trim(),
+      );
+    }
+    const text = await readWithIdleTimeout(response, controller.signal, stallMs);
+    const newEtag = response.headers.get("etag") ?? undefined;
+    return { status: "changed", payload: JSON.parse(text), ...(newEtag ? { etag: newEtag } : {}) };
+  } catch (error) {
+    if (controller.signal.aborted && !parent?.aborted) throw controller.signal.reason;
+    throw error;
+  } finally {
+    clearTimeout(responseTimer);
+    parent?.removeEventListener("abort", stop);
+  }
+}
+
+async function fetchCatalog(
+  options: ModelDiscoveryOptions,
+  etag: string | undefined,
+): Promise<Awaited<ReturnType<typeof requestCatalog>>> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= CATALOG_ATTEMPTS; attempt++) {
+    try {
+      return await requestCatalog(options, etag);
+    } catch (error) {
+      lastError = error;
+      if (options.signal?.aborted) break;
+    }
+  }
+  throw lastError;
+}
+
+function storedCatalogResult(catalog: PublicCatalog): DiscoveryResult {
+  return { models: [...catalog.models], authoritativeProviders: new Set(catalog.providers) };
+}
+
+async function discoverPublicModels(options: ModelDiscoveryOptions): Promise<DiscoveryResult> {
+  const previous = options.catalog?.models.length ? options.catalog : undefined;
+  if (previous && options.reuseCatalog) return storedCatalogResult(previous);
+  const response = await fetchCatalog(options, previous?.etag);
+  if (response.status === "unchanged" && previous) {
+    options.onCatalog?.(previous);
+    return storedCatalogResult(previous);
+  }
+  if (response.status === "unchanged") {
+    throw new Error("Could not discover models: catalog unchanged but none is stored");
+  }
+  const payload = response.payload;
   if (!isObject(payload)) throw new Error("Could not discover models: invalid catalog response");
 
   const discovered: ModelInfo[] = [];
@@ -321,6 +433,11 @@ async function discoverPublicModels(options: ModelDiscoveryOptions): Promise<Dis
   if (discovered.length === 0) {
     throw new Error("Could not discover models: catalog contained no compatible models");
   }
+  options.onCatalog?.({
+    ...(response.etag ? { etag: response.etag } : {}),
+    providers: [...authoritativeProviders],
+    models: discovered,
+  });
   return { models: discovered, authoritativeProviders };
 }
 
@@ -332,19 +449,22 @@ async function discoverModelSources(options: ModelDiscoveryOptions): Promise<Dis
   const discovered: ModelInfo[] = [];
   const authoritativeProviders = new Set<string>();
   const failures: string[] = [];
-  let currentModels = models;
-  try {
-    const publicModels = await discoverPublicModels(options);
-    discovered.push(...publicModels.models);
-    for (const provider of publicModels.authoritativeProviders) {
-      authoritativeProviders.add(provider);
-    }
-    const merged = new Map(models.map((model) => [`${model.provider}/${model.id}`, model]));
-    for (const model of publicModels.models) merged.set(`${model.provider}/${model.id}`, model);
-    currentModels = [...merged.values()];
-  } catch (error) {
-    failures.push(message(error));
-  }
+  // Providers start alongside the public catalog: they only borrow metadata from models
+  // already known (cached or bundled), so waiting for a slow download gains them nothing.
+  const currentModels = [...models];
+  const publicSource = discoverPublicModels(options);
+  let catalogModels: Promise<readonly ModelInfo[]> | undefined;
+  const withCatalog = () => {
+    catalogModels ??= publicSource.then(
+      (publicModels) => {
+        const merged = new Map(currentModels.map((model) => [modelRef(model), model]));
+        for (const model of publicModels.models) merged.set(modelRef(model), model);
+        return [...merged.values()];
+      },
+      () => currentModels,
+    );
+    return catalogModels;
+  };
 
   const sources: Promise<DiscoveryResult | undefined>[] = [];
   const getCredentials = options.getCredentials;
@@ -357,6 +477,7 @@ async function discoverModelSources(options: ModelDiscoveryOptions): Promise<Dis
           ...(options.signal ? { signal: options.signal } : {}),
           ...(getCredentials ? { getCredentials: () => getCredentials(provider.id) } : {}),
           currentModels,
+          catalogModels: withCatalog,
         })
         .then((discovered) => {
           if (discovered === undefined) return undefined;
@@ -369,6 +490,16 @@ async function discoverModelSources(options: ModelDiscoveryOptions): Promise<Dis
           };
         }),
     );
+  }
+
+  try {
+    const publicModels = await publicSource;
+    discovered.push(...publicModels.models);
+    for (const provider of publicModels.authoritativeProviders) {
+      authoritativeProviders.add(provider);
+    }
+  } catch (error) {
+    failures.push(message(error));
   }
 
   const settled = await Promise.allSettled(sources);

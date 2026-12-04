@@ -1,5 +1,5 @@
 export { resolveCredential } from "./auth.ts";
-export type { ModelDiscoveryOptions } from "./catalog.ts";
+export type { ModelDiscoveryOptions, PublicCatalog } from "./catalog.ts";
 export {
   defaultModelId,
   defaultModelRef,

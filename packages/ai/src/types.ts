@@ -195,6 +195,8 @@ export interface ProviderModelDiscoveryOptions {
   signal?: AbortSignal;
   getCredentials?: CredentialResolver;
   currentModels: readonly ModelInfo[];
+  // `currentModels` updated with the public catalog this refresh fetched; waits for it.
+  catalogModels?: () => Promise<readonly ModelInfo[]>;
 }
 
 export interface StreamOpts {

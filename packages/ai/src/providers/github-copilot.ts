@@ -8,7 +8,6 @@ export async function discoverGitHubCopilotModels(
     return undefined;
   }
   const available = new Set(credential.availableModelIds);
-  return options.currentModels.filter(
-    (model) => model.provider === "github-copilot" && available.has(model.id),
-  );
+  const known = (await options.catalogModels?.()) ?? options.currentModels;
+  return known.filter((model) => model.provider === "github-copilot" && available.has(model.id));
 }

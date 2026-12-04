@@ -6,6 +6,7 @@ export type {
   PromptSection,
   Provider,
   ProviderModelDiscoveryOptions,
+  PublicCatalog,
   ThinkingLevel,
   Usage,
   WebSearchAction,

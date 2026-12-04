@@ -6,18 +6,26 @@ import {
   type Credential,
   type ModelDiscoveryOptions,
   type ModelInfo,
+  type PublicCatalog,
   refreshModels,
   registerModels,
 } from "mu";
 
 const CACHE_VERSION = 7;
-const DEFAULT_TIMEOUT_MS = 15_000;
+// A backstop for the whole refresh; models.dev and each provider bound their own stalls.
+const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_ATTEMPTS = 2;
+const DEFAULT_CATALOG_MAX_AGE_MS = 60 * 60 * 1000;
+
+interface StoredCatalog extends PublicCatalog {
+  checkedAt: string;
+}
 
 interface ModelCatalogCache {
   version: number;
   updatedAt: string;
   models: ModelInfo[];
+  catalog?: StoredCatalog;
 }
 
 type RefreshModels = (options?: ModelDiscoveryOptions) => Promise<ModelInfo[]>;
@@ -56,6 +64,8 @@ export interface ModelCatalogOptions {
   cacheFile?: string;
   timeoutMs?: number;
   attempts?: number;
+  // How long the stored models.dev catalog is used without asking the server.
+  catalogMaxAgeMs?: number;
   refresh?: RefreshModels;
   register?: (models: ModelInfo[]) => void;
   getCredentials?: (provider: string) => Promise<Credential | undefined>;
@@ -145,20 +155,47 @@ function parseCache(raw: string, file: string): ModelCatalogCache {
   ) {
     throw new Error(`Invalid model catalog cache at ${file}`);
   }
-  return parsed as unknown as ModelCatalogCache;
+  const cache = parsed as unknown as ModelCatalogCache;
+  if (cache.catalog !== undefined && !isStoredCatalog(cache.catalog)) delete cache.catalog;
+  return cache;
+}
+
+function catalogIsFresh(catalog: StoredCatalog, maxAgeMs: number): boolean {
+  const age = Date.now() - Date.parse(catalog.checkedAt);
+  return age >= 0 && age < maxAgeMs;
+}
+
+function isStoredCatalog(value: unknown): value is StoredCatalog {
+  return (
+    isRecord(value) &&
+    typeof value.checkedAt === "string" &&
+    !Number.isNaN(Date.parse(value.checkedAt)) &&
+    (value.etag === undefined || typeof value.etag === "string") &&
+    Array.isArray(value.providers) &&
+    value.providers.every((provider) => typeof provider === "string") &&
+    Array.isArray(value.models) &&
+    value.models.length > 0 &&
+    value.models.length <= 10_000 &&
+    value.models.every(isModel)
+  );
 }
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function saveCache(file: string, models: ModelInfo[]): Promise<void> {
+async function saveCache(
+  file: string,
+  models: ModelInfo[],
+  catalog: StoredCatalog | undefined,
+): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
   const temporary = join(dirname(file), `.${basename(file)}.${process.pid}.${randomUUID()}.tmp`);
   const body: ModelCatalogCache = {
     version: CACHE_VERSION,
     updatedAt: new Date().toISOString(),
     models,
+    ...(catalog ? { catalog } : {}),
   };
   try {
     await writeFile(temporary, `${JSON.stringify(body, null, 2)}\n`, {
@@ -179,6 +216,7 @@ export class ModelCatalog {
   private readonly cacheFile: string;
   private readonly timeoutMs: number;
   private readonly attempts: number;
+  private readonly catalogMaxAgeMs: number;
   private readonly refreshModels: RefreshModels;
   private readonly registerModels: (models: ModelInfo[]) => void;
   private readonly getCredentials:
@@ -189,11 +227,13 @@ export class ModelCatalog {
   private lastResult: ModelCatalogRefreshResult | undefined;
   private cachedModels = 0;
   private cacheIssue: string | undefined;
+  private catalog: StoredCatalog | undefined;
 
   constructor(options: ModelCatalogOptions = {}) {
     this.cacheFile = options.cacheFile ?? modelCatalogCachePath();
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.attempts = Math.max(1, options.attempts ?? DEFAULT_ATTEMPTS);
+    this.catalogMaxAgeMs = options.catalogMaxAgeMs ?? DEFAULT_CATALOG_MAX_AGE_MS;
     this.refreshModels = options.refresh ?? refreshModels;
     this.registerModels = options.register ?? registerModels;
     this.getCredentials = options.getCredentials;
@@ -220,6 +260,7 @@ export class ModelCatalog {
       const cache = parseCache(await readFile(this.cacheFile, "utf8"), this.cacheFile);
       this.registerModels(cache.models);
       this.cachedModels = cache.models.length;
+      this.catalog = cache.catalog;
       this.cacheIssue = undefined;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -261,15 +302,27 @@ export class ModelCatalog {
       attemptsMade = attempt;
       try {
         const warnings: string[] = [];
+        const previous = this.catalog;
+        let catalog = previous;
         const models = await this.refreshModels({
           signal: AbortSignal.any([stopSignal, AbortSignal.timeout(this.timeoutMs)]),
           ...(this.getCredentials ? { getCredentials: this.getCredentials } : {}),
           onWarning: (warning) => warnings.push(warning),
+          ...(previous
+            ? {
+                catalog: previous,
+                reuseCatalog: catalogIsFresh(previous, this.catalogMaxAgeMs),
+              }
+            : {}),
+          onCatalog: (current) => {
+            catalog = { ...current, checkedAt: new Date().toISOString() };
+          },
         });
         this.registerModels(models);
+        this.catalog = catalog;
         let cacheWarning: string | undefined;
         try {
-          await saveCache(this.cacheFile, models);
+          await saveCache(this.cacheFile, models, catalog);
           this.cachedModels = models.length;
           this.cacheIssue = undefined;
         } catch (error) {

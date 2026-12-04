@@ -107,7 +107,7 @@ async function main(): Promise<number> {
         io.stdout(`mu ${VERSION}\n`);
         return 0;
       case "self-update":
-        return runSelfUpdate(
+        return await runSelfUpdate(
           {
             currentVersion: VERSION,
             packageName: cliPackage.name,
@@ -117,7 +117,7 @@ async function main(): Promise<number> {
           io,
         );
       case "self-uninstall":
-        return runSelfUninstall(
+        return await runSelfUninstall(
           {
             packageName: cliPackage.name,
             entryPath: process.argv[1],
@@ -127,15 +127,15 @@ async function main(): Promise<number> {
           io,
         );
       case "headless":
-        return runHeadless(args, {}, io);
+        return await runHeadless(args, {}, io);
       case "browser-login":
-        return runBrowserLogin(args, io);
+        return await runBrowserLogin(args, io);
       case "browser-status":
-        return runBrowserStatus(args, io);
+        return await runBrowserStatus(args, io);
       case "browser-close":
-        return runBrowserClose(args, io);
+        return await runBrowserClose(args, io);
       case "agents":
-        return runAgentView(args);
+        return await runAgentView(args);
       case "agents-stop": {
         const client = new AgentViewClient({
           scope: "supervisor-control",
@@ -159,9 +159,9 @@ async function main(): Promise<number> {
         return 0;
       }
       case "agents-supervisor":
-        return runAgentSupervisor(args);
+        return await runAgentSupervisor(args);
       case "agents-worker":
-        return runAgentWorker(args, {}, modelCatalog);
+        return await runAgentWorker(args, {}, modelCatalog);
       case "rpc": {
         const runtime = await createCliSessionRuntime({
           cwd: process.cwd(),
@@ -216,7 +216,7 @@ async function main(): Promise<number> {
         return 0;
       }
       default:
-        return runInteractive(args, {}, modelCatalog);
+        return await runInteractive(args, {}, modelCatalog);
     }
   } catch (error) {
     io.stderr(`mu: ${error instanceof Error ? error.message : String(error)}\n`);
