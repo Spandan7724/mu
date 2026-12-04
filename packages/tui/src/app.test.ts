@@ -1704,7 +1704,8 @@ describe("input handling", () => {
     const h = harness();
     h.app.setCommands([{ label: "model" }]);
     feed(h.app, "/coll");
-    expect(h.app.renderBottom().map(stripAnsi).join("\n")).toContain("Collapse all expanded");
+    const menu = h.app.renderBottom().map(stripAnsi).join("\n");
+    expect(menu).toContain("collapse · alt+t · Collapse all");
     feed(h.app, "\r");
     expect(h.commands).toEqual([]);
     expect(h.app.currentMode).toBe("composing");

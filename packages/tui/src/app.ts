@@ -82,11 +82,14 @@ import {
 import { graphemes, stringWidth, truncateToWidth } from "./width.ts";
 import { terminalRows, wrapText } from "./wrap.ts";
 
-const COLLAPSE_COMMAND = {
+const COLLAPSE_COMMAND: MenuCommand = {
   label: "collapse",
   description: "Collapse all expanded tool activity and thinking",
+  tag: { text: "alt+t", style: { dim: true } },
   side: true,
 };
+
+type MenuCommand = Pick<SelectItem, "label" | "description" | "tag"> & { side?: boolean };
 
 export type AppMode =
   | "composing"
@@ -753,7 +756,7 @@ export class App {
   // A shell window's task, kept once its process exits and leaves the task map.
   private windowTask: LiveTask | undefined;
   private ctrlCArmedAt = 0;
-  private commands: { label: string; description?: string; side?: boolean }[] = [COLLAPSE_COMMAND];
+  private commands: MenuCommand[] = [COLLAPSE_COMMAND];
   private showThinkingBlocks: boolean;
   private assistantIds = new WeakMap<TranscriptItem, string>();
   private nextAssistantId = 0;
@@ -961,7 +964,7 @@ export class App {
     ];
   }
 
-  private get menuCommands(): { label: string; description?: string }[] {
+  private get menuCommands(): MenuCommand[] {
     return this.activeSource === "side"
       ? this.commands.filter((command) => command.side)
       : this.commands;
