@@ -100,6 +100,14 @@ export interface ToolRendererFn {
   expandedByDefault?: boolean | ((info: ToolRenderInfo) => boolean);
   // The renderer can present meaningful structured output before completion.
   supportsLiveExpansion?: boolean;
+  // What an unfinished call shows when opened in review, from its arguments as
+  // they stream: the newest of it in at most `rows` rows, under the header row.
+  liveBody?: (
+    info: ToolRenderInfo,
+    ctx: RenderContext,
+    rows: number,
+    registry?: RendererRegistry,
+  ) => string[];
 }
 
 function firstString(args: unknown, keys: string[]): string | undefined {
@@ -449,6 +457,92 @@ function editLineCounts(oldString: string, newString: string, complete: boolean)
     added: Math.max(0, newRows.length - prefix - suffix - pending),
     removed: complete ? oldRows.length - prefix - suffix : 0,
   };
+}
+
+export function earlierRowsNote(count: number, ctx: RenderContext): string {
+  const text = `… ${count} earlier line${count === 1 ? "" : "s"}`;
+  return MARGIN + INDENT + styleText(text, { dim: true }, ctx.depth);
+}
+
+// The newest rows that fit in `rows`, the first of them saying how many came before.
+export function newestRows(lines: string[], rows: number, ctx: RenderContext): string[] {
+  if (lines.length <= rows) return lines;
+  const kept = Math.max(1, rows - 1);
+  return [earlierRowsNote(lines.length - kept, ctx), ...lines.slice(-kept)];
+}
+
+// A write being written, as its committed diff will read: numbered rows, green
+// when the file is new. Over an existing file the rows are unmarked, since what
+// they replace is not known until the tool runs. Only the newest rows are cut
+// out of the content, so the cost does not grow with the file.
+function liveWriteBody(
+  info: ToolRenderInfo,
+  ctx: RenderContext,
+  rows: number,
+  registry?: RendererRegistry,
+): string[] {
+  const path = stringArg(info.args, "path");
+  let content = stringArg(info.args, "content");
+  if (!content) return [];
+  if (content.endsWith("\n")) content = content.slice(0, -1);
+  const kept = Math.max(1, rows - 1);
+  let start = content.length;
+  let taken = 0;
+  while (taken < kept && start > 0) {
+    start = content.lastIndexOf("\n", start - 1);
+    taken++;
+    if (start < 0) break;
+  }
+  const newest = start < 0 ? content : content.slice(start + 1);
+  let total = 1;
+  for (let at = content.indexOf("\n"); at !== -1; at = content.indexOf("\n", at + 1)) total++;
+  const tail = newest.split("\n");
+  const first = total - tail.length + 1;
+  const kind = registry?.fileProbe?.exists(path) === false ? "add" : "context";
+  const [, ...body] = diffCell(
+    {
+      path,
+      added: 0,
+      removed: 0,
+      lines: tail.map((text, index): DiffLine => ({ kind, lineNumber: first + index, text })),
+    },
+    ctx,
+  );
+  if (first === 1) return newestRows(body, rows, ctx);
+  return [earlierRowsNote(first - 1, ctx), ...body.slice(-kept)];
+}
+
+// An edit being written: per edit, the rows its new text repeats from the start
+// of the old are context, then the old rows and the new ones. A half-written last
+// row joins the context only once it is complete. Unnumbered: where the edit
+// lands is known only once the tool runs.
+function liveEditBody(info: ToolRenderInfo, ctx: RenderContext, rows: number): string[] {
+  const edits = streamedEdits(info.args);
+  const lines: DiffLine[] = [];
+  for (const [index, edit] of edits.entries()) {
+    const oldRows = edit.oldString ? edit.oldString.split("\n") : [];
+    const newRows = edit.newString !== undefined ? edit.newString.split("\n") : [];
+    const complete = !info.argsStreaming || index < edits.length - 1;
+    const settled = complete ? newRows.length : newRows.length - 1;
+    let prefix = 0;
+    while (prefix < settled && prefix < oldRows.length && oldRows[prefix] === newRows[prefix]) {
+      prefix++;
+    }
+    if (lines.length > 0 && oldRows.length + newRows.length > 0) {
+      lines.push({ kind: "gap", text: "" });
+    }
+    lines.push(
+      ...oldRows.slice(0, prefix).map((text): DiffLine => ({ kind: "context", text })),
+      ...oldRows.slice(prefix).map((text): DiffLine => ({ kind: "del", text })),
+      ...newRows.slice(prefix).map((text): DiffLine => ({ kind: "add", text })),
+    );
+  }
+  if (lines.length === 0) return [];
+  const [, ...body] = diffCell(
+    { path: stringArg(info.args, "path"), added: 0, removed: 0, lines },
+    ctx,
+  );
+  return newestRows(body, rows, ctx);
 }
 
 // A running write or edit is one row whose counts climb as its arguments stream;
@@ -1192,6 +1286,20 @@ export class RendererRegistry {
     return this.renderers.get(toolName)?.supportsLiveExpansion === true;
   }
 
+  hasLiveBody(toolName: string): boolean {
+    return this.renderers.get(toolName)?.liveBody !== undefined;
+  }
+
+  liveBody(info: ToolRenderInfo, ctx: RenderContext, rows: number): string[] {
+    try {
+      return (
+        this.renderers.get(info.toolName)?.liveBody?.(info, ctx, Math.max(2, rows), this) ?? []
+      );
+    } catch {
+      return [];
+    }
+  }
+
   location(info: ToolRenderInfo): string | undefined {
     try {
       return this.renderers.get(info.toolName)?.location?.(info);
@@ -1543,6 +1651,7 @@ for (const name of ["write", "edit"]) {
   if (renderer) {
     renderer.activityKind = "edit";
     renderer.ownsExpansion = true;
+    renderer.liveBody = name === "write" ? liveWriteBody : liveEditBody;
   }
 }
 const bashRenderer = codingRenderers.bash;

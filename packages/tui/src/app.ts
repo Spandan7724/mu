@@ -51,6 +51,7 @@ import {
   type ActivityKind,
   diffLineCounts,
   EXPANDED_OUTPUT_LINES,
+  newestRows,
   RendererRegistry,
   type SubagentProgressState,
   type ToolRenderInfo,
@@ -299,6 +300,9 @@ const TASK_PARTIAL_CHARS = 2_000;
 const LIVE_TOOL_OUTPUT_LINES = 50;
 const LIVE_TOOL_TAIL_LINES = 4;
 const REVIEW_WHEEL_ROWS = 3;
+// An opened unfinished item in review leaves this many rows of the screen to
+// the rows above it, so its header stays in view as it grows.
+const REVIEW_LIVE_BODY_MARGIN = 6;
 // How long a backgroundable call runs before its row offers ctrl+z.
 export const BACKGROUND_HINT_MS = 5_000;
 const PENDING_INPUT_ROWS = 3;
@@ -486,7 +490,12 @@ interface ActivityTool {
 
 type ActivityNode =
   | { id: string; item: TranscriptItem; tool?: ActivityTool; thinking?: number }
-  | { id: string; pending: PendingTool };
+  | { id: string; pending: PendingTool }
+  | { id: string; liveThinking: number };
+
+// Thinking of the message still streaming, by content index; on commit the id
+// becomes the committed block's.
+const LIVE_THINKING_ID = "live-thinking:";
 
 interface ActivitySearchMatch {
   row: number;
@@ -662,7 +671,9 @@ interface ConversationView {
   selectableDirtyFrom: number | undefined;
   streaming: string | undefined;
   // Thinking of the message still streaming, shown as it will be once committed.
-  streamingThinking: string[];
+  streamingThinking: { index: number; text: string }[];
+  // Content indexes of that thinking opened in review; they stay open on commit.
+  openLiveThinking: Set<number>;
   streamingCache:
     | {
         text: string;
@@ -707,6 +718,7 @@ function conversationView(
     selectableDirtyFrom: undefined,
     streaming: undefined,
     streamingThinking: [],
+    openLiveThinking: new Set(),
     streamingCache: undefined,
     lastError: undefined,
     footerData,
@@ -1222,6 +1234,7 @@ export class App {
           if (this.view.modelQuietSince !== undefined) this.view.modelQuietSince = Date.now();
           this.streaming = "";
           this.view.streamingThinking = [];
+          this.view.openLiveThinking.clear();
           this.streamingCache = undefined;
         }
         return [];
@@ -1232,8 +1245,10 @@ export class App {
           this.streaming = (this.streaming ?? "") + event.delta.text;
           this.streamingCache = undefined;
         } else if (event.delta.kind === "thinking_delta") {
-          this.view.streamingThinking = event.message.content.flatMap((block) =>
-            block.type === "thinking" && block.thinking.trim() ? [block.thinking] : [],
+          this.view.streamingThinking = event.message.content.flatMap((block, index) =>
+            block.type === "thinking" && block.thinking.trim()
+              ? [{ index, text: block.thinking }]
+              : [],
           );
         } else if (
           event.delta.kind === "toolcall_start" ||
@@ -1311,8 +1326,14 @@ export class App {
             this.lastError = message.errorMessage;
           }
           if (hasAssistantDisplay(message)) {
-            this.pushTranscript({ kind: "assistant", message });
+            const item: Extract<TranscriptItem, { kind: "assistant" }> = {
+              kind: "assistant",
+              message,
+            };
+            this.adoptLiveThinking(item);
+            this.pushTranscript(item);
           }
+          this.view.openLiveThinking.clear();
           return [];
         }
         return [];
@@ -1675,6 +1696,7 @@ export class App {
     this.pendingInputs = [];
     this.streaming = undefined;
     this.view.streamingThinking = [];
+    this.view.openLiveThinking.clear();
     this.streamingCache = undefined;
     this.activitySelection = undefined;
     this.activitySearch = undefined;
@@ -1746,14 +1768,14 @@ export class App {
     }
     const managed = this.fitToViewport(this.toTerminalRows(this.renderManaged()));
     if (this.mode === "activity") {
+      const limit = Math.max(1, (this.options.height ?? 24) - managed.length);
       const match = search && !search.editing ? search.matches[search.matchIndex] : undefined;
       const rows =
         search && match
           ? search.rows.map((line, index) =>
               index === match.row ? this.highlightSearchMatch(line, match) : line,
             )
-          : this.reviewRows();
-      const limit = Math.max(1, (this.options.height ?? 24) - managed.length);
+          : this.reviewRows(Math.max(6, limit - REVIEW_LIVE_BODY_MARGIN));
       // Plan rows in progress share the glyph; only a selection is bold.
       const pointer = styleText(GLYPHS.pointer, { accent: true, bold: true }, this.options.depth);
       const selected = match?.row ?? rows.findIndex((line) => line.includes(pointer));
@@ -1993,13 +2015,18 @@ export class App {
     };
   }
 
-  private reviewRows(): string[] {
-    const history = this.transcriptRows(this.activitySelection);
-    const pending = this.pendingActivityRows(this.activitySelection);
-    const tail = this.transcriptTail();
-    const gap =
-      pending.length > 0 && tail && gapBetween(tail, { first: "tool", last: "tool", rows: 1 }) > 0;
-    return [...history, ...(gap ? [""] : []), ...pending];
+  // History, then what is still being written, in the order it will commit. An
+  // opened unfinished item shows its newest `bodyRows` rows.
+  private reviewRows(bodyRows: number): string[] {
+    const selectedId = this.activitySelection;
+    const rows = [...this.transcriptRows(selectedId)];
+    let previous = this.transcriptTail();
+    for (const block of this.liveBlocks({ selectedId, bodyRows })) {
+      if (previous && gapBetween(previous, block.spacing) > 0) rows.push("");
+      rows.push(...this.toTerminalRows(block.lines));
+      previous = block.spacing;
+    }
+    return rows;
   }
 
   private transcriptTail(): Spacing | undefined {
@@ -2007,21 +2034,20 @@ export class App {
     return this.transcriptCache?.entries.at(-1)?.tail;
   }
 
-  // The live activity and composer region, rebuilt from state on every paint.
-  private renderManaged(): string[] {
-    this.settleTasks();
+  // Live region: streaming thinking and text and unfinished tool calls, so a long
+  // turn is never a frozen screen with only a spinner. Each block is spaced from
+  // the committed history above exactly as it will be once committed. In review
+  // the calls and thinking it can open are selectable; the rest render as outside it.
+  private liveBlocks(review?: {
+    selectedId: string | undefined;
+    bodyRows: number;
+  }): { lines: string[]; spacing: Spacing }[] {
     const { width, depth } = this.ctx;
-    const lines: string[] = [];
-    const composerLines: string[] = [];
-    const composerWidth = composerContentWidth(width);
-    const height = this.options.height ?? 24;
-
-    // Live region: streaming assistant text and running tool cells, so a long
-    // turn is never a frozen screen with only a spinner. Each block is spaced
-    // from the committed history above exactly as it will be once committed.
     const live: { lines: string[]; spacing: Spacing }[] = [];
     const liveThinking = this.showThinkingBlocks
-      ? this.view.streamingThinking.flatMap((text) => thinkingCell(text, this.ctx))
+      ? this.view.streamingThinking.flatMap(({ index, text }) =>
+          review ? this.liveThinkingRows(index, text, review) : thinkingCell(text, this.ctx),
+        )
       : [];
     if (liveThinking.length > 0) {
       live.push({
@@ -2066,13 +2092,15 @@ export class App {
       return rendered;
     };
     for (const pending of this.pendingTools.values()) {
-      if (this.mode === "activity" && this.isPendingActivity(pending)) {
-        continue;
+      let rows: string[];
+      if (review && this.isPendingActivity(pending)) {
+        rows = this.pendingActivityLines(pending, review);
+      } else {
+        // Background work is listed in the panel, not the conversation.
+        if (pending.taskId !== undefined || pending.subagentId !== undefined) continue;
+        // A running row wears the marker its committed row will have.
+        rows = this.disclosureLines(renderPending(pending), false, false);
       }
-      // Background work is listed in the panel, not the conversation.
-      if (pending.taskId !== undefined || pending.subagentId !== undefined) continue;
-      // A running row wears the marker its committed row will have.
-      const rows = this.disclosureLines(renderPending(pending), false, false);
       live.push({
         lines: rows,
         spacing: {
@@ -2083,6 +2111,35 @@ export class App {
         },
       });
     }
+    return live;
+  }
+
+  private liveThinkingRows(
+    index: number,
+    text: string,
+    review: { selectedId: string | undefined; bodyRows: number },
+  ): string[] {
+    const open = this.view.openLiveThinking.has(index) && thinkingExpandable(text, this.ctx);
+    const rows = thinkingCell(text, this.ctx, {
+      expanded: open,
+      selected: review.selectedId === `${LIVE_THINKING_ID}${index}`,
+    });
+    if (!open) return rows;
+    const [header = "", ...body] = rows;
+    return [header, ...newestRows(body, review.bodyRows, this.ctx)];
+  }
+
+  // The live activity and composer region, rebuilt from state on every paint.
+  private renderManaged(): string[] {
+    this.settleTasks();
+    const { width, depth } = this.ctx;
+    const lines: string[] = [];
+    const composerLines: string[] = [];
+    const composerWidth = composerContentWidth(width);
+    const height = this.options.height ?? 24;
+
+    // In review the live blocks are part of the review rows instead.
+    const live = this.mode === "activity" ? [] : this.liveBlocks();
     if (this.compacting && this.compactionStage && this.mode !== "activity") {
       live.push({
         lines: [
@@ -2346,38 +2403,39 @@ export class App {
       : "";
   }
 
-  private pendingActivityRows(selectedId?: string): string[] {
-    const logical: string[] = [];
-    for (const pending of this.pendingTools.values()) {
-      if (!this.isPendingActivity(pending)) continue;
-      const task = pending.taskId ? this.backgroundTasks.get(pending.taskId) : undefined;
-      const lines = this.registry.render(
-        {
-          toolName: pending.toolName,
-          args: pending.args,
-          running: true,
-          elapsedMs:
-            pending.startedAt === undefined ? 0 : Math.max(0, Date.now() - pending.startedAt),
-          argsStreaming: pending.argsStreaming === true,
-          expanded: task ? false : pending.expanded,
-          ...(pending.result !== undefined ? { result: pending.result } : {}),
-          ...(pending.progress !== undefined ? { progress: pending.progress } : {}),
-        },
-        this.ctx,
-      );
-      const lineWidth = Math.max(18, this.options.width - 4);
-      if (task && pending.expanded) {
-        for (const line of expandedTaskOutputLines(task)) {
-          lines.push(...toolOutputCell(truncateToWidth(line, lineWidth), this.ctx));
-        }
-      } else if (pending.expanded && pending.backgroundable && !pending.subagentId) {
-        for (const line of pending.output.display(LIVE_TOOL_OUTPUT_LINES)) {
-          lines.push(...toolOutputCell(truncateToWidth(line, lineWidth), this.ctx));
-        }
-      }
-      logical.push(...this.disclosureLines(lines, pending.expanded, selectedId === pending.id));
+  private pendingActivityLines(
+    pending: PendingTool,
+    review: { selectedId: string | undefined; bodyRows: number },
+  ): string[] {
+    const task = pending.taskId ? this.backgroundTasks.get(pending.taskId) : undefined;
+    // A call held behind an earlier one in its batch has its result already.
+    const result =
+      pending.result ?? (this.registry.hasLiveBody(pending.toolName) ? pending.settled : undefined);
+    const info: ToolRenderInfo = {
+      toolName: pending.toolName,
+      args: pending.args,
+      running: true,
+      elapsedMs: pending.startedAt === undefined ? 0 : Math.max(0, Date.now() - pending.startedAt),
+      argsStreaming: pending.argsStreaming === true,
+      expanded: task ? false : pending.expanded,
+      ...(result !== undefined ? { result } : {}),
+      ...(pending.progress !== undefined ? { progress: pending.progress } : {}),
+    };
+    const lines = this.registry.render(info, this.ctx);
+    if (pending.expanded && !result && this.registry.hasLiveBody(pending.toolName)) {
+      lines.push(...this.registry.liveBody(info, this.ctx, review.bodyRows));
     }
-    return this.toTerminalRows(logical);
+    const lineWidth = Math.max(18, this.options.width - 4);
+    if (task && pending.expanded) {
+      for (const line of expandedTaskOutputLines(task)) {
+        lines.push(...toolOutputCell(truncateToWidth(line, lineWidth), this.ctx));
+      }
+    } else if (pending.expanded && pending.backgroundable && !pending.subagentId) {
+      for (const line of pending.output.display(LIVE_TOOL_OUTPUT_LINES)) {
+        lines.push(...toolOutputCell(truncateToWidth(line, lineWidth), this.ctx));
+      }
+    }
+    return this.disclosureLines(lines, pending.expanded, review.selectedId === pending.id);
   }
 
   private commitTool(
@@ -2394,7 +2452,9 @@ export class App {
     this.view.lastTool = info;
     const lines = this.registry.render(info, this.ctx);
     const expanded =
-      pending && this.registry.supportsLiveExpansion(pending.toolName)
+      pending &&
+      (this.registry.supportsLiveExpansion(pending.toolName) ||
+        this.registry.hasLiveBody(pending.toolName))
         ? pending.expanded
         : undefined;
     this.pushTool(id, info, lines, expanded);
@@ -2434,10 +2494,11 @@ export class App {
 
   private isPendingActivity(pending: PendingTool): boolean {
     return (
-      pending.running === true &&
-      (pending.taskId !== undefined ||
-        pending.backgroundable === true ||
-        this.registry.supportsLiveExpansion(pending.toolName))
+      (pending.running === true &&
+        (pending.taskId !== undefined ||
+          pending.backgroundable === true ||
+          this.registry.supportsLiveExpansion(pending.toolName))) ||
+      this.registry.hasLiveBody(pending.toolName)
     );
   }
 
@@ -3261,6 +3322,10 @@ export class App {
         tool.thinking = thinking.message;
       }
       previous.tools.push(tool);
+      // A call opened while it ran stays in view: its group opens around it.
+      if (tool.expanded || (previous.tools.length === 2 && previous.tools[0]?.expanded)) {
+        previous.expanded = true;
+      }
       this.transcriptChangedFrom(this.transcript.lastIndexOf(previous));
       return;
     }
@@ -3399,6 +3464,13 @@ export class App {
         nodes.push({ id: item.id, item });
         if (item.expanded) {
           for (const tool of item.tools) nodes.push({ id: tool.id, item, tool });
+        }
+      }
+    }
+    if (this.showThinkingBlocks) {
+      for (const { index, text } of this.view.streamingThinking) {
+        if (thinkingExpandable(text, this.ctx)) {
+          nodes.push({ id: `${LIVE_THINKING_ID}${index}`, liveThinking: index });
         }
       }
     }
@@ -3602,9 +3674,25 @@ export class App {
     ];
   }
 
+  // Thinking opened while it streamed stays open, and selected, once committed.
+  private adoptLiveThinking(item: Extract<TranscriptItem, { kind: "assistant" }>): void {
+    const open = this.view.openLiveThinking;
+    if (open.size > 0) item.openThinking = new Set(open);
+    const selected = this.activitySelection;
+    if (selected?.startsWith(LIVE_THINKING_ID)) {
+      this.activitySelection = `${this.assistantId(item)}:${selected.slice(LIVE_THINKING_ID.length)}`;
+    }
+  }
+
   private toggleActivityNode(expanded?: boolean): void {
     const node = this.activityNodes().find((candidate) => candidate.id === this.activitySelection);
     if (!node) return;
+    if ("liveThinking" in node) {
+      const open = this.view.openLiveThinking;
+      if (expanded ?? !open.has(node.liveThinking)) open.add(node.liveThinking);
+      else open.delete(node.liveThinking);
+      return;
+    }
     if ("pending" in node) node.pending.expanded = expanded ?? !node.pending.expanded;
     else if (node.thinking !== undefined && node.item.kind === "assistant") {
       const open = node.item.openThinking ?? new Set<number>();
@@ -3822,6 +3910,10 @@ export class App {
     if (key.name !== "left") return;
     const node = nodes[index];
     if (!node) return;
+    if ("liveThinking" in node) {
+      if (this.view.openLiveThinking.has(node.liveThinking)) this.toggleActivityNode(false);
+      return;
+    }
     const isExpanded =
       "pending" in node
         ? node.pending.expanded

@@ -6790,3 +6790,136 @@ describe("parallel calls ending out of order", () => {
     for (const id of ["a", "b", "c"]) expect(rows.split(`count ${id}`).length - 1).toBe(1);
   });
 });
+
+describe("unfinished work in review", () => {
+  const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+  type Block = Extract<AgentMessage, { role: "assistant" }>["content"][number];
+  const message = (content: Block[]): Extract<AgentMessage, { role: "assistant" }> => ({
+    role: "assistant",
+    content,
+    model: "fake/fake-1",
+    usage,
+    stopReason: "toolUse",
+    timestamp: 1,
+  });
+  const call = (id: string, name: string, args: unknown): Block =>
+    ({ type: "toolCall", id, name, arguments: args }) as Block;
+  const streamed = (content: Block[], index: number, done = false): AgentEvent => ({
+    type: "message_update",
+    message: message(content),
+    delta: done
+      ? { kind: "toolcall_end", contentIndex: index, toolCallId: "" }
+      : { kind: "toolcall_delta", contentIndex: index, argsFragment: "" },
+  });
+  const screen = (app: App) => app.renderScreen().map(stripAnsi).join("\n");
+  const lines = (count: number) =>
+    Array.from({ length: count }, (_, index) => `line ${index + 1}`).join("\n");
+
+  test("a write still being written opens to its newest numbered rows", () => {
+    const { app } = harness();
+    app.registry.setFileProbe({ occurrences: () => undefined, exists: () => false });
+    app.handleEvent(streamed([call("write-1", "write", { path: "a.ts", content: lines(40) })], 0));
+    feed(app, "\u000f");
+    press(app, "right");
+
+    const shown = screen(app);
+    expect(shown).toContain("❯ write a.ts · +40 −0");
+    expect(shown).toMatch(/ 40 \+ line 40$/m);
+    expect(shown).toMatch(/… \d+ earlier lines/);
+    expect(shown).not.toMatch(/ 1 \+ line 1$/m);
+  });
+
+  test("over an existing file the streamed rows are unmarked", () => {
+    const { app } = harness();
+    app.registry.setFileProbe({ occurrences: () => undefined, exists: () => true });
+    app.handleEvent(streamed([call("write-1", "write", { path: "a.ts", content: lines(3) })], 0));
+    feed(app, "\u000f");
+    press(app, "right");
+
+    const shown = screen(app);
+    expect(shown).toMatch(/ 3 {3}line 3$/m);
+    expect(shown).not.toContain("+ line 3");
+  });
+
+  test("an edit being written shows repeated rows as context, then old and new rows", () => {
+    const { app } = harness();
+    const edit = { path: "a.ts", edits: [{ oldString: "a\nb\nc", newString: "a\nB\nc2" }] };
+    app.handleEvent(streamed([call("edit-1", "edit", edit)], 0, true));
+    feed(app, "\u000f");
+    press(app, "right");
+
+    const body = screen(app)
+      .split("\n")
+      .filter((row) => /^ {10}[ +−] /.test(row))
+      .map((row) => row.trim());
+    expect(body).toEqual(["a", "− b", "− c", "+ B", "+ c2"]);
+  });
+
+  test("an opened write stays open and selected when it commits into a group", () => {
+    const { app } = harness();
+    app.registry.setFileProbe({ occurrences: () => undefined, exists: () => false });
+    const first = call("write-1", "write", { path: "a.ts", content: "one\ntwo" });
+    const second = call("write-2", "write", { path: "b.ts", content: "three\nfour" });
+    app.handleEvent(streamed([first, second], 1));
+    feed(app, "\u000f");
+    press(app, "right");
+    expect(screen(app)).toMatch(/❯ write b\.ts · \+2 −0\n\s+1 \+ three/);
+
+    app.handleEvent({ type: "message_end", message: message([first, second]) });
+    for (const [id, path, text] of [
+      ["write-1", "a.ts", ["one", "two"]],
+      ["write-2", "b.ts", ["three", "four"]],
+    ] as const) {
+      app.handleEvent({
+        type: "tool_execution_start",
+        toolCallId: id,
+        toolName: "write",
+        args: { path, content: text.join("\n") },
+      });
+      const diff = {
+        path,
+        added: 2,
+        removed: 0,
+        hunks: ["@@ -0,0 +1,2 @@", ...text.map((t) => `+${t}`)],
+      };
+      app.handleEvent({
+        type: "tool_execution_end",
+        toolCallId: id,
+        result: {
+          role: "toolResult",
+          toolCallId: id,
+          toolName: "write",
+          content: [{ type: "text", text: `Created ${path}` }],
+          details: { path, created: true, diff },
+          isError: false,
+          timestamp: 1,
+        },
+      });
+    }
+
+    const shown = screen(app);
+    expect(shown).toContain("⌄ Edited 2 files +4 −0");
+    expect(shown).toMatch(/❯ created b\.ts \+2 −0\n\s+1 \+ three\n\s+2 \+ four/);
+  });
+
+  test("thinking opened while it streams stays open and selected once committed", () => {
+    const { app } = harness();
+    const thinking = "**Planning**\n\nFirst I read the registry.\n\nThen I write the change.";
+    app.handleEvent({
+      type: "message_update",
+      message: message([{ type: "thinking", thinking } as Block]),
+      delta: { kind: "thinking_delta", contentIndex: 0, text: "change." },
+    });
+    feed(app, "\u000f");
+    press(app, "right");
+    expect(screen(app)).toMatch(/❯ thinking\n[\s\S]*Then I write the change\./);
+
+    app.handleEvent({
+      type: "message_end",
+      message: message([{ type: "thinking", thinking } as Block, { type: "text", text: "Done." }]),
+    });
+    expect(screen(app)).toMatch(/❯ thinking\n[\s\S]*Then I write the change\./);
+    press(app, "left");
+    expect(screen(app)).toContain("❯ thinking · Planning");
+  });
+});
