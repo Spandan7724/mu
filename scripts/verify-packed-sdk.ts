@@ -28,6 +28,10 @@ try {
     }),
   );
   await copyFile(join(cli, "testing", "sdk-consumer.ts"), join(work, "sdk-consumer.ts"));
+  await copyFile(
+    join(root, "examples", "standalone-agent", "index.ts"),
+    join(work, "standalone-agent.ts"),
+  );
   await run(["bun", "install", "--ignore-scripts"], work);
   await run(
     [
@@ -46,6 +50,7 @@ try {
       "--types",
       "bun",
       "sdk-consumer.ts",
+      "standalone-agent.ts",
     ],
     work,
   );
