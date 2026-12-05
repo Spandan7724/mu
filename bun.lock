@@ -33,13 +33,13 @@
         "mu": "./dist/mu.js",
       },
       "dependencies": {
-        "zod": "4.4.3",
-      },
-      "devDependencies": {
         "@mu-agent/agent": "workspace:*",
         "@mu-agent/ai": "workspace:*",
         "@mu-agent/core": "workspace:*",
         "@mu-agent/tui": "workspace:*",
+        "zod": "4.4.3",
+      },
+      "devDependencies": {
         "@mu/profile-browser": "workspace:*",
         "@mu/profile-coding": "workspace:*",
         "@mu/tui-app": "workspace:*",

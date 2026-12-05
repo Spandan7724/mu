@@ -5,22 +5,6 @@ const repositoryRoot = join(import.meta.dir, "..");
 const outputRoot = join(repositoryRoot, "packages", "cli", "dist", "types");
 const declarationPackages = [
   {
-    source: join(repositoryRoot, "packages", "ai", ".tsbuild"),
-    destination: "ai",
-  },
-  {
-    source: join(repositoryRoot, "packages", "core", ".tsbuild"),
-    destination: "core",
-  },
-  {
-    source: join(repositoryRoot, "packages", "agent", ".tsbuild"),
-    destination: "sdk",
-  },
-  {
-    source: join(repositoryRoot, "packages", "tui", ".tsbuild"),
-    destination: "tui",
-  },
-  {
     source: join(repositoryRoot, "packages", "profiles", "coding", "dist"),
     destination: "profile-coding",
   },
@@ -45,12 +29,8 @@ function modulePath(fromFile: string, targetFile: string): string {
 
 function rewriteModules(declaration: string, destination: string): string {
   const modules = {
-    "@mu-agent/ai": modulePath(destination, join(outputRoot, "ai", "index.js")),
-    "@mu-agent/core": modulePath(destination, join(outputRoot, "core", "index.js")),
-    "@mu-agent/tui": modulePath(destination, join(outputRoot, "tui", "index.js")),
     "@mu/profile-coding": modulePath(destination, join(outputRoot, "profile-coding", "index.js")),
     "@mu/profile-browser": modulePath(destination, join(outputRoot, "profile-browser", "index.js")),
-    "@mu-agent/agent": modulePath(destination, join(outputRoot, "sdk", "index.js")),
   };
 
   let rewritten = declaration;
@@ -112,5 +92,13 @@ for (const packageInfo of declarationPackages) {
 }
 await writeDeclaration(
   join(repositoryRoot, "packages", "cli", "dist", "sdk.d.ts"),
-  join(outputRoot, "index.d.ts"),
+  join(outputRoot, "sdk.d.ts"),
 );
+await writeFile(
+  join(outputRoot, "index.d.ts"),
+  'export * from "@mu-agent/agent";\nexport * from "./sdk.js";\n',
+);
+for (const layer of ["ai", "core", "tui"]) {
+  await mkdir(join(outputRoot, layer), { recursive: true });
+  await writeFile(join(outputRoot, layer, "index.d.ts"), `export * from "@mu-agent/${layer}";\n`);
+}

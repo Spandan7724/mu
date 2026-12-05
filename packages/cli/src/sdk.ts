@@ -22,7 +22,6 @@ import {
 import { MU_SUBAGENTS_HEADING, MU_SYSTEM_PROMPT } from "./identity.ts";
 import { sessionOutputFolder } from "./session-output.ts";
 
-export * from "@mu-agent/agent";
 export { browserProfile, codingProfile };
 export type {
   BrowserProfile,

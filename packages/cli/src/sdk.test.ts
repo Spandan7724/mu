@@ -4,7 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakeProvider, fakeModel } from "@mu-agent/core/testing";
 import { z } from "zod";
-import { Agent, createAgent, ExtensionHost, FileSessionStore, type Profile } from "./sdk.ts";
+import {
+  Agent,
+  createAgent,
+  ExtensionHost,
+  FileSessionStore,
+  type Profile,
+} from "./public/index.ts";
 
 describe("public SDK factory", () => {
   test("creates a domain-neutral Agent when no profile is selected", async () => {

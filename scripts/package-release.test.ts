@@ -159,7 +159,46 @@ describe("release packaging", () => {
     expect(cli.bin).toEqual({ mu: "./dist/mu.js" });
     expect(cli.files).toContain("dist/sdk");
     expect(cli.files).toContain("dist/types");
-    expect(cli.dependencies).toEqual({ zod: "4.4.3" });
+    // Packing turns workspace:* into the exact version, so mu and its layers move together.
+    expect(cli.dependencies).toEqual({
+      "@mu-agent/agent": "workspace:*",
+      "@mu-agent/ai": "workspace:*",
+      "@mu-agent/core": "workspace:*",
+      "@mu-agent/tui": "workspace:*",
+      zod: "4.4.3",
+    });
+    for (const layer of ["ai", "core", "tui", "agent"]) {
+      const manifest = JSON.parse(
+        await readFile(join("packages", layer, "package.json"), "utf8"),
+      ) as {
+        name: string;
+        private?: boolean;
+        author: string;
+        license: string;
+        repository: { url: string; directory: string };
+        exports: Record<string, unknown>;
+        files: string[];
+        sideEffects: string[];
+        dependencies?: Record<string, string>;
+      };
+      expect(manifest.name).toBe(`@mu-agent/${layer}`);
+      expect(manifest.private).toBeUndefined();
+      expect(manifest.author).toBe(cli.author);
+      expect(manifest.license).toBe(cli.license);
+      expect(manifest.repository).toEqual({
+        type: "git",
+        url: cli.repository.url,
+        directory: `packages/${layer}`,
+      } as typeof manifest.repository);
+      expect(manifest.exports["."]).toEqual({
+        types: "./dist/index.d.ts",
+        import: "./dist/index.js",
+      });
+      expect(manifest.files).toEqual(["dist", "README.md", "LICENSE", "NOTICE"]);
+      expect(manifest.sideEffects).toEqual(["./dist/index.js"]);
+      for (const [name, range] of Object.entries(manifest.dependencies ?? {}))
+        if (name.startsWith("@mu-agent/")) expect(range).toBe("workspace:*");
+    }
     expect(cli.publishConfig).toEqual({
       access: "public",
       registry: "https://registry.npmjs.org/",
