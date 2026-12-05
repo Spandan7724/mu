@@ -14,7 +14,12 @@ export function isRetryableErrorKind(kind: string | undefined): boolean {
   return kind !== undefined && RETRYABLE.has(kind as AiErrorKind);
 }
 
+// Shared by every copy of this package in a process, so an error from another copy (an
+// extension's own install, a mismatched version) is still recognised.
+const AI_ERROR = Symbol.for("@mu-agent/ai/AiError");
+
 export class AiError extends Error {
+  readonly [AI_ERROR] = true;
   readonly kind: AiErrorKind;
   readonly status?: number;
   readonly retryAfterMs?: number;
@@ -34,6 +39,15 @@ export class AiError extends Error {
   get retryable(): boolean {
     return isRetryableErrorKind(this.kind);
   }
+}
+
+// Use in place of `instanceof AiError`, which fails for an error from another copy.
+export function isAiError(error: unknown): error is AiError {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as Record<symbol, unknown>)[AI_ERROR] === true
+  );
 }
 
 const CONTEXT_TOO_LONG_PATTERNS = [

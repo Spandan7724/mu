@@ -1,5 +1,5 @@
 import { computeCostUsd } from "../cost.ts";
-import { AiError, classifyHttpError } from "../errors.ts";
+import { AiError, classifyHttpError, isAiError } from "../errors.ts";
 import { AssistantStream } from "../stream.ts";
 import type { AssistantMessage, ModelInfo, StreamOpts } from "../types.ts";
 
@@ -40,14 +40,14 @@ export function driveStream(
     } catch (error) {
       output.stopReason = opts?.signal?.aborted ? "aborted" : "error";
       output.errorMessage = error instanceof Error ? error.message : JSON.stringify(error);
-      if (output.stopReason === "error" && error instanceof AiError) {
+      if (output.stopReason === "error" && isAiError(error)) {
         output.errorKind = error.kind;
         if (error.retryAfterMs !== undefined) output.retryAfterMs = error.retryAfterMs;
       }
       stream.push({
         type: "error",
         reason: output.stopReason,
-        ...(error instanceof AiError ? { errorKind: error.kind } : {}),
+        ...(isAiError(error) ? { errorKind: error.kind } : {}),
         error: output,
       });
     } finally {

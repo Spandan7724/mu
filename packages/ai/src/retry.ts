@@ -1,4 +1,4 @@
-import { AiError, isRetryableErrorKind } from "./errors.ts";
+import { type AiError, isAiError, isRetryableErrorKind } from "./errors.ts";
 
 const DEFAULT_MAX_RETRY_DELAY_MS = 60_000;
 
@@ -56,7 +56,7 @@ export async function withRetries<T>(request: () => Promise<T>, opts: RetryOpts 
       return await request();
     } catch (error) {
       if (opts.signal?.aborted) throw abortError();
-      if (remaining <= 0 || !(error instanceof AiError) || !error.retryable) throw error;
+      if (remaining <= 0 || !isAiError(error) || !error.retryable) throw error;
       if (error.retryAfterMs !== undefined && error.retryAfterMs > maxDelayMs) throw error;
       const retryIndex = maxRetries - remaining;
       remaining--;

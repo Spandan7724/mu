@@ -17,6 +17,7 @@ export {
   AiError,
   classifyHttpError,
   classifyStreamError,
+  isAiError,
   isContextTooLongMessage,
   isRetryableErrorKind,
 } from "./errors.ts";
