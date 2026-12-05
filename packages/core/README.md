@@ -67,6 +67,7 @@ The loop runs every tool call the model makes. To ask before running one, pass
 real event protocol, and `fakeModel`:
 
 ```ts
+import { runAgent, userMessage } from "@mu-agent/core";
 import { FakeProvider, fakeModel } from "@mu-agent/core/testing";
 
 const provider = new FakeProvider([{ content: [{ type: "text", text: "hello" }] }]);
