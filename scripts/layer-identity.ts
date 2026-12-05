@@ -33,10 +33,6 @@ export const ALLOWLIST: Allowed[] = [
     contains: "Bun.Image",
     reason: "optional resizer; images go unresized when the runtime has none",
   },
-  { file: "packages/sdk/src/file-lock.ts", rule: "bun", contains: "Bun.sleep", reason: "L1.7" },
-  { file: "packages/sdk/src/mcp-config.ts", rule: "bun", contains: "Bun.TOML", reason: "L1.7" },
-  { file: "packages/sdk/src/shell-hooks.ts", rule: "bun", contains: "Bun.", reason: "L1.7" },
-  { file: "packages/sdk/src/skills.ts", rule: "bun", contains: "Bun.YAML", reason: "L1.7" },
 ];
 
 const NAME = /(^|[^\w@/-])\.?mu(?![\w-])/i;

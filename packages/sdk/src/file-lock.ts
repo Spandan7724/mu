@@ -14,6 +14,7 @@ import {
 } from "node:fs/promises";
 import { hostname } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 export interface FileLockOptions {
   // How long to wait for another holder before failing.
@@ -95,7 +96,7 @@ async function acquire(lock: string, options: FileLockOptions): Promise<string> 
       if (Date.now() >= deadline) {
         throw new Error(`Timed out waiting for ${lock} (another process holds it)`);
       }
-      await Bun.sleep(delay);
+      await sleep(delay);
       delay = Math.min(delay * 2, 200);
       continue;
     }

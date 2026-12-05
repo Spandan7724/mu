@@ -72,7 +72,7 @@ export class FakeProvider implements Provider {
       };
 
       stream.push({ type: "start", partial: output });
-      if (turn.delayMs) await Bun.sleep(turn.delayMs);
+      if (turn.delayMs) await new Promise((resolve) => setTimeout(resolve, turn.delayMs));
 
       if (opts?.signal?.aborted) {
         output.stopReason = "aborted";

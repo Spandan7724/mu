@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { parse as parseToml } from "smol-toml";
 import { updateFile } from "./file-lock.ts";
 
 export type McpTransport =
@@ -353,10 +354,10 @@ function foreignFiles(home: string, projectDir: string | undefined): SourceFile[
     ];
   });
   add(project(join(".codex", "config.toml")), "codex", "project", (t) =>
-    codexServers((Bun.TOML.parse(t) as Raw).mcp_servers, projectDir as string),
+    codexServers((parseToml(t) as Raw).mcp_servers, projectDir as string),
   );
   add(join(home, ".codex", "config.toml"), "codex", "user", (t) =>
-    codexServers((Bun.TOML.parse(t) as Raw).mcp_servers, home),
+    codexServers((parseToml(t) as Raw).mcp_servers, home),
   );
   add(project(join(".cursor", "mcp.json")), "cursor", "project", (t) =>
     standardServers(json(t).mcpServers, projectDir as string),

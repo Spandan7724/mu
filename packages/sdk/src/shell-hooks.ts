@@ -1,3 +1,6 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { constants } from "node:os";
+import type { Readable } from "node:stream";
 import { type Extension, type ExtensionAPI, OutputBuffer } from "@mu/core";
 
 export type HookEvent = "PreToolUse" | "PostToolUse" | "UserPromptSubmit" | "SessionStart" | "Stop";
@@ -19,51 +22,57 @@ export type HookRunner = (
 const DEFAULT_TIMEOUT_MS = 30_000;
 const TERMINATION_GRACE_MS = 1_000;
 
-async function boundedStream(stream: ReadableStream<Uint8Array>): Promise<string> {
-  const reader = stream.getReader();
+function boundedStream(stream: Readable): Promise<string> {
   const decoder = new TextDecoder();
   const output = new OutputBuffer();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    output.append(decoder.decode(value, { stream: true }));
-  }
-  output.append(decoder.decode());
-  return output.read();
+  return new Promise((resolve, reject) => {
+    stream.on("data", (chunk: Buffer) => output.append(decoder.decode(chunk, { stream: true })));
+    stream.once("end", () => {
+      output.append(decoder.decode());
+      resolve(output.read());
+    });
+    stream.once("error", reject);
+  });
 }
 
-function killHookTree(proc: Bun.Subprocess, signal: NodeJS.Signals): void {
+function killHookTree(proc: ChildProcess, signal: NodeJS.Signals): void {
   if (process.platform === "win32") {
     try {
-      Bun.spawn(["taskkill.exe", "/PID", String(proc.pid), "/T", "/F"], {
-        stdin: "ignore",
-        stdout: "ignore",
-        stderr: "ignore",
+      spawn("taskkill.exe", ["/PID", String(proc.pid), "/T", "/F"], {
+        stdio: "ignore",
         windowsHide: true,
-      });
+      }).once("error", () => proc.kill(signal));
     } catch {
       proc.kill(signal);
     }
     return;
   }
   try {
-    process.kill(-proc.pid, signal);
+    process.kill(-(proc.pid as number), signal);
   } catch {
     proc.kill(signal);
   }
 }
 
-async function defaultRunner(
+export async function runHookCommand(
   command: string,
   input: string,
   timeoutMs: number,
 ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
-  const proc = Bun.spawn(["sh", "-c", command], {
-    stdin: new TextEncoder().encode(input),
-    stdout: "pipe",
-    stderr: "pipe",
+  const proc = spawn("sh", ["-c", command], {
+    stdio: ["pipe", "pipe", "pipe"],
     detached: process.platform !== "win32",
   });
+  // A signalled hook reports 128 + the signal number, as a shell does.
+  const exited = new Promise<number>((resolve, reject) => {
+    proc.once("error", reject);
+    proc.once("exit", (code, signal) =>
+      resolve(code ?? 128 + (signal ? (constants.signals[signal] ?? 0) : 0)),
+    );
+  });
+  // A hook that exits without reading its input closes the pipe; that is not an error.
+  proc.stdin.once("error", () => {});
+  proc.stdin.end(input);
   let escalation: ReturnType<typeof setTimeout> | undefined;
   const timer = setTimeout(() => {
     killHookTree(proc, "SIGTERM");
@@ -73,7 +82,7 @@ async function defaultRunner(
     const [stdout, stderr, exitCode] = await Promise.all([
       boundedStream(proc.stdout),
       boundedStream(proc.stderr),
-      proc.exited,
+      exited,
     ]);
     return { exitCode, stdout, stderr };
   } finally {
@@ -100,7 +109,7 @@ function parseJson(text: string): Record<string, unknown> | undefined {
 
 export function shellHooksExtension(
   hooks: HookSpec[],
-  runner: HookRunner = defaultRunner,
+  runner: HookRunner = runHookCommand,
 ): Extension {
   const forEvent = (event: HookEvent) => hooks.filter((hook) => hook.event === event);
 

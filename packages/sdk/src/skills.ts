@@ -12,6 +12,7 @@ import {
   type Extension,
   errorResult,
 } from "@mu/core";
+import { parse as parseYaml } from "yaml";
 import { parseFrontmatter } from "./markdown-commands.ts";
 
 // "own": the application's state folder; the rest are folders other agents install into.
@@ -102,7 +103,7 @@ function frontmatter(source: string): { meta: Record<string, unknown>; body: str
   const match = /^---\n([\s\S]*?)\n---\n?/.exec(normalized);
   if (!match) return { meta: {}, body: normalized.trim() };
   try {
-    const parsed = Bun.YAML.parse(match[1] ?? "");
+    const parsed = parseYaml(match[1] ?? "", { logLevel: "error" });
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       return {
         meta: parsed as Record<string, unknown>,
