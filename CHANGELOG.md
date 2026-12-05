@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased
+
+### Layer packages
+
+Mu's layers are published as their own packages at mu's version, for agents built on them:
+`@mu-agent/ai`, `@mu-agent/core`, `@mu-agent/agent` and `@mu-agent/tui`. They are ES
+modules with declarations and run on Node.js 22+ and Bun. `@mu-agent/mu` depends on all
+four at its exact version and its root export re-exports `@mu-agent/agent`. Keep every
+`@mu-agent/*` package on one version: a second copy of a layer in one process prints a
+warning naming both versions.
+
+API changes for code using `@mu-agent/mu` 0.3.4 or the layers:
+
+- Helpers that read or write files take the caller's locations and no longer default to
+  `~/.mu` or `.mu`: `root` on `FileSessionStore`; `authFile` on `createCredentialResolver`
+  and the login functions; `folder` on `skillRoots`, `loadMarkdownCommands`,
+  `loadMcpConfig` and `loadExtensions`; `cacheDir` on `mcpExtension`. `defaultAuthFile` is
+  removed.
+- Identity comes from the caller: logins take an `app` (`{ name, mark }`) shown on the
+  sign-in page and sent as the OpenAI `originator`; `mcpExtension` takes the `client`
+  name and version it gives MCP servers. Skills and MCP servers from the caller's own
+  folder report the source `"own"` (was `"mu"`).
+- `new Agent()` without a prompt uses a neutral general prompt that does not name mu.
+  `createAgent` from `@mu-agent/mu` keeps mu's prompt.
+- `detectColorDepth` and `detectTerminalBackground` take overrides as arguments instead
+  of reading `MU_FORCE_COLOR` and `MU_BACKGROUND`; `Terminal` takes a `fatalLabel`.
+- `isAiError(error)` recognises an `AiError` from any copy of `@mu-agent/ai`.
+- `@mu-agent/core/testing` exports `FakeProvider` and `fakeModel` for offline tests.
+- Helpers only mu uses moved to each package's `/internal` entry, which may change in any
+  release.
+
 ## 0.3.4 — 2026-12-04
 
 ### Highlights
