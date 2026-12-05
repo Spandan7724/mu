@@ -1,16 +1,6 @@
 import { basename } from "node:path";
 import { resolveRipgrepExecutable } from "@mu/profile-coding";
 import {
-  type CheckpointActionData,
-  type DiffCommandData,
-  ExtensionHost,
-  type Profile,
-  readAuthFile,
-  type SubagentsCommandData,
-  type UndoPointsCommandData,
-  WireEventDecoder,
-} from "@mu/sdk";
-import {
   App,
   type ColorDepth,
   CTRL_C_EXIT_WINDOW_MS,
@@ -37,6 +27,16 @@ import {
   truncateToWidth,
   wrapText,
 } from "@mu/tui-app";
+import {
+  type CheckpointActionData,
+  type DiffCommandData,
+  ExtensionHost,
+  type Profile,
+  readAuthFile,
+  type SubagentsCommandData,
+  type UndoPointsCommandData,
+  WireEventDecoder,
+} from "@mu-agent/agent";
 import cliPackage from "../package.json";
 import { dispatchEnvironment, scopeForCurrentProject } from "./agent-supervisor.ts";
 import { AgentViewClient } from "./agent-view-client.ts";

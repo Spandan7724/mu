@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AnyTool, CheckpointDiffFile } from "@mu/core";
+import type { AnyTool, CheckpointDiffFile } from "@mu-agent/core";
 import { FileState } from "../state.ts";
 import { fileDiff } from "./diff.ts";
 import { editTool, readTool, writeTool } from "./files.ts";

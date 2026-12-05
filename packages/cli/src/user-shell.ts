@@ -4,7 +4,7 @@ import {
   errorResult,
   type ToolResult,
   type ToolResultMessage,
-} from "@mu/core";
+} from "@mu-agent/core";
 
 export type UserShellEventSink = (event: AgentEvent) => void;
 

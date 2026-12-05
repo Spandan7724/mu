@@ -1,6 +1,9 @@
 // The mu integration layer: an AgentEvent consumer that retains transcript
 // cells and keeps the live region (composer / approval / footer) up to date. It
 // holds no agent logic — everything arrives as events.
+
+import type { ImageContent } from "@mu-agent/agent";
+import { imageMarker } from "@mu-agent/agent/internal";
 import type {
   AgentEvent,
   AgentMessage,
@@ -11,11 +14,9 @@ import type {
   PermissionRequest,
   ToolResultMessage,
   UserContent,
-} from "@mu/core";
-import { INTERRUPTED_TYPE, isInterruption } from "@mu/core";
-import type { ImageContent } from "@mu/sdk";
-import { imageMarker } from "@mu/sdk/internal";
-import type { InputEvent, Key, RenderFrame } from "@mu/tui";
+} from "@mu-agent/core";
+import { INTERRUPTED_TYPE, isInterruption } from "@mu-agent/core";
+import type { InputEvent, Key, RenderFrame } from "@mu-agent/tui";
 import {
   graphemes,
   sanitizeUntrusted,
@@ -24,7 +25,7 @@ import {
   terminalRows,
   truncateToWidth,
   wrapText,
-} from "@mu/tui";
+} from "@mu-agent/tui";
 import {
   agentCell,
   type CompactionProgressState,

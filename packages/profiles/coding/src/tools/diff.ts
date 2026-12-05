@@ -1,4 +1,4 @@
-import type { CheckpointDiffFile } from "@mu/core";
+import type { CheckpointDiffFile } from "@mu-agent/core";
 
 const CONTEXT_LINES = 3;
 // Myers costs O((N+M)·D) time and O(D²) memory; past these bounds a region is

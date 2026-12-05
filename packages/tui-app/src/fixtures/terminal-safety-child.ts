@@ -1,4 +1,4 @@
-import { Terminal } from "@mu/tui";
+import { Terminal } from "@mu-agent/tui";
 
 const terminal = new Terminal({
   write: (data) => process.stdout.write(`write:${JSON.stringify(data)}\n`),

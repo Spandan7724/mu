@@ -1,4 +1,4 @@
-import type { PromptSection } from "@mu/ai";
+import type { PromptSection } from "@mu-agent/ai";
 
 // Static sections only (prompt-cache prefix). Session facts arrive as the
 // environment message; page content only ever arrives inside tool results.

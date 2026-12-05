@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
-import type { AgentMessage, CustomMessage } from "@mu/core";
+import type { AgentMessage, CustomMessage } from "@mu-agent/core";
 import type { BrowserManager } from "../browser/manager.ts";
 import type { Tab } from "../browser/tabs.ts";
 import { type BrowserProfile, browserProfile } from "../index.ts";

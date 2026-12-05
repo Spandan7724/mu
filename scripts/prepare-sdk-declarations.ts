@@ -13,7 +13,7 @@ const declarationPackages = [
     destination: "core",
   },
   {
-    source: join(repositoryRoot, "packages", "sdk", "dist"),
+    source: join(repositoryRoot, "packages", "agent", "dist"),
     destination: "sdk",
   },
   {
@@ -45,12 +45,12 @@ function modulePath(fromFile: string, targetFile: string): string {
 
 function rewriteModules(declaration: string, destination: string): string {
   const modules = {
-    "@mu/ai": modulePath(destination, join(outputRoot, "ai", "index.js")),
-    "@mu/core": modulePath(destination, join(outputRoot, "core", "index.js")),
-    "@mu/tui": modulePath(destination, join(outputRoot, "tui", "index.js")),
+    "@mu-agent/ai": modulePath(destination, join(outputRoot, "ai", "index.js")),
+    "@mu-agent/core": modulePath(destination, join(outputRoot, "core", "index.js")),
+    "@mu-agent/tui": modulePath(destination, join(outputRoot, "tui", "index.js")),
     "@mu/profile-coding": modulePath(destination, join(outputRoot, "profile-coding", "index.js")),
     "@mu/profile-browser": modulePath(destination, join(outputRoot, "profile-browser", "index.js")),
-    "@mu/sdk": modulePath(destination, join(outputRoot, "sdk", "index.js")),
+    "@mu-agent/agent": modulePath(destination, join(outputRoot, "sdk", "index.js")),
   };
 
   let rewritten = declaration;

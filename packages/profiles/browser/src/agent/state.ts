@@ -1,4 +1,4 @@
-import { type AgentMessage, type CustomMessage, customMessage } from "@mu/core";
+import { type AgentMessage, type CustomMessage, customMessage } from "@mu-agent/core";
 import type { CommitStrength } from "../actions/classify.ts";
 
 export interface NoteEntry {

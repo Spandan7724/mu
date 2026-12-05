@@ -1,8 +1,8 @@
 // Integration: a scripted fake-agent event stream drives the whole UI with
 // zero network, exactly as the milestone requires.
 import { describe, expect, spyOn, test } from "bun:test";
-import type { AgentEvent, AgentMessage, ToolResultMessage } from "@mu/core";
-import { interruptionMessage, userMessage } from "@mu/core";
+import type { AgentEvent, AgentMessage, ToolResultMessage } from "@mu-agent/core";
+import { interruptionMessage, userMessage } from "@mu-agent/core";
 import {
   FullScreenRenderer,
   InputDecoder,
@@ -11,7 +11,7 @@ import {
   Terminal,
   type TerminalIo,
   terminalRows,
-} from "@mu/tui";
+} from "@mu-agent/tui";
 import { App, type AppCallbacks, type AppOptions, CTRL_C_EXIT_WINDOW_MS } from "./app.ts";
 import { diffCell, diffLinesFromHunks } from "./cells.ts";
 import {

@@ -2,7 +2,7 @@ import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { browserProfile } from "@mu/profile-browser";
 import { codingProfile } from "@mu/profile-coding";
-import { FileSessionStore, loadProfile, type Profile } from "@mu/sdk";
+import { FileSessionStore, loadProfile, type Profile } from "@mu-agent/agent";
 import { currentExecutableCommand } from "./agent-supervisor.ts";
 import { muSessionsRoot } from "./identity.ts";
 

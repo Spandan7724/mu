@@ -4,7 +4,7 @@ import type {
   ToolResultMessage,
   Usage,
   WebSearchContent,
-} from "@mu/ai";
+} from "@mu-agent/ai";
 import type { AgentMessage, Interruption } from "./messages.ts";
 import type { PermissionRequest } from "./permission.ts";
 

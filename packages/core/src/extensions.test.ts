@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { ModelInfo } from "@mu/ai";
+import type { ModelInfo } from "@mu-agent/ai";
 import { CommandRegistry } from "./commands.ts";
 import { type Extension, ExtensionHost } from "./extensions.ts";
 import { userMessage } from "./messages.ts";

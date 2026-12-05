@@ -1,5 +1,4 @@
 import { editPreviewProbe } from "@mu/profile-coding";
-import type { Profile, ToolRenderer } from "@mu/sdk";
 import {
   browserRenderers,
   codingRenderers,
@@ -8,6 +7,7 @@ import {
   subagentRenderers,
   type ToolRendererFn,
 } from "@mu/tui-app";
+import type { Profile, ToolRenderer } from "@mu-agent/agent";
 
 type PresentationProfile = Pick<Profile, "name" | "renderers">;
 

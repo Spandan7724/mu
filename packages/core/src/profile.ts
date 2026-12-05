@@ -1,4 +1,4 @@
-import type { PromptSection } from "@mu/ai";
+import type { PromptSection } from "@mu-agent/ai";
 import type { CheckpointProvider } from "./checkpoint.ts";
 import type { Command } from "./commands.ts";
 import type { AgentEvent } from "./events.ts";

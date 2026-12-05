@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import type { ToolResultMessage } from "@mu/core";
-import { InputDecoder, stringWidth } from "@mu/tui";
+import type { ToolResultMessage } from "@mu-agent/core";
+import { InputDecoder, stringWidth } from "@mu-agent/tui";
 import { App } from "./app.ts";
 import { browserRenderers } from "./browser-renderers.ts";
 import { formatDuration, RendererRegistry, subagentRenderers } from "./registry.ts";

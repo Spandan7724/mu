@@ -1,4 +1,4 @@
-import type { ToolResultContent, Usage } from "@mu/ai";
+import type { ToolResultContent, Usage } from "@mu-agent/ai";
 import type { PermissionTarget, ToolPermissionDetails } from "./permission.ts";
 
 export interface ToolResult {

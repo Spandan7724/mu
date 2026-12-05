@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { AuthStoreOptions, LoginApp } from "@mu/sdk";
-import { type ColorDepth, detectColorDepth } from "@mu/tui";
+import type { AuthStoreOptions, LoginApp } from "@mu-agent/agent";
+import { type ColorDepth, detectColorDepth } from "@mu-agent/tui";
 
 // What mu passes to the layers, which carry no product identity of their own.
 export const MU_NAME = "mu";

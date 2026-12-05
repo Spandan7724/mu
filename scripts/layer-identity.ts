@@ -6,7 +6,7 @@ import ts from "typescript";
 export const LAYER_DIRS = [
   "packages/ai/src",
   "packages/core/src",
-  "packages/sdk/src",
+  "packages/agent/src",
   "packages/tui/src",
 ];
 
@@ -28,7 +28,7 @@ export interface Allowed {
 
 export const ALLOWLIST: Allowed[] = [
   {
-    file: "packages/sdk/src/images.ts",
+    file: "packages/agent/src/images.ts",
     rule: "bun",
     contains: "Bun.Image",
     reason: "optional resizer; images go unresized when the runtime has none",

@@ -5,7 +5,7 @@ export type {
   Key,
   RenderFrame,
   TerminalIo,
-} from "@mu/tui";
+} from "@mu-agent/tui";
 export {
   CURSOR,
   charWidth,
@@ -24,7 +24,7 @@ export {
   truncateToWidth,
   wrapLine,
   wrapText,
-} from "@mu/tui";
+} from "@mu-agent/tui";
 export type {
   AppCallbacks,
   AppMode,

@@ -1,1 +1,1 @@
-export * from "@mu/tui";
+export * from "@mu-agent/tui";

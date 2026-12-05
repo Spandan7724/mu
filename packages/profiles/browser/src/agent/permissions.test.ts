@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { evaluate, type PermissionRule } from "@mu/core";
+import { evaluate, type PermissionRule } from "@mu-agent/core";
 import { browserProfile } from "../index.ts";
 import { hostAllowed } from "./permissions.ts";
 

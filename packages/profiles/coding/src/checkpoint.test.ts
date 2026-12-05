@@ -3,9 +3,14 @@ import { randomUUID } from "node:crypto";
 import { access, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, parse } from "node:path";
-import { type CheckpointProvider, MemorySessionStore, type SessionTree, type Tool } from "@mu/core";
-import { FakeProvider, fakeModel } from "@mu/core/testing";
-import { Agent } from "@mu/sdk";
+import { Agent } from "@mu-agent/agent";
+import {
+  type CheckpointProvider,
+  MemorySessionStore,
+  type SessionTree,
+  type Tool,
+} from "@mu-agent/core";
+import { FakeProvider, fakeModel } from "@mu-agent/core/testing";
 import { partialCheckpointNotice, ShadowCheckpointProvider } from "./checkpoint.ts";
 import { codingProfile } from "./index.ts";
 

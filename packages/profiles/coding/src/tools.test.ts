@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { AnyTool } from "@mu/core";
+import type { AnyTool } from "@mu-agent/core";
 import { OutputFiles, OutputSpill } from "./output-file.ts";
 import { FileState } from "./state.ts";
 import { bashTool } from "./tools/bash.ts";

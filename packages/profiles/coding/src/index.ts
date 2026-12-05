@@ -9,7 +9,7 @@ import {
   ProcessManager,
   type Profile,
   type ProfileRuntime,
-} from "@mu/core";
+} from "@mu-agent/core";
 import { partialCheckpointNotice, ShadowCheckpointProvider } from "./checkpoint.ts";
 import { commandChanges } from "./command-changes.ts";
 import {

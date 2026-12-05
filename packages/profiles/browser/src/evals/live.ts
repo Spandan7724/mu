@@ -1,14 +1,14 @@
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AssistantMessage, Credential, Provider } from "@mu/ai";
+import { Agent, ExtensionHost, optionsFromProfile, subagentsExtension } from "@mu-agent/agent";
+import type { AssistantMessage, Credential, Provider } from "@mu-agent/ai";
 import {
   type AgentMessage,
   type PermissionRequest,
   type PermissionRule,
   permissionPreviewLines,
-} from "@mu/core";
-import { Agent, ExtensionHost, optionsFromProfile, subagentsExtension } from "@mu/sdk";
+} from "@mu-agent/core";
 import { type BrowserProfile, browserProfile } from "../index.ts";
 import type { FixtureSite } from "../testing/fixture-site.ts";
 import { minimalPdf } from "../testing/pdf.ts";

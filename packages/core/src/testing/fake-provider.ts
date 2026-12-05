@@ -9,7 +9,7 @@ import {
   type StopReason,
   type StreamOpts,
   type Usage,
-} from "@mu/ai";
+} from "@mu-agent/ai";
 
 // Scripted provider for loop tests: each turn yields the next scripted
 // response, streamed through the real event protocol.

@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SESSION_VERSION, SessionTree, userMessage } from "@mu/core";
-import { FileSessionStore } from "@mu/sdk";
+import { FileSessionStore } from "@mu-agent/agent";
+import { SESSION_VERSION, SessionTree, userMessage } from "@mu-agent/core";
 import {
   acquireSessionOwnership,
   agentViewPaths,

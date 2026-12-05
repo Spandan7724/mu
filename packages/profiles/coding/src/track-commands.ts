@@ -1,4 +1,4 @@
-import type { Command, CommandContext, CommandResult } from "@mu/core";
+import type { Command, CommandContext, CommandResult } from "@mu-agent/core";
 import type { ShadowCheckpointProvider } from "./checkpoint.ts";
 import { saveCheckpointIncludes } from "./permissions.ts";
 

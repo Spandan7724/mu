@@ -1,5 +1,5 @@
-import type { ToolResult } from "@mu/core";
-import { tool } from "@mu/sdk";
+import { tool } from "@mu-agent/agent";
+import type { ToolResult } from "@mu-agent/core";
 import { z } from "zod";
 import { type BrowserState, DEFAULT_NOTE_KEY, formatNotes } from "./state.ts";
 

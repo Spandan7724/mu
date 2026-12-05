@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AnyTool, ToolResult } from "@mu/core";
+import type { AnyTool, ToolResult } from "@mu-agent/core";
 import { ShadowCheckpointProvider } from "./checkpoint.ts";
 import { type ChangedFile, changedFilesNote, commandChanges } from "./command-changes.ts";
 import { codingProfile } from "./index.ts";

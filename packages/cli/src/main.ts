@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { createCredentialResolver, findModel } from "@mu/sdk";
+import { createCredentialResolver, findModel } from "@mu-agent/agent";
 import cliPackage from "../package.json";
 import { runAgentSupervisor } from "./agent-supervisor.ts";
 import { AgentViewClient } from "./agent-view-client.ts";

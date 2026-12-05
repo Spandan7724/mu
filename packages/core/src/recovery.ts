@@ -1,7 +1,7 @@
 // Layer 3 — reactive recovery. When a provider rejects a request because the
 // context is too long, compact and retry once rather than failing the run.
 // This is the safety net for when Layers 0–2 mis-estimated.
-import { isAiError, isContextTooLongMessage } from "@mu/ai";
+import { isAiError, isContextTooLongMessage } from "@mu-agent/ai";
 
 export function isContextTooLongError(error: unknown): boolean {
   if (isAiError(error)) return error.kind === "context_too_long";

@@ -27,7 +27,7 @@ describe("shell inspection classification", () => {
   test("accepts safe pipelines and command batches only when every stage is safe", () => {
     const command = [
       "rg --files packages tests | head -200",
-      'rg -n "permission|bash" packages/core packages/sdk',
+      'rg -n "permission|bash" packages/core packages/agent',
       "sed -n '1,220p' packages/core/src/permission.ts",
       "git status --short",
     ].join(" && ");

@@ -1,5 +1,5 @@
-import type { SkillEntry, SkillState } from "@mu/sdk";
 import type { SelectItem } from "@mu/tui-app";
+import type { SkillEntry, SkillState } from "@mu-agent/agent";
 
 export function nextSkillState(state: SkillState): SkillState {
   return state === "on" ? "manual" : state === "manual" ? "off" : "on";

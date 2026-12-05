@@ -1,5 +1,5 @@
-import type { AgentMessage } from "@mu/core";
-import { sanitizeUntrusted, stringWidth, truncateToWidth, wrapText } from "@mu/tui";
+import type { AgentMessage } from "@mu-agent/core";
+import { sanitizeUntrusted, stringWidth, truncateToWidth, wrapText } from "@mu-agent/tui";
 import { formatDuration, type RenderContext } from "./cells.ts";
 import { composerBox } from "./components.ts";
 import type { RendererRegistry, SubagentProgressState } from "./registry.ts";

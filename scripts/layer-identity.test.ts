@@ -5,7 +5,7 @@ import { check, scan } from "./layer-identity.ts";
 describe("layer identity", () => {
   test("flags the product name, its folder and variables, and Bun calls", () => {
     const source = [
-      'import { x } from "@mu/core";',
+      'import { x } from "@mu-agent/core";',
       'import { y } from "bun:sqlite";',
       'const prompt = "You are mu, an assistant";',
       'const dir = join(home, ".mu", "sessions");',

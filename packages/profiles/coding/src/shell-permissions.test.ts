@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { evaluateTargets, type PermissionRule } from "@mu/core";
+import { evaluateTargets, type PermissionRule } from "@mu-agent/core";
 import { CODING_PERMISSION_DEFAULTS } from "./permissions.ts";
 import { shellPermissionTargets } from "./shell-permissions.ts";
 

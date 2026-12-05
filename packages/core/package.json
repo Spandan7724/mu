@@ -1,5 +1,5 @@
 {
-  "name": "@mu/core",
+  "name": "@mu-agent/core",
   "version": "0.0.1",
   "type": "module",
   "exports": {
@@ -8,6 +8,6 @@
     "./testing": "./src/testing/index.ts"
   },
   "dependencies": {
-    "@mu/ai": "workspace:*"
+    "@mu-agent/ai": "workspace:*"
   }
 }

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { loadBuiltInExtensions } from "./extensions.ts";
 
 const fixture = fileURLToPath(
-  new URL("../../sdk/src/testing/mcp-fixture-server.ts", import.meta.url),
+  new URL("../../agent/src/testing/mcp-fixture-server.ts", import.meta.url),
 );
 
 describe("CLI built-in extensions", () => {

@@ -1,4 +1,4 @@
-import type { Command } from "@mu/core";
+import type { Command } from "@mu-agent/core";
 import { normalizeUrl } from "./actions/navigate.ts";
 import type { CommitLedger } from "./agent/state.ts";
 import { formatLedger } from "./agent/state.ts";

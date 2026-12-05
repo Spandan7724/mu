@@ -1,8 +1,8 @@
 // Runs one live eval task and prints the tool-call trail: bun …/debug-task.ts <task>
 import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { getProvider } from "@mu/ai";
-import { Agent, createCredentialResolver, optionsFromProfile } from "@mu/sdk";
+import { Agent, createCredentialResolver, optionsFromProfile } from "@mu-agent/agent";
+import { getProvider } from "@mu-agent/ai";
 import { muAuthStore } from "../../../cli/src/identity.ts";
 import { TASKS } from "../src/evals/live.ts";
 import { browserProfile } from "../src/index.ts";
@@ -36,7 +36,7 @@ const agent = new Agent(
     getCredentials: createCredentialResolver(muAuthStore()),
     budget: { maxTurns: 25 },
     // MU_APPROVE_ONLY: a regex; asks whose preview does not match are denied.
-    onPermission: async (request: import("@mu/core").PermissionRequest) => {
+    onPermission: async (request: import("@mu-agent/core").PermissionRequest) => {
       const preview = request.preview?.kind === "text" ? request.preview.lines.join(" | ") : "";
       const only = process.env.MU_APPROVE_ONLY;
       const answer = !only || new RegExp(only).test(preview) ? "allow" : "deny";

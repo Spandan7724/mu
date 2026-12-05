@@ -18,7 +18,7 @@ import {
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve } from "node:path";
-import type { CheckpointDiffFile, CheckpointProvider } from "@mu/core";
+import type { CheckpointDiffFile, CheckpointProvider } from "@mu-agent/core";
 
 export interface ShadowCheckpointOptions {
   root: string;

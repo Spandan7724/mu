@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { evaluate, type PermissionMode, type PermissionRule } from "@mu/core";
+import { evaluate, type PermissionMode, type PermissionRule } from "@mu-agent/core";
 import { z } from "zod";
 
 export const SCOPES = {

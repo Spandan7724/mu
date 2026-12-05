@@ -12,7 +12,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { withFileLock } from "@mu/sdk/internal";
+import { withFileLock } from "@mu-agent/agent/internal";
 import { z } from "zod";
 import {
   AGENT_VIEW_PROTOCOL_VERSION,

@@ -2,8 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CommandRegistry } from "@mu/core";
-import { FakeProvider, fakeModel } from "@mu/core/testing";
 import {
   Agent,
   ExtensionHost,
@@ -11,7 +9,9 @@ import {
   registryWithCoreCommands,
   toCommand,
   WireEventDecoder,
-} from "@mu/sdk";
+} from "@mu-agent/agent";
+import { CommandRegistry } from "@mu-agent/core";
+import { FakeProvider, fakeModel } from "@mu-agent/core/testing";
 import { linesFrom, parseOp, type RpcOut, runRpc } from "./rpc.ts";
 
 // Drives the RPC surface exactly as an external script would: ops in, NDJSON out.

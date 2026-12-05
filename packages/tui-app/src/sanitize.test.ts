@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { InputDecoder, sanitizeTerminalText, sanitizeUntrusted } from "@mu/tui";
+import { InputDecoder, sanitizeTerminalText, sanitizeUntrusted } from "@mu-agent/tui";
 import { agentCell, checkpointCell, diffCell, errorCell, toolCell, userCell } from "./cells.ts";
 import { approvalOverlay, SelectList } from "./components.ts";
 

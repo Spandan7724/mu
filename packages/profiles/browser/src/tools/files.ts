@@ -1,6 +1,5 @@
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
-import type { AnyTool, ToolResult } from "@mu/core";
 import {
   editTool,
   type FileReach,
@@ -13,6 +12,7 @@ import {
   withNotice,
   writeTool,
 } from "@mu/profile-coding";
+import type { AnyTool, ToolResult } from "@mu-agent/core";
 import { sensitivePath } from "../actions/files.ts";
 import { detectType } from "../actions/filetype.ts";
 

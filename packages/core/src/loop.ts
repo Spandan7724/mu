@@ -10,7 +10,7 @@ import {
   type ToolCallContent,
   type ToolResultContent,
   type ToolResultMessage,
-} from "@mu/ai";
+} from "@mu-agent/ai";
 import type { AgentEndReason, AgentEvent, EventSink, StreamDelta } from "./events.ts";
 import type { AgentMessage } from "./messages.ts";
 import { interruptionMessage, isInterruption, toAiMessages } from "./messages.ts";

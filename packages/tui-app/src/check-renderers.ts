@@ -1,7 +1,7 @@
 // Housekeeping calls (checking or stopping background work) read as quiet dim
 // rows and fold with neighbouring checks, so polling never outweighs the work.
 
-import { sanitizeUntrusted, truncateToWidth } from "@mu/tui";
+import { sanitizeUntrusted, truncateToWidth } from "@mu-agent/tui";
 import { formatDuration, type RenderContext } from "./cells.ts";
 import type { ToolRendererFn, ToolRenderInfo } from "./registry.ts";
 import { type ColorDepth, GLYPHS, INDENT, MARGIN, styleText } from "./style.ts";

@@ -1,4 +1,4 @@
-import type { ModelInfo, Provider } from "@mu/ai";
+import type { ModelInfo, Provider } from "@mu-agent/ai";
 import { type Command, CommandRegistry } from "./commands.ts";
 import type { AgentEvent } from "./events.ts";
 import type { AgentMessage, CustomMessage } from "./messages.ts";

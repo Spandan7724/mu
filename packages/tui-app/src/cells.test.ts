@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { stringWidth, terminalRows } from "@mu/tui";
+import { stringWidth, terminalRows } from "@mu-agent/tui";
 import {
   agentCell,
   type CompactionProgressState,

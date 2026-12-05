@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { rmSync } from "node:fs";
-import { MemorySessionStore } from "@mu/core";
 import {
   replayCredentials,
   replayProvider,
@@ -12,6 +11,7 @@ import {
   testBrowserPath,
 } from "@mu/profile-browser/testing/chrome.ts";
 import { type FixtureSite, startFixtureSite } from "@mu/profile-browser/testing/fixture-site.ts";
+import { MemorySessionStore } from "@mu-agent/core";
 import { parseArgs } from "./args.ts";
 import { EXIT, runHeadless } from "./headless.ts";
 import { runRpc } from "./rpc.ts";

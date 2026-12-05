@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { App, RendererRegistry, stripAnsi, styleText, wrapText } from "@mu/tui-app";
 import {
   Agent,
   defaultModelId,
@@ -6,8 +7,7 @@ import {
   MemorySessionStore,
   type ModelInfo,
   userMessage,
-} from "@mu/sdk";
-import { App, RendererRegistry, stripAnsi, styleText, wrapText } from "@mu/tui-app";
+} from "@mu-agent/agent";
 import {
   availableModels,
   formatAuthUrl,

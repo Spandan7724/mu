@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ToolResult } from "@mu/core";
+import type { ToolResult } from "@mu-agent/core";
 import { normalizeUrl } from "../actions/navigate.ts";
 import type { ActionOutcome } from "../actions/types.ts";
 import { type BrowserProfile, browserProfile } from "../index.ts";

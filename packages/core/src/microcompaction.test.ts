@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AiError } from "@mu/ai";
+import { AiError } from "@mu-agent/ai";
 import { estimateTokens } from "./compaction.ts";
 import { type AgentMessage, userMessage } from "./messages.ts";
 import { IMAGE_TOMBSTONE, microcompact, TOMBSTONE } from "./microcompaction.ts";

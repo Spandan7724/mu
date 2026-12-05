@@ -6,7 +6,7 @@ import type {
   ToolResultMessage,
   Usage,
   UserMessage,
-} from "@mu/ai";
+} from "@mu-agent/ai";
 
 export type {
   AssistantContent,
@@ -24,7 +24,7 @@ export type {
   WebSearchAction,
   WebSearchCitation,
   WebSearchContent,
-} from "@mu/ai";
+} from "@mu-agent/ai";
 
 // Typed injected context. Per-turn dynamic information enters the transcript as
 // one of these — NEVER as a system-prompt edit (prompt-cache hygiene).

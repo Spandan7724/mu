@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { userMessage } from "@mu/core";
-import { FakeProvider, fakeModel } from "@mu/core/testing";
-import { Agent, optionsFromProfile } from "@mu/sdk";
+import { Agent, optionsFromProfile } from "@mu-agent/agent";
+import { userMessage } from "@mu-agent/core";
+import { FakeProvider, fakeModel } from "@mu-agent/core/testing";
 import { browserProfile } from "../index.ts";
 
 test("compaction mid-task keeps URL/tabs, notes and the ledger", async () => {

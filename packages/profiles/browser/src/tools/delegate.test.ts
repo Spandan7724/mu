@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ToolResult } from "@mu/core";
+import type { ToolResult } from "@mu-agent/core";
 import { delegateTool } from "./delegate.ts";
 
 const fake = join(import.meta.dir, "../../test/fixtures/fake-mu.ts");

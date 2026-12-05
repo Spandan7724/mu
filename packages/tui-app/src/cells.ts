@@ -3,8 +3,14 @@ import type {
   CompactionProgress,
   CompactionStage,
   Interruption,
-} from "@mu/core";
-import { renderMarkdown, sanitizeUntrusted, stringWidth, truncateToWidth, wrapText } from "@mu/tui";
+} from "@mu-agent/core";
+import {
+  renderMarkdown,
+  sanitizeUntrusted,
+  stringWidth,
+  truncateToWidth,
+  wrapText,
+} from "@mu-agent/tui";
 import {
   AGENT_INDENT,
   AGENT_LABEL,

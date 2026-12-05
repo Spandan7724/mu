@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentEvent, AnyTool } from "@mu/core";
+import type { AgentEvent, AnyTool } from "@mu-agent/core";
 import { formatUserShellRecord, runUserShellCommand } from "./user-shell.ts";
 
 const signal = new AbortController().signal;

@@ -1,7 +1,7 @@
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import type { AgentMessage, CustomMessage, Extension } from "@mu/sdk";
+import type { AgentMessage, CustomMessage, Extension } from "@mu-agent/agent";
 
 // The folders a session's file tools reach besides the one mu started in (D92):
 // `--add-dir` folders for the process, `/add-dir` folders recorded in the session

@@ -13,7 +13,7 @@ import {
   type SkillCatalog,
   skillRoots,
   skillsExtension,
-} from "@mu/sdk";
+} from "@mu-agent/agent";
 import cliPackage from "../package.json";
 import { readSkillStates } from "./config.ts";
 import { MU_FOLDER, MU_MCP_SETUP_HINT, MU_NAME, muHome, muMcpCacheDir } from "./identity.ts";

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import type { ToolResultMessage } from "@mu/core";
-import { InputDecoder, stringWidth } from "@mu/tui";
+import type { ToolResultMessage } from "@mu-agent/core";
+import { InputDecoder, stringWidth } from "@mu-agent/tui";
 import { App } from "./app.ts";
 import { mcpRenderers, summarizeMcpActivity } from "./mcp-renderers.ts";
 import { RendererRegistry, type ToolRenderInfo } from "./registry.ts";

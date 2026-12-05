@@ -1,4 +1,4 @@
-import type { PermissionMode, PermissionRule, Profile } from "@mu/sdk";
+import type { PermissionMode, PermissionRule, Profile } from "@mu-agent/agent";
 import type { UserConfig } from "./config.ts";
 
 export function permissionModeFor(

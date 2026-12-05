@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { AnyTool, ToolResult } from "@mu/core";
+import type { AnyTool, ToolResult } from "@mu-agent/core";
 import { classify, commitStrength } from "../actions/classify.ts";
 import { hostOf } from "../actions/navigate.ts";
 import { submissionContent } from "../actions/submission.ts";

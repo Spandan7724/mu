@@ -1,4 +1,4 @@
-import type { SessionStore, SessionTree } from "@mu/core";
+import type { SessionStore, SessionTree } from "@mu-agent/core";
 
 export const SESSION_TITLE_MAX_LENGTH = 120;
 

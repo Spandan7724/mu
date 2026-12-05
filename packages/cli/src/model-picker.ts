@@ -1,3 +1,4 @@
+import type { SelectItem } from "@mu/tui-app";
 import {
   defaultModelId,
   defaultThinkingLevel,
@@ -5,9 +6,8 @@ import {
   listModels,
   type ModelInfo,
   supportedThinkingLevels,
-} from "@mu/sdk";
-import { MODEL_DEFAULT_THINKING, providerConfig } from "@mu/sdk/internal";
-import type { SelectItem } from "@mu/tui-app";
+} from "@mu-agent/agent";
+import { MODEL_DEFAULT_THINKING, providerConfig } from "@mu-agent/agent/internal";
 import { accountLoginProviders } from "./login.ts";
 
 export type ModelCredentialSource = "apiKey" | "oauth" | "extension" | "local";

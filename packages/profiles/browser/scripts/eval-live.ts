@@ -5,8 +5,8 @@
 // --google and the managed profile named by --eval-profile, signed in to a test account.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { getProvider } from "@mu/ai";
-import { createCredentialResolver } from "@mu/sdk";
+import { createCredentialResolver } from "@mu-agent/agent";
+import { getProvider } from "@mu-agent/ai";
 import { muAuthStore } from "../../../cli/src/identity.ts";
 import { formatResults, type RunMetrics, runTask, TASKS } from "../src/evals/live.ts";
 import { tempUserDataDir, testBrowserPath } from "../src/testing/chrome.ts";

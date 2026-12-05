@@ -1,4 +1,4 @@
-import type { PromptSection } from "@mu/ai";
+import type { PromptSection } from "@mu-agent/ai";
 
 // lines and works. Everything domain-specific that varies per session goes in
 // as a typed message, not in here (cache hygiene).

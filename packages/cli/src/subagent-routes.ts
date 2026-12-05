@@ -9,8 +9,8 @@ import {
   type SubagentKind,
   type SubagentRouteOverride,
   type ThinkingLevel,
-} from "@mu/sdk";
-import { providerConfig } from "@mu/sdk/internal";
+} from "@mu-agent/agent";
+import { providerConfig } from "@mu-agent/agent/internal";
 import { readSubagentPins, type SubagentPins, userConfigPath } from "./config.ts";
 import { muAuthFile } from "./identity.ts";
 

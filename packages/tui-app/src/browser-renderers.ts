@@ -1,4 +1,4 @@
-import { sanitizeUntrusted, truncateToWidth } from "@mu/tui";
+import { sanitizeUntrusted, truncateToWidth } from "@mu-agent/tui";
 import { type ToolTone, toolCell } from "./cells.ts";
 import {
   codingRenderers,

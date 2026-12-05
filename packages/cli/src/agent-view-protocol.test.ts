@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { builtinProviderConfigs } from "@mu/sdk";
+import { builtinProviderConfigs } from "@mu-agent/agent";
 import { parseWorkerOutput } from "./agent-supervisor.ts";
 import {
   MANAGED_ENVIRONMENT_KEYS,

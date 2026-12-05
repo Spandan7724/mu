@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { ToolResultMessage } from "@mu/core";
-import { stringWidth } from "@mu/tui";
+import type { ToolResultMessage } from "@mu-agent/core";
+import { stringWidth } from "@mu-agent/tui";
 import { codingRenderers, RendererRegistry, type ToolRenderInfo } from "./registry.ts";
 import { stripAnsi } from "./style.ts";
 

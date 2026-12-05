@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { Agent, optionsFromProfile } from "@mu-agent/agent";
 import {
   type AnyTool,
   type PermissionRequest,
   permissionPreviewLines,
   type ToolResult,
-} from "@mu/core";
-import { FakeProvider, fakeModel } from "@mu/core/testing";
-import { Agent, optionsFromProfile } from "@mu/sdk";
+} from "@mu-agent/core";
+import { FakeProvider, fakeModel } from "@mu-agent/core/testing";
 import { resolveUploadPaths } from "../actions/files.ts";
 import { type BrowserProfile, browserProfile } from "../index.ts";
 import { describeWithBrowser, tempUserDataDir, testBrowserPath } from "../testing/chrome.ts";

@@ -6,9 +6,9 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@mu/ai": "workspace:*",
-    "@mu/core": "workspace:*",
-    "@mu/sdk": "workspace:*",
+    "@mu-agent/ai": "workspace:*",
+    "@mu-agent/core": "workspace:*",
+    "@mu-agent/agent": "workspace:*",
     "zod": "4.4.3"
   }
 }

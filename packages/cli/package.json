@@ -82,10 +82,10 @@
   "devDependencies": {
     "@mu/profile-browser": "workspace:*",
     "@mu/profile-coding": "workspace:*",
-    "@mu/tui": "workspace:*",
+    "@mu-agent/tui": "workspace:*",
     "@mu/tui-app": "workspace:*",
-    "@mu/sdk": "workspace:*",
-    "@mu/ai": "workspace:*",
-    "@mu/core": "workspace:*"
+    "@mu-agent/agent": "workspace:*",
+    "@mu-agent/ai": "workspace:*",
+    "@mu-agent/core": "workspace:*"
   }
 }

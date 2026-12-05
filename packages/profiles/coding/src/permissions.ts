@@ -1,12 +1,12 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { updateFile, withFileLock, writeFileAtomic } from "@mu-agent/agent/internal";
 import type {
   PermissionMode,
   PermissionRule,
   ProfileSideAccess,
   SavedPermissionRule,
-} from "@mu/core";
-import { updateFile, withFileLock, writeFileAtomic } from "@mu/sdk/internal";
+} from "@mu-agent/core";
 import { z } from "zod";
 import type { InstructionSettings } from "./context.ts";
 

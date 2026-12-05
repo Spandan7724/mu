@@ -1,13 +1,14 @@
 // Background-task tools plus the spawner that binds the kernel's process
 // manager to a real shell in the session root.
+
+import { tool } from "@mu-agent/agent";
 import {
   errorResult,
   type ManagedProcessHandle,
   type ProcessManager,
   type Spawner,
   type ToolResult,
-} from "@mu/core";
-import { tool } from "@mu/sdk";
+} from "@mu-agent/core";
 import { z } from "zod";
 import { shellCommand, shellEnv, terminateProcessTree } from "../shell.ts";
 import { plainTerminalText } from "../terminal-text.ts";

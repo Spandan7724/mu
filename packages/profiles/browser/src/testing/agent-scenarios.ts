@@ -1,8 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Cassette, type Credential, getProvider, type Provider, replayFetch } from "@mu/ai";
-import type { PermissionRequest, PermissionRule } from "@mu/core";
-import { Agent, optionsFromProfile } from "@mu/sdk";
+import { Agent, optionsFromProfile } from "@mu-agent/agent";
+import {
+  type Cassette,
+  type Credential,
+  getProvider,
+  type Provider,
+  replayFetch,
+} from "@mu-agent/ai";
+import type { PermissionRequest, PermissionRule } from "@mu-agent/core";
 import type { BrowserProfile } from "../index.ts";
 import { FIXTURE_DIR, type FixtureSite } from "./fixture-site.ts";
 

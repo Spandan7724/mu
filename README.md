@@ -428,7 +428,7 @@ CLI → TUI app → SDK → core → AI providers
   pricing.
 - `packages/core` owns the domain-neutral loop, messages, events, permissions, sessions,
   compaction, registries, and extension host.
-- `packages/sdk` exposes `Agent` and the reusable SDK services.
+- `packages/agent` exposes `Agent` and the reusable SDK services.
 - `packages/profiles/coding` owns all repository, filesystem, shell, and checkpoint logic.
 - `packages/tui` is a terminal UI library with no Mu dependencies: terminal handling,
   input decoding, text measurement and wrapping, the differential renderer, Markdown,

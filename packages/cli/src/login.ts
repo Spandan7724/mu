@@ -8,7 +8,7 @@ import {
   loginOpenAI,
   loginOpenRouter,
   loginXai,
-} from "@mu/sdk";
+} from "@mu-agent/agent";
 
 export interface AccountLoginOptions {
   authFile: string;

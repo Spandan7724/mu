@@ -9,7 +9,7 @@ import {
   type Style,
   styleText,
   terminalBackground,
-} from "@mu/tui";
+} from "@mu-agent/tui";
 
 export {
   type ColorDepth,
@@ -28,9 +28,9 @@ export {
   setTerminalBackground,
   stripAnsi,
   styleText,
-} from "@mu/tui";
+} from "@mu-agent/tui";
 
-declare module "@mu/tui" {
+declare module "@mu-agent/tui" {
   interface Style {
     user?: boolean;
     resumeHint?: boolean;

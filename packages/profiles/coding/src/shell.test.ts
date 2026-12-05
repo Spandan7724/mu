@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import type { AnyTool } from "@mu/core";
+import type { AnyTool } from "@mu-agent/core";
 import { resolveNpmRipgrepExecutable, resolveRipgrepExecutable } from "./ripgrep.ts";
 import { shellEnv } from "./shell.ts";
 import { bashTool } from "./tools/bash.ts";

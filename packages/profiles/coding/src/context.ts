@@ -3,7 +3,12 @@ import { type Dirent, realpathSync } from "node:fs";
 import { open, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { type AgentMessage, customMessage, estimateTextTokens, estimateTokens } from "@mu/core";
+import {
+  type AgentMessage,
+  customMessage,
+  estimateTextTokens,
+  estimateTokens,
+} from "@mu-agent/core";
 
 export const DEFAULT_PROJECT_ROOT_MARKERS = [".git"];
 export const DEFAULT_INSTRUCTION_FALLBACKS = [

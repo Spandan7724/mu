@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { CheckpointDiffFile } from "@mu/core";
+import type { CheckpointDiffFile } from "@mu-agent/core";
 import type { ShadowCheckpointProvider } from "./checkpoint.ts";
 import type { FileState } from "./state.ts";
 

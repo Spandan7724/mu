@@ -2,8 +2,8 @@
 //   bun packages/profiles/browser/scripts/record-agent-fixtures.ts [model] [scenario…]
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { getProvider, recordFetch } from "@mu/ai";
-import { createCredentialResolver } from "@mu/sdk";
+import { createCredentialResolver } from "@mu-agent/agent";
+import { getProvider, recordFetch } from "@mu-agent/ai";
 import { muAuthStore } from "../../../cli/src/identity.ts";
 import { browserProfile } from "../src/index.ts";
 import { runScenario, SCENARIOS, withFetch } from "../src/testing/agent-scenarios.ts";

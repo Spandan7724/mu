@@ -1,4 +1,4 @@
-import { type Command, type SessionTree, sessionToMarkdown } from "@mu/sdk";
+import { type Command, type SessionTree, sessionToMarkdown } from "@mu-agent/agent";
 import { MU_TRANSCRIPT } from "./identity.ts";
 
 export interface TranscriptExportCommandOptions {

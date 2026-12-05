@@ -1,7 +1,7 @@
 // Components return styled lines at a width — not React, no virtual DOM.
 
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import type { PermissionModeTone } from "@mu/core";
+import type { PermissionModeTone } from "@mu-agent/core";
 import {
   Editor as BaseEditor,
   BLOCK_CURSOR_OFF,
@@ -11,7 +11,7 @@ import {
   sanitizeUntrusted,
   stringWidth,
   truncateToWidth,
-} from "@mu/tui";
+} from "@mu-agent/tui";
 import { type DiffFile, diffCell } from "./cells.ts";
 import { type ColorDepth, GLYPHS, MARGIN, type Style, styleText } from "./style.ts";
 
@@ -21,7 +21,7 @@ export {
   type SelectItem,
   SelectList,
   Spinner,
-} from "@mu/tui";
+} from "@mu-agent/tui";
 
 const accent = (t: string, d: ColorDepth) => styleText(t, { accent: true }, d);
 const dim = (t: string, d: ColorDepth) => styleText(t, { dim: true }, d);

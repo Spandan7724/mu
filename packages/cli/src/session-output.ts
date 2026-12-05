@@ -1,4 +1,4 @@
-import { type Agent, FileSessionStore } from "@mu/sdk";
+import { type Agent, FileSessionStore } from "@mu-agent/agent";
 
 let outputPruned = false;
 

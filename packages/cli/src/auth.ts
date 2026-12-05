@@ -1,4 +1,4 @@
-import { type AgentOptions, createCredentialResolver } from "@mu/sdk";
+import { type AgentOptions, createCredentialResolver } from "@mu-agent/agent";
 import { muAuthStore } from "./identity.ts";
 
 export function withStoredCredentials(options: AgentOptions): AgentOptions {

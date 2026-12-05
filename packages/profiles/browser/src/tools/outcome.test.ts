@@ -1,8 +1,14 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { type AgentMessage, type AnyTool, runLoop, type ToolResult, userMessage } from "@mu/core";
-import { FakeProvider, fakeModel } from "@mu/core/testing";
+import {
+  type AgentMessage,
+  type AnyTool,
+  runLoop,
+  type ToolResult,
+  userMessage,
+} from "@mu-agent/core";
+import { FakeProvider, fakeModel } from "@mu-agent/core/testing";
 import type { BrowserManager } from "../browser/manager.ts";
 import { CdpError } from "../cdp/connection.ts";
 import { type BrowserProfile, browserProfile } from "../index.ts";

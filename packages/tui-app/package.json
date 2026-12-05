@@ -6,8 +6,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@mu/core": "workspace:*",
-    "@mu/sdk": "workspace:*",
-    "@mu/tui": "workspace:*"
+    "@mu-agent/core": "workspace:*",
+    "@mu-agent/agent": "workspace:*",
+    "@mu-agent/tui": "workspace:*"
   }
 }

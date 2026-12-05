@@ -12,8 +12,8 @@ import {
   type SkillStates,
   type ThinkingLevel,
   thinkingLevelForModel,
-} from "@mu/sdk";
-import { updateFile } from "@mu/sdk/internal";
+} from "@mu-agent/agent";
+import { updateFile } from "@mu-agent/agent/internal";
 import { z } from "zod";
 import { muAuthFile } from "./identity.ts";
 

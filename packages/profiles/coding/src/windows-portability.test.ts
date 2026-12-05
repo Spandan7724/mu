@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AnyTool, ProcessManager } from "@mu/core";
+import { type AnyTool, ProcessManager } from "@mu-agent/core";
 import { gitConfigNullDevice, ShadowCheckpointProvider } from "./checkpoint.ts";
 import { codingEnvironment } from "./context.ts";
 import { shellCommand, windowsTaskkillCommand } from "./shell.ts";

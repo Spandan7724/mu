@@ -1,4 +1,4 @@
-import type { PermissionField, PermissionSection, ToolPermissionDetails } from "@mu/core";
+import type { PermissionField, PermissionSection, ToolPermissionDetails } from "@mu-agent/core";
 import { classify } from "../actions/classify.ts";
 import { resolveUploadPaths, uploadRoots } from "../actions/files.ts";
 import { describeFile } from "../actions/filetype.ts";

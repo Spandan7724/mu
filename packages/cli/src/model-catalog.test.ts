@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ModelDiscoveryOptions, ModelInfo } from "@mu/sdk";
+import type { ModelDiscoveryOptions, ModelInfo } from "@mu-agent/agent";
 import { ModelCatalog, modelCatalogCachePath, modelCatalogDiagnostics } from "./model-catalog.ts";
 
 function model(id: string): ModelInfo {

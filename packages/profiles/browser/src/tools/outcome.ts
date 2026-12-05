@@ -1,4 +1,4 @@
-import { type AnyTool, errorResult, type ToolResult } from "@mu/core";
+import { type AnyTool, errorResult, type ToolResult } from "@mu-agent/core";
 import { hostOf } from "../actions/navigate.ts";
 import type { BrowserManager } from "../browser/manager.ts";
 import type { Tab } from "../browser/tabs.ts";

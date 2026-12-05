@@ -11,7 +11,7 @@
       "path": "../core"
     },
     {
-      "path": "../sdk"
+      "path": "../agent"
     },
     {
       "path": "../tui"

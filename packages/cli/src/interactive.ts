@@ -2,6 +2,29 @@ import { homedir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { bashTool, resolveRipgrepExecutable } from "@mu/profile-coding";
 import {
+  App,
+  type ColorDepth,
+  type ConversationSource,
+  CTRL_C_EXIT_WINDOW_MS,
+  checkpointCell,
+  detectTerminalBackground,
+  diffCell,
+  diffLinesFromHunks,
+  FullScreenRenderer,
+  formatCwdForFooter,
+  formatKeybindings,
+  hyperlink,
+  InputDecoder,
+  nodeBackgroundProbeIo,
+  type PickerRequest,
+  type RenderFrame,
+  type Style,
+  setTerminalBackground,
+  styleText,
+  Terminal,
+  terminalRows,
+} from "@mu/tui-app";
+import {
   type Agent,
   type AgentOptions,
   type AgentRunOptions,
@@ -35,7 +58,7 @@ import {
   toCommand,
   type UndoPointsCommandData,
   type UserContent,
-} from "@mu/sdk";
+} from "@mu-agent/agent";
 import {
   formatSubagentRoutes,
   prepareImage,
@@ -43,30 +66,7 @@ import {
   subagentThinking,
   thinkingEffort,
   usageDelta,
-} from "@mu/sdk/internal";
-import {
-  App,
-  type ColorDepth,
-  type ConversationSource,
-  CTRL_C_EXIT_WINDOW_MS,
-  checkpointCell,
-  detectTerminalBackground,
-  diffCell,
-  diffLinesFromHunks,
-  FullScreenRenderer,
-  formatCwdForFooter,
-  formatKeybindings,
-  hyperlink,
-  InputDecoder,
-  nodeBackgroundProbeIo,
-  type PickerRequest,
-  type RenderFrame,
-  type Style,
-  setTerminalBackground,
-  styleText,
-  Terminal,
-  terminalRows,
-} from "@mu/tui-app";
+} from "@mu-agent/agent/internal";
 import cliPackage from "../package.json";
 import { SessionBusyError } from "./agent-view-store.ts";
 import type { ParsedArgs } from "./args.ts";

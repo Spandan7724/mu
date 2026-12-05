@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MemorySessionStore, SESSION_VERSION, SessionTree, userMessage } from "@mu/core";
+import { MemorySessionStore, SESSION_VERSION, SessionTree, userMessage } from "@mu-agent/core";
 import { normalizeSessionTitle, resumePickerItems, sessionPickerLabel } from "./session-picker.ts";
 
 function session(

@@ -6,7 +6,7 @@ import {
   type StreamOpts,
   type Usage,
   zeroUsage,
-} from "@mu/ai";
+} from "@mu-agent/ai";
 import type { CompactionProgress } from "./events.ts";
 import type { AgentMessage } from "./messages.ts";
 import { isContextTooLongResult } from "./recovery.ts";

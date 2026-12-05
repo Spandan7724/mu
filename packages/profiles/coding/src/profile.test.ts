@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { evaluate } from "@mu/core";
+import { evaluate } from "@mu-agent/core";
 import { codingEnvironment, discoverContextFiles, environmentMessage } from "./context.ts";
 import { codingProfile } from "./index.ts";
 import {

@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SESSION_VERSION, SessionTree } from "@mu/core";
 import { codingProfile } from "@mu/profile-coding";
+import { SESSION_VERSION, SessionTree } from "@mu-agent/core";
 import { resolveProfile, sessionStoreForProfile } from "./profiles.ts";
 
 describe("profile session persistence", () => {

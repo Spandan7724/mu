@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { rmSync } from "node:fs";
-import type { ToolResult } from "@mu/core";
+import type { ToolResult } from "@mu-agent/core";
 import { type BrowserProfile, browserProfile } from "../index.ts";
 import { filterSections, paginate } from "../page/text.ts";
 import { describeWithBrowser, tempUserDataDir, testBrowserPath } from "../testing/chrome.ts";

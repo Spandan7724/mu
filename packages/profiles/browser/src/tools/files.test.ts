@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AnyTool, evaluate, type ToolResult } from "@mu/core";
+import { type AnyTool, evaluate, type ToolResult } from "@mu-agent/core";
 import { BROWSER_PERMISSION_DEFAULTS } from "../agent/permissions.ts";
 import { minimalPdf } from "../testing/pdf.ts";
 import { fileTools, pathPattern } from "./files.ts";

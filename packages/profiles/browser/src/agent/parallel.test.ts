@@ -1,15 +1,15 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { rmSync } from "node:fs";
-import type { LlmContext, ModelInfo, Provider, StreamOpts } from "@mu/ai";
-import { type AgentMessage, permissionPreviewLines } from "@mu/core";
-import { FakeProvider, fakeModel, type ScriptedTurn } from "@mu/core/testing";
 import {
   Agent,
   ExtensionHost,
   optionsFromProfile,
   type SubagentDetails,
   subagentsExtension,
-} from "@mu/sdk";
+} from "@mu-agent/agent";
+import type { LlmContext, ModelInfo, Provider, StreamOpts } from "@mu-agent/ai";
+import { type AgentMessage, permissionPreviewLines } from "@mu-agent/core";
+import { FakeProvider, fakeModel, type ScriptedTurn } from "@mu-agent/core/testing";
 import { type BrowserProfile, browserProfile } from "../index.ts";
 import { describeWithBrowser, tempUserDataDir, testBrowserPath } from "../testing/chrome.ts";
 import { type FixtureSite, startFixtureSite } from "../testing/fixture-site.ts";

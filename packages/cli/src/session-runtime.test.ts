@@ -2,9 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { evaluate } from "@mu/core";
-import { FakeProvider, fakeModel } from "@mu/core/testing";
-import { FileSessionStore, MemorySessionStore } from "@mu/sdk";
+import { FileSessionStore, MemorySessionStore } from "@mu-agent/agent";
+import { evaluate } from "@mu-agent/core";
+import { FakeProvider, fakeModel } from "@mu-agent/core/testing";
 import { createCliSessionRuntime, SESSION_RULES } from "./session-runtime.ts";
 
 const roots: string[] = [];

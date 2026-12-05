@@ -3,7 +3,7 @@
   "references": [
     { "path": "packages/ai" },
     { "path": "packages/core" },
-    { "path": "packages/sdk" },
+    { "path": "packages/agent" },
     { "path": "packages/tui" },
     { "path": "packages/tui-app" },
     { "path": "packages/profiles/coding" },

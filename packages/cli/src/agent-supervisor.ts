@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { chmod, open, readFile, rm } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { terminateProcessTree } from "@mu/profile-coding";
-import type { AgentMessage, PermissionRequest, Usage, WireAgentEvent } from "@mu/sdk";
+import type { AgentMessage, PermissionRequest, Usage, WireAgentEvent } from "@mu-agent/agent";
 import { z } from "zod";
 import {
   type AgentViewAttachment,

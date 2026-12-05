@@ -4,7 +4,7 @@ import {
   customMessage,
   type Profile,
   type ProfileRuntime,
-} from "@mu/core";
+} from "@mu-agent/core";
 import { hostOf } from "./actions/navigate.ts";
 import { Handoffs, handoffTool } from "./agent/handoff.ts";
 import { recordingCommits } from "./agent/ledger.ts";

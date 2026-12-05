@@ -1,4 +1,4 @@
-import type { PermissionTarget } from "@mu/core";
+import type { PermissionTarget } from "@mu-agent/core";
 import { classifyShellCommand } from "./shell-inspection.ts";
 
 // Words after the command name that a saved "always allow" keeps, so

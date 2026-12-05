@@ -1,4 +1,4 @@
-import { sanitizeUntrusted, stringWidth, truncateToWidth } from "@mu/tui";
+import { sanitizeUntrusted, stringWidth, truncateToWidth } from "@mu-agent/tui";
 import { type RenderContext, type ToolCellOptions, toolCell } from "./cells.ts";
 import type { ToolRendererFn, ToolRenderInfo } from "./registry.ts";
 import { type ColorDepth, GLYPHS, MARGIN, styleText } from "./style.ts";

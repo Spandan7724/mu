@@ -25,7 +25,7 @@
   },
   "overrides": [
     {
-      "includes": ["packages/sdk/src/mcp-config.ts", "packages/sdk/src/mcp-config.test.ts"],
+      "includes": ["packages/agent/src/mcp-config.ts", "packages/agent/src/mcp-config.test.ts"],
       "linter": { "rules": { "suspicious": { "noTemplateCurlyInString": "off" } } }
     }
   ],

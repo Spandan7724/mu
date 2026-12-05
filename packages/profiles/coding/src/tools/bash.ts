@@ -1,11 +1,11 @@
+import { tool } from "@mu-agent/agent";
 import {
   errorResult,
   type ManagedProcessHandle,
   OutputBuffer,
   type ProcessManager,
   type ToolResult,
-} from "@mu/core";
-import { tool } from "@mu/sdk";
+} from "@mu-agent/core";
 import { z } from "zod";
 import { type ChangedFile, type CommandChanges, changedFilesNote } from "../command-changes.ts";
 import { type OutputFiles, OutputSpill } from "../output-file.ts";

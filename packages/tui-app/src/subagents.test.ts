@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { ToolResultMessage } from "@mu/core";
+import type { ToolResultMessage } from "@mu-agent/core";
 import { codingRenderers, RendererRegistry, subagentRenderers } from "./registry.ts";
 import { stripAnsi } from "./style.ts";
 

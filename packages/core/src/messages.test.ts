@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { AssistantMessage } from "@mu/ai";
+import type { AssistantMessage } from "@mu-agent/ai";
 import {
   customMessage,
   interruptionMessage,

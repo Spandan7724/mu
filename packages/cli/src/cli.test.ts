@@ -2,8 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SESSION_VERSION } from "@mu/core";
-import { FakeProvider, fakeModel } from "@mu/core/testing";
 import {
   customMessage,
   ExtensionHost,
@@ -12,7 +10,9 @@ import {
   type ProfileRuntimeHost,
   SessionTree,
   userMessage,
-} from "@mu/sdk";
+} from "@mu-agent/agent";
+import { SESSION_VERSION } from "@mu-agent/core";
+import { FakeProvider, fakeModel } from "@mu-agent/core/testing";
 import { HELP_TEXT, parseArgs } from "./args.ts";
 import { commandDataText, EXIT, runHeadless } from "./headless.ts";
 import { promptOptionsFromFiles } from "./session-runtime.ts";

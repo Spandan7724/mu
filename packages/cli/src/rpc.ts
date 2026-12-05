@@ -12,8 +12,8 @@ import type {
   Usage,
   UserContent,
   WireAgentEvent,
-} from "@mu/sdk";
-import { loadImageFile, toWireEvent, userContentWithImages } from "@mu/sdk";
+} from "@mu-agent/agent";
+import { loadImageFile, toWireEvent, userContentWithImages } from "@mu-agent/agent";
 import { z } from "zod";
 
 export type RpcOp =

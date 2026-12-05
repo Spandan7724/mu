@@ -1,4 +1,4 @@
-import { type AssistantMessage, StreamingToolArgs } from "@mu/ai";
+import { type AssistantMessage, StreamingToolArgs } from "@mu-agent/ai";
 import type { AgentEvent, StreamDelta } from "./events.ts";
 
 // The event stream as it crosses a process boundary. In process, message_update

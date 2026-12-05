@@ -1,4 +1,4 @@
-import type { ToolResult } from "@mu/core";
+import type { ToolResult } from "@mu-agent/core";
 import type { ActionResult } from "../actions/click.ts";
 import { hostOf, navigateTo } from "../actions/navigate.ts";
 import type { ActionOutcome } from "../actions/types.ts";
