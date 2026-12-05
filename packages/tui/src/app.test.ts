@@ -6439,6 +6439,51 @@ describe("housekeeping rows", () => {
     expect(screen).not.toContain("build step");
   });
 
+  test("in review a running shell is selectable at its started row, not added below", () => {
+    const { app } = harness();
+    app.setWidth(100);
+    const started = (id: string, command: string) => {
+      startCall(app, `b-${id}`, "bash", { command, run_in_background: true });
+      shell(app, id, command);
+      end(app, `b-${id}`, "bash", "started", { taskId: id, command, background: true });
+    };
+    started("task_2", "sleep 30");
+    app.handleEvent({ type: "message_end", message: assistant("Both are running.") });
+    started("task_3", "sleep 40");
+    app.handleEvent({ type: "task_output", taskId: "task_2", chunk: "tests done\n" });
+    const shown = () =>
+      app
+        .renderScreen()
+        .map(stripAnsi)
+        .filter((row) => row.includes("sleep"));
+
+    expect(shown()).toEqual([
+      "    started sleep 30 · background",
+      "    started sleep 40 · background",
+    ]);
+    feed(app, "\u000f");
+    expect(shown()).toEqual([
+      "  › running sleep 30 · task_2 bg",
+      "  ❯ running sleep 40 · task_3 bg",
+    ]);
+    const screen = app.renderScreen().map(stripAnsi);
+    expect(screen.findIndex((row) => row.includes("sleep 30"))).toBeLessThan(
+      screen.findIndex((row) => row.includes("Both are running.")),
+    );
+
+    press(app, "up");
+    press(app, "right");
+    expect(app.renderScreen().map(stripAnsi).join("\n")).toContain("tests done");
+
+    app.handleEvent({ type: "task_exited", taskId: "task_2", exitCode: 0, status: "exited" });
+    expect(shown()).toContain("    started sleep 30 · background");
+    press(app, "escape");
+    expect(shown().slice(0, 2)).toEqual([
+      "    started sleep 30 · background",
+      "    started sleep 40 · background",
+    ]);
+  });
+
   test("shells whose short commands read alike are named in full", () => {
     const { app } = harness();
     app.setWidth(120);

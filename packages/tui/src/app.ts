@@ -517,7 +517,9 @@ interface ActivitySearch {
 
 type TranscriptItem =
   // `tool` spaces the lines like a one-row tool, so consecutive ones sit together.
-  | { kind: "lines"; lines: string[]; tool?: boolean }
+  // `owner` is the background call a `started` row stands for: in review, while it
+  // runs, the row is that call's selectable row.
+  | { kind: "lines"; lines: string[]; tool?: boolean; owner?: string }
   | { kind: "user"; text: string; pending?: boolean; steered?: boolean; note?: string }
   | {
       kind: "assistant";
@@ -665,10 +667,15 @@ interface ConversationView {
         revealAll: boolean;
         selectedId: string | undefined;
         newest: Map<string, number>;
-        blocks: ({ rows: string[]; spacing: Spacing | undefined; selected: boolean } | undefined)[];
+        blocks: (
+          | { rows: string[]; spacing: Spacing | undefined; selected: boolean; owned?: boolean }
+          | undefined
+        )[];
       }
     | undefined;
   selectableDirtyFrom: number | undefined;
+  // How many rows an opened unfinished item may show in review.
+  reviewBodyRows: number;
   streaming: string | undefined;
   // Thinking of the message still streaming, shown as it will be once committed.
   streamingThinking: { index: number; text: string }[];
@@ -716,6 +723,7 @@ function conversationView(
     transcriptDirtyFrom: undefined,
     selectableCache: undefined,
     selectableDirtyFrom: undefined,
+    reviewBodyRows: 0,
     streaming: undefined,
     streamingThinking: [],
     openLiveThinking: new Set(),
@@ -1839,7 +1847,7 @@ export class App {
         newest.set(item.info.toolName, index);
       }
     });
-    const cacheable = !revealAll && selectedId === undefined;
+    const cacheable = !revealAll && selectedId === undefined && this.mode !== "activity";
     if (!cacheable) return this.selectableRows(newest, selectedId, revealAll);
     const cached = this.transcriptCache;
     let from = 0;
@@ -1916,8 +1924,26 @@ export class App {
             ? this.selectedThinking(item, selectedId) !== undefined
             : item.kind === "activity" &&
               (item.id === selectedId || item.tools.some((tool) => tool.id === selectedId)));
+      const owned = this.ownedPending(item);
       let block = index < from ? cache.blocks[index] : undefined;
-      if (!block || block.selected !== selected || (selected && cache.selectedId !== selectedId)) {
+      if (owned) {
+        const lines = this.pendingActivityLines(owned, {
+          selectedId,
+          bodyRows: this.view.reviewBodyRows,
+        });
+        block = {
+          rows: this.toTerminalRows(lines),
+          spacing: { first: "tool", last: "tool", rows: lines.length },
+          selected: false,
+          owned: true,
+        };
+        cache.blocks[index] = block;
+      } else if (
+        !block ||
+        block.owned ||
+        block.selected !== selected ||
+        (selected && cache.selectedId !== selectedId)
+      ) {
         const laid = this.transcriptBlock(item, index, newest, selectedId, revealAll);
         block = {
           rows: laid ? this.toTerminalRows(laid.lines) : [],
@@ -2032,6 +2058,7 @@ export class App {
   // History, then what is still being written, in the order it will commit. An
   // opened unfinished item shows its newest `bodyRows` rows.
   private reviewRows(bodyRows: number): string[] {
+    this.view.reviewBodyRows = bodyRows;
     const selectedId = this.activitySelection;
     const rows = [...this.transcriptRows(selectedId)];
     let previous = this.transcriptTail();
@@ -2117,6 +2144,7 @@ export class App {
       if (drawnTogether.has(pending.toolName) && together(pending)) continue;
       let rows: string[];
       if (review && this.isPendingActivity(pending)) {
+        if (this.ownsStartedRow(pending)) continue;
         rows = this.pendingActivityLines(pending, review);
       } else if (together(pending)) {
         drawnTogether.add(pending.toolName);
@@ -3086,7 +3114,23 @@ export class App {
       depth,
     );
     const row = truncateToWidth(`${MARGIN}${INDENT}${verb} ${subject}${where}`, this.options.width);
-    this.pushTranscript({ kind: "lines", lines: [row], tool: true });
+    this.pushTranscript({ kind: "lines", lines: [row], tool: true, owner: pending.id });
+  }
+
+  // The running background call a `started` row stands for, while review shows it there.
+  private ownedPending(item: TranscriptItem): PendingTool | undefined {
+    if (this.mode !== "activity" || item.kind !== "lines" || item.owner === undefined) {
+      return undefined;
+    }
+    const pending = this.pendingTools.get(item.owner);
+    return pending && this.isPendingActivity(pending) ? pending : undefined;
+  }
+
+  private ownsStartedRow(pending: PendingTool): boolean {
+    return (
+      this.mode === "activity" &&
+      this.transcript.some((item) => item.kind === "lines" && item.owner === pending.id)
+    );
   }
 
   private stoppableBackground(): string | undefined {
@@ -3504,7 +3548,13 @@ export class App {
 
   private activityNodes(): ActivityNode[] {
     const nodes: ActivityNode[] = [];
+    const placed = new Set<string>();
     for (const item of this.transcript) {
+      const owned = this.ownedPending(item);
+      if (owned) {
+        nodes.push({ id: owned.id, pending: owned });
+        placed.add(owned.id);
+      }
       if (item.kind === "tool") nodes.push({ id: item.id, item });
       if (item.kind === "assistant" && this.showThinkingBlocks) {
         for (const index of this.expandableThinking(item)) {
@@ -3530,7 +3580,9 @@ export class App {
       }
     }
     for (const pending of this.pendingTools.values()) {
-      if (this.isPendingActivity(pending)) nodes.push({ id: pending.id, pending });
+      if (this.isPendingActivity(pending) && !placed.has(pending.id)) {
+        nodes.push({ id: pending.id, pending });
+      }
     }
     return nodes;
   }
@@ -3775,7 +3827,11 @@ export class App {
   }
 
   private openActivity(): void {
+    // Review's own order: a running background call sits at its `started` row.
+    const previous = this.mode;
+    this.mode = "activity";
     const nodes = this.activityNodes();
+    this.mode = previous;
     const latest = nodes.at(-1);
     if (this.transcript.length === 0 && nodes.length === 0) return;
     this.activitySelection = latest?.id;
