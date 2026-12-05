@@ -7,7 +7,7 @@ import {
   type ModelInfo,
   userMessage,
 } from "@mu/sdk";
-import { App, RendererRegistry, stripAnsi, styleText, wrapText } from "@mu/tui";
+import { App, RendererRegistry, stripAnsi, styleText, wrapText } from "@mu/tui-app";
 import {
   availableModels,
   formatAuthUrl,

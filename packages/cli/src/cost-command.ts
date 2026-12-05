@@ -1,5 +1,5 @@
 import type { ContextPart, CostReport, Usage, UsageLine } from "@mu/sdk";
-import { AGENT_LABEL, type ColorDepth, type Style, styleText } from "@mu/tui";
+import { AGENT_LABEL, type ColorDepth, type Style, styleText } from "@mu/tui-app";
 
 const SEP = " · ";
 const APPROX = "≈ ";

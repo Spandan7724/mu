@@ -65,7 +65,7 @@ import {
   styleText,
   Terminal,
   terminalRows,
-} from "@mu/tui";
+} from "@mu/tui-app";
 import cliPackage from "../package.json";
 import { agentViewPaths, isProcessAlive, readSessionOwnership } from "./agent-view-store.ts";
 import type { ParsedArgs } from "./args.ts";

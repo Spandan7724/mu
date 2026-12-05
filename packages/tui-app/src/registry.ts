@@ -2,6 +2,15 @@ import type { AgentMessage, CheckpointDiffFile, ToolResultMessage } from "@mu/co
 import type { SubagentDetails, SubagentKind, SubagentProgressUpdate } from "@mu/sdk";
 import { formatBytes } from "@mu/sdk";
 import {
+  highlightCode,
+  renderMarkdown,
+  sanitizeUntrusted,
+  stringWidth,
+  truncateToWidth,
+  wrapLine,
+  wrapText,
+} from "@mu/tui";
+import {
   type DiffLine,
   diffCell,
   diffLinesFromHunks,
@@ -16,8 +25,6 @@ import {
   toolOutputCell,
 } from "./cells.ts";
 import { subagentCheckRenderers, taskCheckRenderers } from "./check-renderers.ts";
-import { renderMarkdown } from "./markdown.ts";
-import { sanitizeUntrusted } from "./sanitize.ts";
 import {
   type ColorDepth,
   GLYPHS,
@@ -27,9 +34,6 @@ import {
   stripAnsi,
   styleText,
 } from "./style.ts";
-import { highlightCode } from "./syntax-highlight.ts";
-import { stringWidth, truncateToWidth } from "./width.ts";
-import { wrapLine, wrapText } from "./wrap.ts";
 
 const COMPACT_OUTPUT_LINES = 5;
 const COMPACT_DIFF_LINES = 9;

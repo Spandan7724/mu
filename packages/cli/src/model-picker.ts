@@ -8,7 +8,7 @@ import {
   providerConfig,
   supportedThinkingLevels,
 } from "@mu/sdk";
-import type { SelectItem } from "@mu/tui";
+import type { SelectItem } from "@mu/tui-app";
 import { accountLoginProviders } from "./login.ts";
 
 export type ModelCredentialSource = "apiKey" | "oauth" | "extension" | "local";

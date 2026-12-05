@@ -6,8 +6,6 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@mu/core": "workspace:*",
-    "highlight.js": "11.11.1",
-    "@mu/sdk": "workspace:*"
+    "highlight.js": "11.11.1"
   }
 }

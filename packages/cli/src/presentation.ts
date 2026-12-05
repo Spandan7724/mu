@@ -7,7 +7,7 @@ import {
   RendererRegistry,
   subagentRenderers,
   type ToolRendererFn,
-} from "@mu/tui";
+} from "@mu/tui-app";
 
 type PresentationProfile = Pick<Profile, "name" | "renderers">;
 

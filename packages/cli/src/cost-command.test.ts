@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { CostReport, Usage } from "@mu/sdk";
-import { stringWidth, stripAnsi } from "@mu/tui";
+import { stringWidth, stripAnsi } from "@mu/tui-app";
 import { renderCostCommand } from "./cost-command.ts";
 
 const usage = (input: number, cacheRead: number, output: number, cost: number): Usage => ({

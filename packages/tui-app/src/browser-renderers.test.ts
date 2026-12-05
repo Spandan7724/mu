@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test";
 import type { ToolResultMessage } from "@mu/core";
+import { InputDecoder, stringWidth } from "@mu/tui";
 import { App } from "./app.ts";
 import { browserRenderers } from "./browser-renderers.ts";
-import { InputDecoder } from "./input.ts";
 import { formatDuration, RendererRegistry, subagentRenderers } from "./registry.ts";
 import { stripAnsi } from "./style.ts";
-import { stringWidth } from "./width.ts";
 
 const ctx = { width: 120, depth: "none" as const };
 const GMAIL = "https://mail.google.com/mail/u/0/#inbox";

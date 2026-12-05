@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { stringWidth, terminalRows } from "@mu/tui";
 import {
   agentCell,
   type CompactionProgressState,
@@ -36,8 +37,6 @@ import {
   stripAnsi,
   styleText,
 } from "./style.ts";
-import { stringWidth } from "./width.ts";
-import { terminalRows } from "./wrap.ts";
 
 // Golden lines are asserted on the *visible* text; colour is left to the eye.
 const plain: RenderContext = { width: 60, depth: "none" };

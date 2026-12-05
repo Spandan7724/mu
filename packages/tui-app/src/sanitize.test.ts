@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { InputDecoder, sanitizeTerminalText, sanitizeUntrusted } from "@mu/tui";
 import { agentCell, checkpointCell, diffCell, errorCell, toolCell, userCell } from "./cells.ts";
 import { approvalOverlay, SelectList } from "./components.ts";
-import { InputDecoder } from "./input.ts";
-import { sanitizeTerminalText, sanitizeUntrusted } from "./sanitize.ts";
 
 const ESC = "\u001b";
 const BEL = "\u0007";

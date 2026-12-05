@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test";
 import type { ToolResultMessage } from "@mu/core";
+import { InputDecoder, stringWidth } from "@mu/tui";
 import { App } from "./app.ts";
-import { InputDecoder } from "./input.ts";
 import { mcpRenderers, summarizeMcpActivity } from "./mcp-renderers.ts";
 import { RendererRegistry, type ToolRenderInfo } from "./registry.ts";
 import { stripAnsi } from "./style.ts";
-import { stringWidth } from "./width.ts";
 
 const ctx = { width: 120, depth: "none" as const };
 

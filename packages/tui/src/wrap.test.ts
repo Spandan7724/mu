@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { renderMarkdown } from "./markdown.ts";
-import { detectColorDepth, hyperlink, stripAnsi, styleText } from "./style.ts";
+import {
+  defineStyleRoles,
+  detectColorDepth,
+  hyperlink,
+  type Style,
+  setTerminalBackground,
+  stripAnsi,
+  styleText,
+} from "./style.ts";
 import { charWidth, graphemes, stringWidth, truncateToWidth } from "./width.ts";
 import { terminalRows, wrapLine, wrapText } from "./wrap.ts";
 
@@ -228,9 +236,23 @@ describe("colour depth", () => {
     expect(styleText("rule", { codeAccent: true }, "ansi16")).toBe("rule");
   });
 
-  test("the session resume label degrades to dim and then to plain text", () => {
-    expect(styleText("resume", { resumeHint: true }, "ansi16")).toContain("[2m");
-    expect(styleText("resume", { resumeHint: true }, "none")).toBe("resume");
+  test("a role an application defines takes its colour per palette and depth", () => {
+    defineStyleRoles({
+      testRole: {
+        dark: { rgb: [1, 2, 3], ansi256: 17, ansi16: "35" },
+        light: { rgb: [4, 5, 6], ansi256: 18 },
+      },
+    });
+    const style = { testRole: true } as Style;
+    expect(styleText("x", style, "truecolor")).toBe("\u001b[38;2;1;2;3mx\u001b[0m");
+    expect(styleText("x", style, "ansi16")).toBe("\u001b[35mx\u001b[0m");
+    setTerminalBackground([255, 255, 255]);
+    try {
+      expect(styleText("x", style, "ansi256")).toBe("\u001b[38;5;18mx\u001b[0m");
+      expect(styleText("x", style, "ansi16")).toBe("x");
+    } finally {
+      setTerminalBackground(undefined);
+    }
   });
 });
 

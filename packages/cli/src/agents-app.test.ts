@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { App, CTRL_C_EXIT_WINDOW_MS, stripAnsi } from "@mu/tui";
+import { App, CTRL_C_EXIT_WINDOW_MS, stripAnsi } from "@mu/tui-app";
 import { createManagedSessionRecord, reduceManagedSession } from "./agent-view-state.ts";
 import { AgentsApp, rendererRegistryForManagedProfile } from "./agents-app.ts";
 

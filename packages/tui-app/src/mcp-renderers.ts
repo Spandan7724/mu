@@ -1,8 +1,7 @@
+import { sanitizeUntrusted, stringWidth, truncateToWidth } from "@mu/tui";
 import { type RenderContext, type ToolCellOptions, toolCell } from "./cells.ts";
 import type { ToolRendererFn, ToolRenderInfo } from "./registry.ts";
-import { sanitizeUntrusted } from "./sanitize.ts";
 import { type ColorDepth, GLYPHS, MARGIN, styleText } from "./style.ts";
-import { stringWidth, truncateToWidth } from "./width.ts";
 
 // Renderers for the built-in skills and MCP extensions' tools. A server's
 // consecutive open, lookups and calls fold into one row that marks each tool it

@@ -14,6 +14,16 @@ import type {
 } from "@mu/core";
 import { INTERRUPTED_TYPE, isInterruption } from "@mu/core";
 import { type ImageContent, imageMarker } from "@mu/sdk";
+import type { InputEvent, Key, RenderFrame } from "@mu/tui";
+import {
+  graphemes,
+  sanitizeUntrusted,
+  stringWidth,
+  stripCitationMarkup,
+  terminalRows,
+  truncateToWidth,
+  wrapText,
+} from "@mu/tui";
 import {
   agentCell,
   type CompactionProgressState,
@@ -46,7 +56,6 @@ import {
   SelectList,
   Spinner,
 } from "./components.ts";
-import type { InputEvent, Key } from "./input.ts";
 import {
   type ActivityKind,
   diffLineCounts,
@@ -58,8 +67,6 @@ import {
   updateSubagentProgress,
   WEB_SEARCH_TOOL,
 } from "./registry.ts";
-import type { RenderFrame } from "./renderer.ts";
-import { sanitizeUntrusted, stripCitationMarkup } from "./sanitize.ts";
 import {
   AGENT_LABEL,
   type ColorDepth,
@@ -80,8 +87,6 @@ import {
   shellWindowTitle,
   type TasksTab,
 } from "./tasks.ts";
-import { graphemes, stringWidth, truncateToWidth } from "./width.ts";
-import { terminalRows, wrapText } from "./wrap.ts";
 
 const COLLAPSE_COMMAND: MenuCommand = {
   label: "collapse",

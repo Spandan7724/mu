@@ -37,7 +37,7 @@ import {
   terminalRows,
   truncateToWidth,
   wrapText,
-} from "@mu/tui";
+} from "@mu/tui-app";
 import cliPackage from "../package.json";
 import { dispatchEnvironment, scopeForCurrentProject } from "./agent-supervisor.ts";
 import { AgentViewClient } from "./agent-view-client.ts";

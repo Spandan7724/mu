@@ -4,8 +4,7 @@ import type {
   CompactionStage,
   Interruption,
 } from "@mu/core";
-import { renderMarkdown } from "./markdown.ts";
-import { sanitizeUntrusted } from "./sanitize.ts";
+import { renderMarkdown, sanitizeUntrusted, stringWidth, truncateToWidth, wrapText } from "@mu/tui";
 import {
   AGENT_INDENT,
   AGENT_LABEL,
@@ -18,8 +17,6 @@ import {
   styleText,
   userBand,
 } from "./style.ts";
-import { stringWidth, truncateToWidth } from "./width.ts";
-import { wrapText } from "./wrap.ts";
 
 export interface RenderContext {
   width: number;

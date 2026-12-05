@@ -29,6 +29,7 @@
         "@mu/profile-coding": "workspace:*",
         "@mu/sdk": "workspace:*",
         "@mu/tui": "workspace:*",
+        "@mu/tui-app": "workspace:*",
       },
       "optionalDependencies": {
         "@mu-agent/ripgrep-darwin-arm64": "0.0.1",
@@ -93,9 +94,16 @@
       "name": "@mu/tui",
       "version": "0.0.1",
       "dependencies": {
+        "highlight.js": "11.11.1",
+      },
+    },
+    "packages/tui-app": {
+      "name": "@mu/tui-app",
+      "version": "0.0.1",
+      "dependencies": {
         "@mu/core": "workspace:*",
         "@mu/sdk": "workspace:*",
-        "highlight.js": "11.11.1",
+        "@mu/tui": "workspace:*",
       },
     },
   },
@@ -141,6 +149,8 @@
     "@mu/sdk": ["@mu/sdk@workspace:packages/sdk"],
 
     "@mu/tui": ["@mu/tui@workspace:packages/tui"],
+
+    "@mu/tui-app": ["@mu/tui-app@workspace:packages/tui-app"],
 
     "@types/bun": ["@types/bun@1.4.4", "", { "dependencies": { "bun-types": "1.4.4" } }, "sha512-9wkRDXUXK124pEnAutE6n/l18j+i9GC5IAHK8TmX/2nlySETmky0OU6yL5U8pW1AoKh++AN9auDCr647BfurjQ=="],
 

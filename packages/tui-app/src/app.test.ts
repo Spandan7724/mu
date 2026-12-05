@@ -3,9 +3,17 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { AgentEvent, AgentMessage, ToolResultMessage } from "@mu/core";
 import { interruptionMessage, userMessage } from "@mu/core";
+import {
+  FullScreenRenderer,
+  InputDecoder,
+  type RenderFrame,
+  stringWidth,
+  Terminal,
+  type TerminalIo,
+  terminalRows,
+} from "@mu/tui";
 import { App, type AppCallbacks, type AppOptions, CTRL_C_EXIT_WINDOW_MS } from "./app.ts";
 import { diffCell, diffLinesFromHunks } from "./cells.ts";
-import { InputDecoder } from "./input.ts";
 import {
   codingRenderers,
   genericRenderer,
@@ -14,11 +22,7 @@ import {
   RendererRegistry,
   subagentRenderers,
 } from "./registry.ts";
-import { FullScreenRenderer, type RenderFrame } from "./renderer.ts";
 import { stripAnsi, styleText, userBandOpen } from "./style.ts";
-import { Terminal, type TerminalIo } from "./terminal.ts";
-import { stringWidth } from "./width.ts";
-import { terminalRows } from "./wrap.ts";
 
 const ESC = "\u001b";
 

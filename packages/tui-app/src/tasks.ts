@@ -1,11 +1,9 @@
 import type { AgentMessage } from "@mu/core";
+import { sanitizeUntrusted, stringWidth, truncateToWidth, wrapText } from "@mu/tui";
 import { formatDuration, type RenderContext } from "./cells.ts";
 import { composerBox } from "./components.ts";
 import type { RendererRegistry, SubagentProgressState } from "./registry.ts";
-import { sanitizeUntrusted } from "./sanitize.ts";
 import { GLYPHS, MARGIN, stripAnsi, styleText } from "./style.ts";
-import { stringWidth, truncateToWidth } from "./width.ts";
-import { wrapText } from "./wrap.ts";
 
 export type TasksTab = "subagents" | "shells";
 

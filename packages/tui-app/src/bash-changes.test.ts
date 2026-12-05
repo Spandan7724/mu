@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { ToolResultMessage } from "@mu/core";
+import { stringWidth } from "@mu/tui";
 import { codingRenderers, RendererRegistry, type ToolRenderInfo } from "./registry.ts";
 import { stripAnsi } from "./style.ts";
-import { stringWidth } from "./width.ts";
 
 const registry = new RendererRegistry();
 registry.registerAll(codingRenderers);

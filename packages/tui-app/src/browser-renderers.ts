@@ -1,3 +1,4 @@
+import { sanitizeUntrusted, truncateToWidth } from "@mu/tui";
 import { type ToolTone, toolCell } from "./cells.ts";
 import {
   codingRenderers,
@@ -5,9 +6,7 @@ import {
   type ToolRendererFn,
   type ToolRenderInfo,
 } from "./registry.ts";
-import { sanitizeUntrusted } from "./sanitize.ts";
 import { type ColorDepth, GLYPHS, INDENT, MARGIN, styleText } from "./style.ts";
-import { truncateToWidth } from "./width.ts";
 
 // Renderers for the browser profile's tools, as data (the TUI does not import the
 // profile). Actions on one page form a visit; a consequential action stands alone

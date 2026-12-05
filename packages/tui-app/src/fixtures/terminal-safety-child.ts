@@ -1,4 +1,4 @@
-import { Terminal } from "../terminal.ts";
+import { Terminal } from "@mu/tui";
 
 const terminal = new Terminal({
   write: (data) => process.stdout.write(`write:${JSON.stringify(data)}\n`),
