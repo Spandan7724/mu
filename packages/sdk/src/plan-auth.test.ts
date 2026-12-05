@@ -47,6 +47,7 @@ describe("coding-plan account authentication", () => {
     }) as typeof fetch;
 
     await loginKimiCoding({
+      app: { name: "notes-app" },
       authFile,
       fetch: fakeFetch,
       now: () => 1_000,
@@ -65,8 +66,10 @@ describe("coding-plan account authentication", () => {
 
   test("stores xAI subscription credentials without adding Anthropic account auth", async () => {
     const authFile = await authPath();
-    const fakeFetch = (async (input: string | URL | Request) => {
+    let deviceBody = "";
+    const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
       if (String(input).endsWith("/device/code")) {
+        deviceBody = String(init?.body);
         return Response.json({
           device_code: "device",
           user_code: "XAI-CODE",
@@ -82,10 +85,11 @@ describe("coding-plan account authentication", () => {
       });
     }) as typeof fetch;
 
-    await loginXai({ authFile, fetch: fakeFetch, now: () => 1_000 });
+    await loginXai({ app: { name: "notes-app" }, authFile, fetch: fakeFetch, now: () => 1_000 });
     const auth = await readAuthFile({ authFile });
     expect(auth.providers.xai?.type).toBe("oauth");
     expect(auth.providers.anthropic).toBeUndefined();
+    expect(new URLSearchParams(deviceBody).get("referrer")).toBe("notes-app");
   });
 
   test("exchanges a GitHub device token for a Copilot request token", async () => {
@@ -135,7 +139,7 @@ describe("coding-plan account authentication", () => {
       });
     }) as typeof fetch;
 
-    await loginGitHubCopilot({ authFile, fetch: fakeFetch });
+    await loginGitHubCopilot({ app: { name: "notes-app" }, authFile, fetch: fakeFetch });
     expect(await createCredentialResolver({ authFile })("github-copilot")).toMatchObject({
       type: "oauth",
       baseUrl: "https://api.individual.githubcopilot.com",
@@ -206,6 +210,7 @@ describe("coding-plan account authentication", () => {
     const authFile = await authPath();
     let displayedUrl = "";
     await loginOpenRouter({
+      app: { name: "notes-app" },
       authFile,
       fetch: (async (_input: string | URL | Request, _init?: RequestInit) =>
         Response.json({ key: "openrouter-key" })) as typeof fetch,
@@ -233,6 +238,7 @@ describe("coding-plan account authentication", () => {
     let displayed = false;
     await expect(
       loginKimiCoding({
+        app: { name: "notes-app" },
         authFile,
         fetch: (async (_input: string | URL | Request, _init?: RequestInit) =>
           Response.json({

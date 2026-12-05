@@ -55,4 +55,19 @@ server.registerResource(
   }),
 );
 
+server.registerResource(
+  "fixture-client",
+  "fixture://client",
+  { description: "The client that connected", mimeType: "application/json" },
+  async (uri) => ({
+    contents: [
+      {
+        uri: uri.href,
+        mimeType: "application/json",
+        text: JSON.stringify(server.server.getClientVersion()),
+      },
+    ],
+  }),
+);
+
 await server.connect(new StdioServerTransport());

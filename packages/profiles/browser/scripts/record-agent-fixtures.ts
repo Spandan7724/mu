@@ -4,7 +4,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getProvider, recordFetch } from "@mu/ai";
 import { createCredentialResolver } from "@mu/sdk";
-import { muAuthFile } from "../../../cli/src/identity.ts";
+import { muAuthStore } from "../../../cli/src/identity.ts";
 import { browserProfile } from "../src/index.ts";
 import { runScenario, SCENARIOS, withFetch } from "../src/testing/agent-scenarios.ts";
 import { tempUserDataDir, testBrowserPath } from "../src/testing/chrome.ts";
@@ -29,7 +29,7 @@ try {
     const provider = withFetch(getProvider(modelRef.split("/")[0] as string), recorder.fetch);
     const started = performance.now();
     const run = await runScenario(scenario, profile, site, provider, modelRef, {
-      getCredentials: createCredentialResolver({ authFile: muAuthFile() }),
+      getCredentials: createCredentialResolver(muAuthStore()),
     });
     const file = join(FIXTURE_DIR, "..", "agent", `${scenario.name}.json`);
     writeFileSync(

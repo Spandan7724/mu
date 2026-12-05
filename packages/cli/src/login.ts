@@ -1,6 +1,7 @@
 import {
   type AuthFile,
   builtinProviderConfigs,
+  type LoginApp,
   listModels,
   loginGitHubCopilot,
   loginKimiCoding,
@@ -11,6 +12,7 @@ import {
 
 export interface AccountLoginOptions {
   authFile: string;
+  app: LoginApp;
   onAuthUrl?: (url: string) => void | Promise<void>;
   onDeviceCode?: (url: string, code: string) => void | Promise<void>;
   signal?: AbortSignal;

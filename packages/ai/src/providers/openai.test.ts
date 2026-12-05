@@ -51,6 +51,7 @@ describe("discoverOpenAICodexModels", () => {
         type: "oauth",
         accessToken: "access",
         accountId: "account",
+        headers: { originator: "notes-app" },
       }),
       fetch: (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
         if (String(input) === CODEX_RELEASE_URL) return Response.json({ version: "9.8.7" });
@@ -101,7 +102,7 @@ describe("discoverOpenAICodexModels", () => {
     expect(requestUrl).toBe("https://chatgpt.com/backend-api/codex/models?client_version=9.8.7");
     expect(requestHeaders.get("authorization")).toBe("Bearer access");
     expect(requestHeaders.get("chatgpt-account-id")).toBe("account");
-    expect(requestHeaders.get("originator")).toBe("mu");
+    expect(requestHeaders.get("originator")).toBe("notes-app");
     expect(discovered?.map((entry) => entry.id)).toEqual(["gpt-new", "gpt-existing"]);
     expect(discovered?.[0]).toMatchObject({
       name: "GPT New",
@@ -630,7 +631,12 @@ describe("streamOpenAI", () => {
         hostedTools: [{ type: "web_search" }],
       },
       {
-        getCredentials: async () => ({ type: "oauth", accessToken: "tok", accountId: "acc" }),
+        getCredentials: async () => ({
+          type: "oauth",
+          accessToken: "tok",
+          accountId: "acc",
+          headers: { originator: "notes-app" },
+        }),
         fetch: replay.fetch,
         maxTokens: 1234,
         sessionId: "session-123",
@@ -640,7 +646,7 @@ describe("streamOpenAI", () => {
     expect(result.stopReason).toBe("end");
     expect(replay.calls[0]?.headers.authorization).toBe("Bearer tok");
     expect(replay.calls[0]?.headers["chatgpt-account-id"]).toBe("acc");
-    expect(replay.calls[0]?.headers.originator).toBe("mu");
+    expect(replay.calls[0]?.headers.originator).toBe("notes-app");
     expect(replay.calls[0]?.headers["openai-beta"]).toBe("responses=experimental");
     expect(replay.calls[0]?.headers["session-id"]).toBe("session-123");
     expect(replay.calls[0]?.headers["x-client-request-id"]).toBe("session-123");
@@ -680,6 +686,7 @@ describe("streamOpenAI", () => {
 
     expect((await stream.result()).stopReason).toBe("end");
     expect(replay.calls[0]?.headers["session-id"]).toBe("x".repeat(64));
+    expect(replay.calls[0]?.headers).not.toHaveProperty("originator");
     expect(JSON.parse(replay.calls[0]?.body ?? "{}").prompt_cache_key).toBe("x".repeat(64));
   });
 

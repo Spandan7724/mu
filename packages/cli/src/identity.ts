@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { AuthStoreOptions, LoginApp } from "@mu/sdk";
 
 // What mu passes to the layers, which carry no product identity of their own.
 export const MU_NAME = "mu";
@@ -11,6 +12,28 @@ export function muHome(home = homedir()): string {
 
 export function muAuthFile(home?: string): string {
   return join(muHome(home), "auth.json");
+}
+
+// "mu" on a 10x5 pixel grid in mu's accent, drawn as runs. A bitmap keeps the mark
+// self-contained: the login page is served off localhost, so no font can be fetched.
+const WORDMARK_PIXELS = [
+  [0, 0, 5, 1],
+  [0, 1, 1, 4],
+  [2, 1, 1, 4],
+  [4, 1, 1, 4],
+  [6, 0, 1, 5],
+  [9, 0, 1, 5],
+  [7, 4, 2, 1],
+];
+
+export const MU_LOGIN_APP: LoginApp = {
+  name: MU_NAME,
+  mark: `<svg viewBox="0 0 10 5" width="90" height="45" fill="#B1F9DF" shape-rendering="crispEdges" role="img" aria-label="mu">${WORDMARK_PIXELS.map(([x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}"/>`).join("")}</svg>`,
+};
+
+// Where mu keeps logins, and the name it signs requests with.
+export function muAuthStore(home?: string): AuthStoreOptions & { app: LoginApp } {
+  return { authFile: muAuthFile(home), app: MU_LOGIN_APP };
 }
 
 export function muSessionsRoot(home?: string): string {

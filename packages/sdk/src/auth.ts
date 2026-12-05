@@ -3,7 +3,7 @@ import { chmod, mkdir, readFile, stat } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { dirname } from "node:path";
 import type { Credential } from "@mu/ai";
-import { authErrorPage, authSuccessPage } from "./auth-page.ts";
+import { authErrorPage, authSuccessPage, type LoginApp } from "./auth-page.ts";
 import { withFileLock, writeFileAtomic } from "./file-lock.ts";
 
 const AUTH_VERSION = 1;
@@ -63,6 +63,9 @@ export interface AuthFile {
 export interface AuthStoreOptions {
   // Where logins are stored, e.g. ~/.myagent/auth.json.
   authFile: string;
+  // The product using the logins; its name goes to OpenAI as `originator` with ChatGPT-plan
+  // requests. Required to log in.
+  app?: LoginApp;
   fetch?: typeof fetch;
   now?: () => number;
   openAiIssuer?: string;
@@ -70,6 +73,7 @@ export interface AuthStoreOptions {
 }
 
 export interface OpenAiLoginOptions extends AuthStoreOptions {
+  app: LoginApp;
   port?: number;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -84,6 +88,7 @@ export interface OpenAiLoginResult {
 }
 
 export interface PlanLoginOptions extends AuthStoreOptions {
+  app: LoginApp;
   signal?: AbortSignal;
   onAuthUrl?: (url: string) => void | Promise<void>;
   onDeviceCode?: (url: string, code: string) => void | Promise<void>;
@@ -389,10 +394,17 @@ async function refreshOpenAi(
   );
 }
 
-function runtimeCredential(stored: StoredPlanOAuth): Credential {
+function runtimeCredential(
+  provider: string,
+  stored: StoredPlanOAuth,
+  options: AuthStoreOptions,
+): Credential {
   return {
     type: "oauth",
     accessToken: stored.accessToken,
+    ...(provider === OPENAI_CODEX_PROVIDER && options.app
+      ? { headers: { originator: options.app.name } }
+      : {}),
     ...(stored.accountId ? { accountId: stored.accountId } : {}),
     ...(stored.baseUrl ? { baseUrl: stored.baseUrl } : {}),
     ...(stored.availableModelIds ? { availableModelIds: stored.availableModelIds } : {}),
@@ -632,7 +644,7 @@ export function createCredentialResolver(
 
     const now = (options.now ?? Date.now)();
     if (storedOAuthIsFresh(provider, stored, now)) {
-      return runtimeCredential(stored);
+      return runtimeCredential(provider, stored, options);
     }
     const activeRefresh = refreshes.get(provider);
     if (activeRefresh) return activeRefresh;
@@ -656,7 +668,7 @@ export function createCredentialResolver(
         return true;
       });
       if (!next) throw new Error(`${provider} login is no longer available`);
-      return runtimeCredential(next);
+      return runtimeCredential(provider, next, options);
     })().finally(() => {
       refreshes.delete(provider);
     });
@@ -695,6 +707,7 @@ function listen(server: Server, port: number): Promise<number> {
 }
 
 async function startCallbackServer(
+  app: LoginApp,
   state: string,
   requestedPort: number | undefined,
   signal: AbortSignal,
@@ -715,13 +728,17 @@ async function startCallbackServer(
       response.setHeader("content-type", "text/html; charset=utf-8");
       if (url.pathname !== "/auth/callback") {
         response.statusCode = 404;
-        response.end(authErrorPage(OPENAI_DISPLAY_NAME, "That page does not exist."));
+        response.end(authErrorPage(app, OPENAI_DISPLAY_NAME, "That page does not exist."));
         return;
       }
       if (url.searchParams.get("state") !== state) {
         response.statusCode = 400;
         response.end(
-          authErrorPage(OPENAI_DISPLAY_NAME, "State mismatch. Return to mu and try again."),
+          authErrorPage(
+            app,
+            OPENAI_DISPLAY_NAME,
+            `State mismatch. Return to ${app.name} and try again.`,
+          ),
         );
         return;
       }
@@ -729,7 +746,9 @@ async function startCallbackServer(
       const code = url.searchParams.get("code");
       if (oauthError || !code) {
         response.statusCode = 400;
-        response.end(authErrorPage(OPENAI_DISPLAY_NAME, "Return to mu and try again."));
+        response.end(
+          authErrorPage(app, OPENAI_DISPLAY_NAME, `Return to ${app.name} and try again.`),
+        );
         if (!settled) {
           settled = true;
           rejectCode(
@@ -738,7 +757,7 @@ async function startCallbackServer(
         }
         return;
       }
-      response.end(authSuccessPage(OPENAI_DISPLAY_NAME));
+      response.end(authSuccessPage(app, OPENAI_DISPLAY_NAME));
       if (!settled) {
         settled = true;
         resolveCode(code);
@@ -786,7 +805,7 @@ export async function loginOpenAI(options: OpenAiLoginOptions): Promise<OpenAiLo
   try {
     callback = options.callbackServer
       ? await options.callbackServer(state, controller.signal)
-      : await startCallbackServer(state, options.port, controller.signal);
+      : await startCallbackServer(options.app, state, options.port, controller.signal);
     const authorize = new URL(`${issuer}/oauth/authorize`);
     authorize.search = new URLSearchParams({
       response_type: "code",
@@ -798,7 +817,7 @@ export async function loginOpenAI(options: OpenAiLoginOptions): Promise<OpenAiLo
       id_token_add_organizations: "true",
       codex_cli_simplified_flow: "true",
       state,
-      originator: "mu",
+      originator: options.app.name,
     }).toString();
     await options.onAuthUrl?.(authorize.toString());
     const code = await callback.callback;
@@ -991,7 +1010,7 @@ export async function loginXai(options: PlanLoginOptions): Promise<PlanLoginResu
   const device = await deviceAuthorization(options, "xAI", "https://auth.x.ai/oauth2/device/code", {
     client_id: clientId,
     scope: "openid profile email offline_access grok-cli:access api:access",
-    referrer: "mu",
+    referrer: options.app.name,
   });
   const verificationUrl =
     typeof device.verification_uri_complete === "string"
@@ -1097,6 +1116,7 @@ export async function loginGitHubCopilot(options: PlanLoginOptions): Promise<Pla
 }
 
 async function startBrowserCodeServer(
+  app: LoginApp,
   provider: string,
   signal?: AbortSignal,
 ): Promise<PlanLoginCallbackServer> {
@@ -1113,21 +1133,21 @@ async function startBrowserCodeServer(
     response.setHeader("content-type", "text/html; charset=utf-8");
     if (url.pathname !== path) {
       response.statusCode = 404;
-      response.end(authErrorPage(provider, "That page does not exist."));
+      response.end(authErrorPage(app, provider, "That page does not exist."));
       return;
     }
     const error = url.searchParams.get("error");
     const authorizationCode = url.searchParams.get("code");
     if (error || !authorizationCode) {
       response.statusCode = 400;
-      response.end(authErrorPage(provider, "Authorization was not completed."));
+      response.end(authErrorPage(app, provider, "Authorization was not completed."));
       if (!settled) {
         settled = true;
         rejectCode(new Error(`${provider} login failed: ${error ?? "missing authorization code"}`));
       }
       return;
     }
-    response.end(authSuccessPage(provider));
+    response.end(authSuccessPage(app, provider));
     if (!settled) {
       settled = true;
       resolveCode(authorizationCode);
@@ -1159,7 +1179,7 @@ export async function loginOpenRouter(options: PlanLoginOptions): Promise<PlanLo
   const codes = pkce();
   const callback = options.callbackServer
     ? await options.callbackServer("OpenRouter", options.signal)
-    : await startBrowserCodeServer("OpenRouter", options.signal);
+    : await startBrowserCodeServer(options.app, "OpenRouter", options.signal);
   try {
     const authorize = new URL("https://openrouter.ai/auth");
     authorize.search = new URLSearchParams({

@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getProvider } from "@mu/ai";
 import { createCredentialResolver } from "@mu/sdk";
-import { muAuthFile } from "../../../cli/src/identity.ts";
+import { muAuthStore } from "../../../cli/src/identity.ts";
 import { formatResults, type RunMetrics, runTask, TASKS } from "../src/evals/live.ts";
 import { tempUserDataDir, testBrowserPath } from "../src/testing/chrome.ts";
 import { startFixtureSite } from "../src/testing/fixture-site.ts";
@@ -41,7 +41,7 @@ mkdirSync(dirname(out), { recursive: true });
 
 const site = startFixtureSite();
 const provider = getProvider(modelRef.split("/")[0] as string);
-const getCredentials = createCredentialResolver({ authFile: muAuthFile() });
+const getCredentials = createCredentialResolver(muAuthStore());
 const results: RunMetrics[] = [];
 const skipped: string[] = [];
 try {

@@ -14,6 +14,7 @@ import {
   skillRoots,
   skillsExtension,
 } from "@mu/sdk";
+import cliPackage from "../package.json";
 import { readSkillStates } from "./config.ts";
 import { MU_FOLDER, MU_MCP_SETUP_HINT, MU_NAME, muHome, muMcpCacheDir } from "./identity.ts";
 
@@ -85,6 +86,7 @@ export async function loadBuiltInExtensions(
   const logStart = host.logs.length;
   await host.register(
     mcpExtension({
+      client: { name: MU_NAME, version: cliPackage.version },
       servers: config.servers,
       shadowed: config.shadowed,
       errors: config.errors,

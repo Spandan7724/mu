@@ -90,7 +90,13 @@ import { transcriptExportCommand } from "./export-command.ts";
 import { FileMentions } from "./file-mentions.ts";
 import { forkedNotice, forkPickerItems, isForkedCommandData } from "./fork-picker.ts";
 import { observeGitBranch } from "./git-branch.ts";
-import { MU_FATAL_LABEL, MU_FOLDER, MU_SUBAGENTS_HEADING, muAuthFile } from "./identity.ts";
+import {
+  MU_FATAL_LABEL,
+  MU_FOLDER,
+  MU_SUBAGENTS_HEADING,
+  muAuthFile,
+  muAuthStore,
+} from "./identity.ts";
 import { clipboardToolHint, pastedImagePaths, readClipboardImage } from "./image-input.ts";
 import {
   type AccountLoginProvider,
@@ -1744,7 +1750,7 @@ export async function runInteractive(
     loginController = controller;
     try {
       await provider.login({
-        authFile: muAuthFile(),
+        ...muAuthStore(),
         signal: controller.signal,
         onDeviceCode: (_url, code) => {
           commitLines([`  device code · ${code}`]);

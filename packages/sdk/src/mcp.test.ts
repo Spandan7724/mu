@@ -52,6 +52,7 @@ async function host(
   activeHosts.push(instance);
   await instance.register(
     mcpExtension({
+      client: { name: "notes-app", version: "1.2.3" },
       servers,
       cacheDir: join(root, "catalog"),
       userFile: join(root, "config.json"),
@@ -132,6 +133,12 @@ describe("MCP open exposure", () => {
       signal(),
     );
     expect(text(read?.content)).toContain("fixture resource body");
+    const client = await call?.execute(
+      "4b",
+      { server: "fixture", tool: "resources/read", arguments: { uri: "fixture://client" } },
+      signal(),
+    );
+    expect(text(client?.content)).toContain('{"name":"notes-app","version":"1.2.3"}');
 
     const unknown = await call?.execute(
       "5",

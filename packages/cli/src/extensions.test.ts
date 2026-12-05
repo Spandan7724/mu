@@ -71,6 +71,12 @@ describe("CLI built-in extensions", () => {
           ),
         ),
       ).toContain("/mcp approve repo");
+      const client = await call?.execute(
+        "c-client",
+        { server: "mine", tool: "resources/read", arguments: { uri: "fixture://client" } },
+        signal,
+      );
+      expect(text(client)).toContain('"name":"mu"');
       const listing = await loaded.host.commands.get("mcp")?.run({
         args: "",
         inject: () => {},

@@ -125,7 +125,7 @@ export {
   saveApiKey,
   storedAuthProviders,
 } from "./auth.ts";
-export type { AuthPageOptions } from "./auth-page.ts";
+export type { AuthPageOptions, LoginApp } from "./auth-page.ts";
 export { authErrorPage, authSuccessPage, renderAuthPage } from "./auth-page.ts";
 export type { Budget, BudgetBreach } from "./budget.ts";
 export { checkBudget, totalTokens } from "./budget.ts";

@@ -156,6 +156,7 @@ describe("OpenAI account login", () => {
     const authFile = await authPath();
     const exchange: { code: string | null } = { code: null };
     await loginOpenAI({
+      app: { name: "notes-app" },
       authFile,
       port: 0,
       onAuthUrl: completeLocalCallback,
@@ -191,6 +192,7 @@ describe("OpenAI account login", () => {
     }) as typeof fetch;
 
     const result = await loginOpenAI({
+      app: { name: "notes-app" },
       authFile,
       fetch: tokenFetch,
       callbackServer: async (state) => {
@@ -210,7 +212,7 @@ describe("OpenAI account login", () => {
     expect(authorize?.origin).toBe("https://auth.openai.com");
     expect(authorize?.pathname).toBe("/oauth/authorize");
     expect(authorize?.searchParams.get("code_challenge_method")).toBe("S256");
-    expect(authorize?.searchParams.get("originator")).toBe("mu");
+    expect(authorize?.searchParams.get("originator")).toBe("notes-app");
     expect(authorize?.searchParams.get("redirect_uri")).toBe("http://localhost:1455/auth/callback");
     expect(authorize?.searchParams.get("state")).toBe(callbackState);
     expect(tokenBody?.get("grant_type")).toBe("authorization_code");
@@ -258,6 +260,7 @@ describe("OpenAI account login", () => {
     }) as typeof fetch;
 
     await loginOpenAI({
+      app: { name: "notes-app" },
       authFile,
       fetch: tokenFetch,
       now: () => now,
@@ -277,7 +280,11 @@ describe("OpenAI account login", () => {
       accountId: "account-123",
     });
     expect(refreshCalls).toBe(1);
+    expect(first).not.toHaveProperty("headers");
     expect(await resolver("openai-codex")).toEqual(first);
+    const named = createCredentialResolver({ authFile, app: { name: "notes-app" } });
+    expect(await named("openai-codex")).toMatchObject({ headers: { originator: "notes-app" } });
+    expect(await named("openai")).toEqual({ type: "apiKey", apiKey: "sk-direct" });
     const stored = await readAuthFile({ authFile });
     expect(stored.activeProvider).toBe("openai");
     expect(stored.providers.openai).toEqual({ type: "apiKey", apiKey: "sk-direct" });

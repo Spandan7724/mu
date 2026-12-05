@@ -162,6 +162,8 @@ interface ServerState {
 }
 
 export interface McpExtensionOptions {
+  // How the application introduces itself to servers.
+  client: { name: string; version: string };
   servers: McpServerSpec[];
   shadowed?: McpServerSpec[];
   errors?: McpConfigReport["errors"];
@@ -305,7 +307,7 @@ export function mcpExtension(options: McpExtensionOptions): Extension {
       }
       const timeout = spec.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS;
       const attempt = async (fallbackSse: boolean) => {
-        const client = new Client({ name: "mu", version: "0.2" });
+        const client = new Client(options.client);
         const transport = makeTransport(expanded.transport, fallbackSse);
         state.starting = transport;
         try {

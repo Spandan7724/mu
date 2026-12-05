@@ -10,7 +10,7 @@ import { HELP_TEXT, parseArgs } from "./args.ts";
 import { runBrowserClose, runBrowserLogin, runBrowserStatus } from "./browser-command.ts";
 import { loadUserConfig } from "./config.ts";
 import { EXIT, runHeadless } from "./headless.ts";
-import { muAuthFile } from "./identity.ts";
+import { muAuthStore } from "./identity.ts";
 import { runInteractive } from "./interactive.ts";
 import {
   initializeModelCatalog,
@@ -82,7 +82,7 @@ async function main(): Promise<number> {
     args.mode === "agents-worker"
   ) {
     modelCatalog = await initializeModelCatalog({
-      getCredentials: createCredentialResolver({ authFile: muAuthFile() }),
+      getCredentials: createCredentialResolver(muAuthStore()),
     });
     const configured = args.model ?? (await loadUserConfig()).model;
     const needsConfiguredModel =

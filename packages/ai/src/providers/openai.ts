@@ -166,7 +166,7 @@ export async function discoverOpenAICodexModels(
       accept: "application/json",
       authorization: `Bearer ${credential.accessToken}`,
       "chatgpt-account-id": credential.accountId,
-      originator: "mu",
+      ...credential.headers,
     },
     ...(options.signal ? { signal: options.signal } : {}),
   });
@@ -210,7 +210,7 @@ function resolveAuthMode(
       headers: {
         authorization: `Bearer ${credential.accessToken}`,
         "chatgpt-account-id": credential.accountId,
-        originator: "mu",
+        ...credential.headers,
         "openai-beta": "responses=experimental",
         ...(sessionId
           ? {
