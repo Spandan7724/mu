@@ -17,7 +17,6 @@ import {
   composerBox,
   composerContentWidth,
   composerRule,
-  detectColorDepth,
   detectTerminalBackground,
   Editor,
   FullScreenRenderer,
@@ -51,7 +50,7 @@ import type { ParsedArgs } from "./args.ts";
 import { loadUserConfig, resolveCliModel, saveShowThinking, showThinkingChoice } from "./config.ts";
 import { isCostReport, renderCostCommand } from "./cost-command.ts";
 import { FileMentions } from "./file-mentions.ts";
-import { MU_FATAL_LABEL, muAuthFile } from "./identity.ts";
+import { MU_FATAL_LABEL, muAuthFile, muBackgroundOverride, muColorDepth } from "./identity.ts";
 import {
   formatSubagentsOutput,
   renderCheckpointCommand,
@@ -601,7 +600,7 @@ export async function runAgentView(
     providers: {},
   }));
   const selectableModels = modelPickerItems(new ExtensionHost(), auth.providers);
-  const depth = detectColorDepth();
+  const depth = muColorDepth();
   const renderer = new FullScreenRenderer(terminal);
   const client = new AgentViewClient({ scope: scopeForCurrentProject(cwd), cwd });
   await client.connect();
@@ -990,7 +989,12 @@ export async function runAgentView(
   const backgroundProbe =
     depth === "none"
       ? undefined
-      : await detectTerminalBackground(process.env, nodeBackgroundProbeIo());
+      : await detectTerminalBackground(
+          process.env,
+          nodeBackgroundProbeIo(),
+          undefined,
+          muBackgroundOverride(),
+        );
   setTerminalBackground(backgroundProbe?.background);
   terminal.setTitle(`mu agents - ${basename(cwd) || cwd}`);
   if (options.initialSessionId) await openAttachment(options.initialSessionId);

@@ -48,7 +48,6 @@ import {
   type ConversationSource,
   CTRL_C_EXIT_WINDOW_MS,
   checkpointCell,
-  detectColorDepth,
   detectTerminalBackground,
   diffCell,
   diffLinesFromHunks,
@@ -96,6 +95,8 @@ import {
   MU_SUBAGENTS_HEADING,
   muAuthFile,
   muAuthStore,
+  muBackgroundOverride,
+  muColorDepth,
 } from "./identity.ts";
 import { clipboardToolHint, pastedImagePaths, readClipboardImage } from "./image-input.ts";
 import {
@@ -378,7 +379,7 @@ export async function runInteractive(
   let sessionResumable = Boolean(args.resumeSessionId);
 
   const registry = createRendererRegistry(profile, extensions.renderers, process.cwd());
-  const depth = detectColorDepth();
+  const depth = muColorDepth();
   let app: App;
   const renderer = new FullScreenRenderer(terminal);
   let stopGitBranch = () => {};
@@ -1925,7 +1926,12 @@ export async function runInteractive(
   const backgroundProbe =
     depth === "none"
       ? undefined
-      : await detectTerminalBackground(process.env, nodeBackgroundProbeIo());
+      : await detectTerminalBackground(
+          process.env,
+          nodeBackgroundProbeIo(),
+          undefined,
+          muBackgroundOverride(),
+        );
   setTerminalBackground(backgroundProbe?.background);
   terminal.setTitle(formatTerminalTitle(process.cwd()));
   stopGitBranch = await observeGitBranch(process.cwd(), (branch) => {

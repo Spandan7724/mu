@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { authSuccessPage } from "@mu/sdk";
-import { MU_LOGIN_APP, muAuthStore, muMcpCacheDir, muSessionsRoot } from "./identity.ts";
+import {
+  MU_LOGIN_APP,
+  muAuthStore,
+  muColorDepth,
+  muMcpCacheDir,
+  muSessionsRoot,
+} from "./identity.ts";
 
 describe("mu's identity for the layers", () => {
   test("mu keeps its folder under the home directory", () => {
@@ -11,6 +17,12 @@ describe("mu's identity for the layers", () => {
     });
     expect(muSessionsRoot("/h")).toBe(join("/h", ".mu", "sessions"));
     expect(muMcpCacheDir("/h")).toBe(join("/h", ".mu", "mcp", "catalog"));
+  });
+
+  test("MU_FORCE_COLOR sets the colour depth; NO_COLOR still wins", () => {
+    expect(muColorDepth({ MU_FORCE_COLOR: "ansi256", TERM: "xterm" })).toBe("ansi256");
+    expect(muColorDepth({ MU_FORCE_COLOR: "ansi256", NO_COLOR: "1" })).toBe("none");
+    expect(muColorDepth({ TERM: "xterm" })).toBe("ansi16");
   });
 
   test("the login page carries mu's name and wordmark in its accent", () => {

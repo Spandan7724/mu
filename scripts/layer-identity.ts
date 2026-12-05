@@ -37,13 +37,6 @@ export const ALLOWLIST: Allowed[] = [
   { file: "packages/sdk/src/mcp-config.ts", rule: "bun", contains: "Bun.TOML", reason: "L1.7" },
   { file: "packages/sdk/src/shell-hooks.ts", rule: "bun", contains: "Bun.", reason: "L1.7" },
   { file: "packages/sdk/src/skills.ts", rule: "bun", contains: "Bun.YAML", reason: "L1.7" },
-  { file: "packages/tui/src/style.ts", rule: "env", contains: "MU_FORCE_COLOR", reason: "L1.6" },
-  {
-    file: "packages/tui/src/terminal-background.ts",
-    rule: "env",
-    contains: "MU_BACKGROUND",
-    reason: "L1.6",
-  },
 ];
 
 const NAME = /(^|[^\w@/-])\.?mu(?![\w-])/i;

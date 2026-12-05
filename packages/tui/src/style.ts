@@ -1,11 +1,14 @@
 export type ColorDepth = "truecolor" | "ansi256" | "ansi16" | "none";
 
+// `force` is the application's own override (e.g. from its environment variable); NO_COLOR
+// still wins over it.
 export function detectColorDepth(
   env: Record<string, string | undefined> = process.env,
   platform: NodeJS.Platform = process.platform,
+  force?: ColorDepth,
 ): ColorDepth {
   if (env.NO_COLOR !== undefined && env.NO_COLOR !== "") return "none";
-  if (env.MU_FORCE_COLOR) return env.MU_FORCE_COLOR as ColorDepth;
+  if (force) return force;
   const colorterm = env.COLORTERM ?? "";
   if (/truecolor|24bit/i.test(colorterm)) return "truecolor";
   // Windows Terminal never sets COLORTERM but is always truecolor-capable.

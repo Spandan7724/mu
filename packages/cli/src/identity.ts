@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AuthStoreOptions, LoginApp } from "@mu/sdk";
+import { type ColorDepth, detectColorDepth } from "@mu/tui";
 
 // What mu passes to the layers, which carry no product identity of their own.
 export const MU_NAME = "mu";
@@ -51,3 +52,13 @@ export const MU_MCP_SETUP_HINT =
   "Add them under mcpServers in ~/.mu/config.json or .mu/config.json; servers configured for Claude Code, Codex, Cursor, opencode, Gemini and VS Code are picked up automatically.";
 export const MU_TRANSCRIPT = { title: "Mu chat transcript", assistantLabel: "Mu" } as const;
 export const MU_FATAL_LABEL = "mu crashed";
+
+// MU_FORCE_COLOR overrides colour detection (NO_COLOR still wins).
+export function muColorDepth(env: Record<string, string | undefined> = process.env): ColorDepth {
+  return detectColorDepth(env, process.platform, (env.MU_FORCE_COLOR || undefined) as ColorDepth);
+}
+
+// MU_BACKGROUND: light, dark or #rrggbb, for terminals that answer wrongly or not at all.
+export function muBackgroundOverride(env: Record<string, string | undefined> = process.env) {
+  return env.MU_BACKGROUND;
+}

@@ -21,10 +21,10 @@ export function parseBackgroundReply(text: string): RGB | undefined {
   ) as unknown as RGB;
 }
 
-// MU_BACKGROUND (`light`, `dark` or `#rrggbb`) overrides detection for terminals
-// that answer wrongly or not at all.
-export function backgroundOverride(env: Record<string, string | undefined>): RGB | undefined {
-  const value = env.MU_BACKGROUND?.trim().toLowerCase();
+// An application's override (`light`, `dark` or `#rrggbb`) for terminals that answer
+// wrongly or not at all.
+export function backgroundOverride(override: string | undefined): RGB | undefined {
+  const value = override?.trim().toLowerCase();
   if (!value) return undefined;
   if (value === "light") return LIGHT;
   if (value === "dark") return DARK;
@@ -99,8 +99,9 @@ export async function detectTerminalBackground(
   env: Record<string, string | undefined>,
   io: BackgroundProbeIo,
   timeoutMs?: number,
+  overrideValue?: string,
 ): Promise<BackgroundProbe> {
-  const override = backgroundOverride(env);
+  const override = backgroundOverride(overrideValue);
   if (override) return { background: override, leftover: "" };
   const probe = await probeTerminalBackground(io, timeoutMs);
   return { background: probe.background ?? backgroundFromColorFgBg(env), leftover: probe.leftover };

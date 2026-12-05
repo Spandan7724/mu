@@ -39,12 +39,12 @@ describe("terminal background", () => {
     expect(parseBackgroundReply(DA1)).toBeUndefined();
   });
 
-  test("MU_BACKGROUND overrides with light, dark or a hex colour", () => {
-    expect(backgroundOverride({ MU_BACKGROUND: "light" })).toEqual([250, 250, 250]);
-    expect(backgroundOverride({ MU_BACKGROUND: "Dark" })).toEqual([24, 24, 27]);
-    expect(backgroundOverride({ MU_BACKGROUND: "#fdf6e3" })).toEqual([253, 246, 227]);
-    expect(backgroundOverride({ MU_BACKGROUND: "solarized" })).toBeUndefined();
-    expect(backgroundOverride({})).toBeUndefined();
+  test("an override is light, dark or a hex colour", () => {
+    expect(backgroundOverride("light")).toEqual([250, 250, 250]);
+    expect(backgroundOverride("Dark")).toEqual([24, 24, 27]);
+    expect(backgroundOverride("#fdf6e3")).toEqual([253, 246, 227]);
+    expect(backgroundOverride("solarized")).toBeUndefined();
+    expect(backgroundOverride(undefined)).toBeUndefined();
   });
 
   test("COLORFGBG names light backgrounds by palette index 7 or 15", () => {
@@ -74,10 +74,13 @@ describe("terminal background", () => {
 
   test("detection prefers the override, then the answer, then COLORFGBG", async () => {
     const silent = fakeTerminal([DA1]);
-    expect((await detectTerminalBackground({ MU_BACKGROUND: "light" }, silent)).background).toEqual(
-      [250, 250, 250],
-    );
+    expect((await detectTerminalBackground({}, silent, undefined, "light")).background).toEqual([
+      250, 250, 250,
+    ]);
     expect(silent.written).toEqual([]);
+    const ignored = fakeTerminal([DA1]);
+    await detectTerminalBackground({ MU_BACKGROUND: "light" }, ignored);
+    expect(ignored.written).not.toEqual([]);
     expect(
       (
         await detectTerminalBackground(

@@ -220,6 +220,14 @@ describe("colour depth", () => {
     expect(detectColorDepth({}, "win32")).toBe("ansi16");
   });
 
+  test("the application's override wins over detection, NO_COLOR over both", () => {
+    expect(detectColorDepth({ TERM: "xterm" }, "linux", "truecolor")).toBe("truecolor");
+    expect(detectColorDepth({ NO_COLOR: "1" }, "linux", "truecolor")).toBe("none");
+    expect(detectColorDepth({ MU_FORCE_COLOR: "truecolor", TERM: "xterm" }, "linux")).toBe(
+      "ansi16",
+    );
+  });
+
   test("Windows Terminal sessions are truecolor regardless of TERM", () => {
     expect(detectColorDepth({ WT_SESSION: "abc" }, "win32")).toBe("truecolor");
   });
