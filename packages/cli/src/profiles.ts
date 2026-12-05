@@ -64,10 +64,12 @@ export function profileOptionsFromArgs(
 export async function sessionStoreForProfile(
   profile: Profile,
   root?: string,
+  claim?: (sessionId: string) => Promise<void>,
 ): Promise<FileSessionStore> {
   const scope = await profile.scope?.();
   return new FileSessionStore({
     ...(root ? { root } : {}),
     ...(scope ? { scope } : {}),
+    ...(claim ? { claim } : {}),
   });
 }

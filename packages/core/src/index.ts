@@ -132,10 +132,13 @@ export type { NewTreeEntry, SessionEntry, SessionStore, TreeEntry } from "./sess
 export {
   isTreeEntry,
   MemorySessionStore,
+  migrateSession,
   newEntryId,
   parseEntry,
   parseSession,
+  SESSION_MIGRATIONS,
   SESSION_VERSION,
+  type SessionMigration,
   SessionTree,
   serializeEntry,
   serializeSession,

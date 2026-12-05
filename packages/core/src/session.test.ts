@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { customMessage, userMessage } from "./messages.ts";
 import {
   MemorySessionStore,
+  migrateSession,
   parseSession,
   SESSION_VERSION,
+  type SessionMigration,
   SessionTree,
   serializeSession,
 } from "./session.ts";
@@ -436,5 +438,86 @@ describe("MemorySessionStore", () => {
     expect(await store.delete("s1")).toBe(true);
     expect(await store.delete("s1")).toBe(false);
     expect(await store.list()).toEqual([]);
+  });
+});
+
+// Written as mu 0.3.x writes version 1 files, one line per entry type. Frozen:
+// when the format changes, this must still load (through migrations).
+const V1_FILE = [
+  `{"type":"session","version":1,"id":"v1","createdAt":"2026-11-01T00:00:00.000Z","profile":"general","environment":{"scope":"x"},"title":"old","forkedFrom":{"sessionId":"v0","entryId":null}}`,
+  `{"type":"message","id":"e1","parentId":null,"message":{"role":"user","content":[{"type":"text","text":"hi"},{"type":"image","mimeType":"image/png","data":"AAAA"}],"timestamp":1}}`,
+  `{"type":"message","id":"e2","parentId":"e1","message":{"role":"assistant","content":[{"type":"thinking","thinking":"t","signature":"sig"},{"type":"webSearch","id":"w1","status":"completed","action":{"type":"search","query":"q"}},{"type":"text","text":"ok","citations":[{"url":"https://example.com"}]},{"type":"toolCall","id":"c1","name":"echo","arguments":{"x":1}}],"model":"fake/fake-1","usage":{"inputTokens":1,"outputTokens":1,"cacheReadTokens":0,"cacheWriteTokens":0,"costUsd":0.01},"stopReason":"toolUse","timestamp":2}}`,
+  `{"type":"message","id":"e3","parentId":"e2","message":{"role":"toolResult","toolCallId":"c1","toolName":"echo","content":[{"type":"text","text":"long output"}],"isError":false,"retention":{"key":"k","summary":"s"},"timestamp":3},"checkpointRef":"ref1"}`,
+  `{"type":"checkpoint","id":"e4","parentId":"e3","beforeEntryId":"e1","checkpointRef":"ref1","checkpointAfterRef":"ref2","label":"turn"}`,
+  `{"type":"microcompaction","id":"e5","parentId":"e4","replacements":[{"entryId":"e3","message":{"role":"toolResult","toolCallId":"c1","toolName":"echo","content":[{"type":"text","text":"[cleared]"}],"isError":false,"evicted":true,"timestamp":3}}]}`,
+  `{"type":"settings-change","id":"e6","parentId":"e5","model":"fake/fake-2","thinkingLevel":"high"}`,
+  `{"type":"custom","id":"e7","parentId":"e6","customType":"note","data":{"any":true}}`,
+  `{"type":"message","id":"e8","parentId":"e7","message":{"role":"custom","customType":"context","content":[{"type":"text","text":"ctx"}],"display":false,"timestamp":4}}`,
+  `{"type":"compaction-attempt","id":"e9","parentId":"e8","status":"failed","trigger":"threshold","model":"fake/fake-2","compactorModel":"fake/fake-2","timestamp":5,"usage":{"inputTokens":2,"outputTokens":0,"cacheReadTokens":0,"cacheWriteTokens":0}}`,
+  `{"type":"compaction","id":"e10","parentId":"e9","summary":"earlier work","firstKeptEntryId":"e8","preservedEntryIds":["e1"],"timestamp":6,"trigger":"manual","contextTokensBefore":10,"contextTokensAfter":4,"model":"fake/fake-2","compactorModel":"fake/fake-2","windowNumber":1,"strategy":"summary-tail","keptTokens":2,"toolResultsCleared":1,"usage":{"inputTokens":3,"outputTokens":1,"cacheReadTokens":0,"cacheWriteTokens":0}}`,
+  `{"type":"message","id":"e11","parentId":"e10","message":{"role":"assistant","content":[{"type":"text","text":"after"}],"model":"fake/fake-2","usage":{"inputTokens":1,"outputTokens":1,"cacheReadTokens":0,"cacheWriteTokens":0},"stopReason":"end","timestamp":7}}`,
+].join("\n");
+
+describe("session versions", () => {
+  test("a version 1 file with every entry type loads", () => {
+    const tree = SessionTree.fromJsonl(V1_FILE);
+    expect(tree.header?.version).toBe(SESSION_VERSION);
+    expect(tree.header?.forkedFrom).toEqual({ sessionId: "v0", entryId: null });
+    expect(tree.all()).toHaveLength(12);
+    expect(tree.head).toBe("e11");
+    const visible = tree.messagesAt();
+    expect(visible.map((message) => message.role)).toEqual([
+      "custom",
+      "user",
+      "custom",
+      "assistant",
+    ]);
+    expect(JSON.stringify(visible[0])).toContain("earlier work");
+  });
+
+  test("a file from a newer mu is refused, not misread", () => {
+    const newer = V1_FILE.replace('"version":1', `"version":${SESSION_VERSION + 1}`);
+    expect(() => SessionTree.fromJsonl(newer)).toThrow("written by a newer mu");
+    for (const bad of ['"version":0', '"version":1.5', '"version":"1"']) {
+      expect(() => SessionTree.fromJsonl(V1_FILE.replace('"version":1', bad))).toThrow(
+        "Invalid session version",
+      );
+    }
+  });
+
+  test("migrations run in order from the file's version to the current one", () => {
+    const ran: number[] = [];
+    const migrations: SessionMigration[] = [
+      {
+        from: 2,
+        migrate(lines) {
+          ran.push(2);
+          for (const line of lines) if (line.type === "message") line.renamed = line.legacy;
+        },
+      },
+      {
+        from: 1,
+        migrate(lines) {
+          ran.push(1);
+          for (const line of lines) if (line.type === "message") line.legacy = "v1";
+        },
+      },
+    ];
+    const lines = V1_FILE.split("\n").map((line) => JSON.parse(line));
+    migrateSession(lines, migrations, 3);
+    expect(ran).toEqual([1, 2]);
+    expect(lines[0].version).toBe(3);
+    expect(lines[1].renamed).toBe("v1");
+
+    const current = V1_FILE.split("\n").map((line) => JSON.parse(line));
+    migrateSession(current, migrations, 1);
+    expect(current[1].legacy).toBeUndefined();
+  });
+
+  test("a gap in the migration chain is an error", () => {
+    const lines = V1_FILE.split("\n").map((line) => JSON.parse(line));
+    expect(() => migrateSession(lines, [{ from: 1, migrate() {} }], 3)).toThrow(
+      "No migration for session version 2",
+    );
   });
 });

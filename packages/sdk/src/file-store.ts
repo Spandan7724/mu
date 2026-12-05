@@ -20,6 +20,9 @@ export interface FileSessionStoreOptions {
   root?: string;
   // Sub-directory grouping sessions (profiles derive this from their environment).
   scope?: string;
+  // Runs before each write to a session's file; a rejection fails the save and
+  // leaves the file untouched. Surfaces use it to hold one writer per session.
+  claim?: (sessionId: string) => Promise<void>;
 }
 
 const HEADER_CHUNK_BYTES = 64 * 1024;
@@ -61,10 +64,12 @@ export class FileSessionStore implements SessionStore {
   // What this store last left in each file, to tell an append from a rewrite.
   private readonly written = new Map<string, { hashes: string[]; size: number }>();
   private readonly queue = new Map<string, Promise<void>>();
+  private readonly claim: ((sessionId: string) => Promise<void>) | undefined;
 
   constructor(options: FileSessionStoreOptions = {}) {
     this.root = options.root ?? join(homedir(), ".mu", "sessions");
     this.dir = options.scope ? join(this.root, options.scope) : this.root;
+    this.claim = options.claim;
   }
 
   private encoded(sessionId: string): string {
@@ -138,7 +143,10 @@ export class FileSessionStore implements SessionStore {
     const lines = tree.all().map(serializeEntry);
     const next = (this.queue.get(path) ?? Promise.resolve())
       .catch(() => {})
-      .then(() => this.write(path, lines));
+      .then(async () => {
+        await this.claim?.(sessionId);
+        await this.write(path, lines);
+      });
     this.queue.set(path, next);
     void next
       .catch(() => {})

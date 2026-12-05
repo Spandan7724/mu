@@ -67,7 +67,7 @@ import {
   terminalRows,
 } from "@mu/tui-app";
 import cliPackage from "../package.json";
-import { agentViewPaths, isProcessAlive, readSessionOwnership } from "./agent-view-store.ts";
+import { SessionBusyError } from "./agent-view-store.ts";
 import type { ParsedArgs } from "./args.ts";
 import {
   applySavedThinking,
@@ -113,6 +113,7 @@ import {
 import { nextPermissionMode } from "./permissions.ts";
 import { createRendererRegistry, profileTagline } from "./presentation.ts";
 import { browserFlags } from "./profiles.ts";
+import { SessionLeases, type SessionOwnerState, sessionOwnerState } from "./session-lease.ts";
 import {
   normalizeSessionTitle,
   resumePickerItems,
@@ -232,6 +233,22 @@ function ruleSource(source: string): string {
   return source.startsWith(`${home}/`) ? `~/${relative(home, source)}` : source;
 }
 
+function ownerConflict(
+  state: SessionOwnerState,
+  messages: { agentView: string },
+): string | undefined {
+  switch (state.kind) {
+    case "free":
+      return undefined;
+    case "process":
+      return `  ${new SessionBusyError(state.ownership).message}`;
+    case "agent-view":
+      return messages.agentView;
+    case "agent-view-stale":
+      return `  ${state.ownership.sessionId} has a stale runtime owner · open mu agents to recover it safely`;
+  }
+}
+
 export async function initializeInteractiveSession(
   agent: Pick<Agent, "sessionStore" | "resume">,
   sessionId: string | undefined,
@@ -315,6 +332,7 @@ export async function runInteractive(
     return 2;
   }
 
+  const leases = new SessionLeases("tui");
   let runtime: Awaited<ReturnType<typeof createCliSessionRuntime>>;
   try {
     runtime = await createCliSessionRuntime({
@@ -332,11 +350,13 @@ export async function runInteractive(
       appendSystemPromptFile: args.appendSystemPromptFile,
       browser: browserFlags(args),
       resumeSessionId: args.resumeSessionId,
+      leases,
       agentOptions: options,
       permissions: "forward",
       onDiagnostic: (message) => process.stderr.write(`mu: ${message}\n`),
     });
   } catch (error) {
+    await leases.releaseAll();
     process.stderr.write(
       `mu: could not start interactive session: ${error instanceof Error ? error.message : String(error)}\n`,
     );
@@ -945,29 +965,34 @@ export async function runInteractive(
                   paint();
                   return;
                 }
-                const ownership = await readSessionOwnership(agentViewPaths(), sessionId);
-                if (ownership) {
-                  commitLines([
-                    isProcessAlive(ownership.supervisorPid)
-                      ? `  ${sessionId} is live in agent view · exit and run mu --resume ${sessionId}`
-                      : `  ${sessionId} has a stale runtime owner · open mu agents to recover it safely`,
-                  ]);
+                const conflict = ownerConflict(await sessionOwnerState(sessionId), {
+                  agentView: `  ${sessionId} is live in agent view · exit and run mu --resume ${sessionId}`,
+                });
+                if (conflict) {
+                  commitLines([conflict]);
                   paint();
                   return;
                 }
+                await leases.claim(sessionId);
                 const tree = await agent.sessionStore.load(sessionId);
                 if (!tree) {
+                  await leases.keepOnly(agent.sessionId);
                   commitLines([`  no such session: ${sessionId}`]);
                   paint();
                   return;
                 }
                 if (activeRun || agent.isRunning) {
+                  await leases.keepOnly(agent.sessionId);
                   commitLines(["  Cannot resume during a run."]);
                   paint();
                   return;
                 }
                 const stopped = agent.backgroundWork;
-                agent.resume(tree);
+                try {
+                  agent.resume(tree);
+                } finally {
+                  await leases.keepOnly(agent.sessionId);
+                }
                 sessionResumable = true;
                 app.setModel(agent.modelRef, agent.contextWindow);
                 app.setThinking(agent.thinking, agent.thinkingLevels);
@@ -1001,13 +1026,11 @@ export async function runInteractive(
                         paint();
                         return;
                       }
-                      const ownership = await readSessionOwnership(agentViewPaths(), sessionId);
-                      if (ownership) {
-                        commitLines([
-                          isProcessAlive(ownership.supervisorPid)
-                            ? `  Cannot delete ${sessionId} while it is live in agent view.`
-                            : `  ${sessionId} has a stale runtime owner · open mu agents to recover it safely`,
-                        ]);
+                      const conflict = ownerConflict(await sessionOwnerState(sessionId), {
+                        agentView: `  Cannot delete ${sessionId} while it is live in agent view.`,
+                      });
+                      if (conflict) {
+                        commitLines([conflict]);
                         paint();
                         return;
                       }
@@ -1045,6 +1068,7 @@ export async function runInteractive(
       }
       const stopped = agent.backgroundWork;
       startNewInteractiveSession(agent, app, renderer);
+      void leases.keepOnly(agent.sessionId);
       sessionResumable = false;
       return stopped.length > 0
         ? { handled: true, message: stoppedBackgroundNotice(stopped) }
@@ -1760,6 +1784,7 @@ export async function runInteractive(
       if (!tree) throw new Error("the new session was not saved");
       if (activeRun || agent.isRunning) throw new Error("a run started before the fork opened");
       agent.resume(tree);
+      await leases.keepOnly(agent.sessionId);
       sessionResumable = true;
       app.setModel(agent.modelRef, agent.contextWindow);
       app.setThinking(agent.thinking, agent.thinkingLevels);
@@ -1992,6 +2017,7 @@ export async function runInteractive(
     await closeSideConversation();
     await closingSide;
     await agent.shutdown();
+    await leases.releaseAll();
     unsubscribe();
     clearInterval(spinnerTimer);
     stopResize();

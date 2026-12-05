@@ -19,6 +19,7 @@ import type { ParsedArgs } from "./args.ts";
 import { isCostReport, renderCostCommand } from "./cost-command.ts";
 import { transcriptExportCommand } from "./export-command.ts";
 import { browserFlags } from "./profiles.ts";
+import { SessionLeases } from "./session-lease.ts";
 import { createCliSessionRuntime } from "./session-runtime.ts";
 import { unavailableSubagentPins, usableModels } from "./subagent-routes.ts";
 import { saveTranscriptMarkdown } from "./transcript-file.ts";
@@ -60,6 +61,7 @@ export async function runHeadless(
     }
   }
 
+  const leases = new SessionLeases("headless");
   let runtime: Awaited<ReturnType<typeof createCliSessionRuntime>>;
   try {
     runtime = await createCliSessionRuntime({
@@ -76,6 +78,7 @@ export async function runHeadless(
       appendSystemPromptFile: args.appendSystemPromptFile,
       browser: browserFlags(args),
       resumeSessionId: args.resumeSessionId,
+      leases,
       maxTurns: args.maxTurns,
       maxCostUsd: args.maxCostUsd,
       agentOptions: options,
@@ -84,6 +87,7 @@ export async function runHeadless(
       onDiagnostic: (message) => io.stderr(`mu: ${message}\n`),
     });
   } catch (error) {
+    await leases.releaseAll();
     io.stderr(`mu: ${error instanceof Error ? error.message : String(error)}\n`);
     return EXIT.usage;
   }
@@ -254,6 +258,7 @@ export async function runHeadless(
   } finally {
     process.off("SIGINT", onSigint);
     await agent.shutdown();
+    await leases.releaseAll();
     unsubscribe();
   }
 }

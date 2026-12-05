@@ -1,7 +1,18 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { chmod, mkdir, open, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  open,
+  readFile,
+  rename,
+  rm,
+  rmdir,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { withFileLock } from "@mu/sdk";
 import { z } from "zod";
 import {
   AGENT_VIEW_PROTOCOL_VERSION,
@@ -102,6 +113,9 @@ export class AgentViewRosterStore {
   }
 }
 
+export const LEASE_SURFACES = ["tui", "headless", "rpc"] as const;
+export type LeaseSurface = (typeof LEASE_SURFACES)[number];
+
 export const ownershipRecordSchema = z
   .object({
     version: z.literal(AGENT_VIEW_PROTOCOL_VERSION),
@@ -109,18 +123,22 @@ export const ownershipRecordSchema = z
     token: z.string().uuid(),
     supervisorPid: z.number().int().positive(),
     workerPid: z.number().int().positive().optional(),
-    endpoint: z.string().min(1).max(8_192),
+    endpoint: z.string().min(1).max(8_192).optional(),
+    surface: z.enum(LEASE_SURFACES).optional(),
     createdAt: z.number().int().nonnegative(),
   })
   .passthrough();
 
+// Without `surface` the owner is an agent-view supervisor reachable at `endpoint`;
+// with it, a plain mu process (supervisorPid) that writes the session itself.
 export interface SessionOwnership {
   version: number;
   sessionId: string;
   token: string;
   supervisorPid: number;
   workerPid?: number;
-  endpoint: string;
+  endpoint?: string;
+  surface?: LeaseSurface;
   createdAt: number;
 }
 
@@ -159,6 +177,7 @@ export async function acquireSessionOwnership(
   sessionId: string,
   options: {
     endpoint?: string;
+    surface?: LeaseSurface;
     supervisorPid?: number;
     recoverStale?: boolean;
     recoverWorker?: (pid: number) => Promise<void>;
@@ -166,12 +185,23 @@ export async function acquireSessionOwnership(
 ): Promise<SessionOwnership> {
   const path = ownershipPath(paths, sessionId);
   await privateDirectory(dirname(path));
+  // Serializes stale takeover: two claimers must not both remove the old record.
+  return withFileLock(path, () => claimOwnership(paths, path, sessionId, options));
+}
+
+async function claimOwnership(
+  paths: AgentViewPaths,
+  path: string,
+  sessionId: string,
+  options: Parameters<typeof acquireSessionOwnership>[2] & {},
+): Promise<SessionOwnership> {
   const existing = await readSessionOwnership(paths, sessionId);
   if (existing) {
     if (isProcessAlive(existing.supervisorPid)) {
-      throw new Error(`session ${sessionId} is already owned by runtime ${existing.supervisorPid}`);
+      throw new SessionBusyError(existing);
     }
-    if (!options.recoverStale) {
+    // A plain process that died holds nothing a supervisor must recover.
+    if (!options.recoverStale && existing.surface === undefined) {
       throw new Error(
         `session ${sessionId} has a stale ownership claim; run agent-view recovery before resuming it`,
       );
@@ -197,7 +227,9 @@ export async function acquireSessionOwnership(
     sessionId,
     token: randomUUID(),
     supervisorPid: options.supervisorPid ?? process.pid,
-    endpoint: options.endpoint ?? paths.endpoint,
+    ...(options.surface
+      ? { surface: options.surface }
+      : { endpoint: options.endpoint ?? paths.endpoint }),
     createdAt: Date.now(),
   };
   const handle = await open(path, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
@@ -208,6 +240,17 @@ export async function acquireSessionOwnership(
   }
   if (process.platform !== "win32") await chmod(path, 0o600);
   return record;
+}
+
+export class SessionBusyError extends Error {
+  constructor(readonly owner: SessionOwnership) {
+    super(
+      owner.surface
+        ? `session ${owner.sessionId} is open in another mu process (${owner.surface}, pid ${owner.supervisorPid}); close it there first`
+        : `session ${owner.sessionId} is already owned by runtime ${owner.supervisorPid}`,
+    );
+    this.name = "SessionBusyError";
+  }
 }
 
 export async function updateSessionOwnershipWorker(
@@ -230,6 +273,8 @@ export async function releaseSessionOwnership(
 ): Promise<boolean> {
   const current = await readSessionOwnership(paths, ownership.sessionId);
   if (!current || current.token !== ownership.token) return false;
-  await unlink(ownershipPath(paths, ownership.sessionId));
+  const path = ownershipPath(paths, ownership.sessionId);
+  await unlink(path);
+  await rmdir(dirname(path)).catch(() => {});
   return true;
 }

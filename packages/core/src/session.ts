@@ -1,7 +1,18 @@
 import { compactionSummaryMessage } from "./compaction.ts";
 import type { AgentMessage, Usage } from "./messages.ts";
 
+// Bump when a file written by this version would be misread by the previous
+// one, and add the migration from the previous version to SESSION_MIGRATIONS.
 export const SESSION_VERSION = 1;
+
+// Rewrites the parsed lines of a version `from` file, in place, into version
+// `from + 1`. Lines are unvalidated JSON; validation runs on the final version.
+export interface SessionMigration {
+  from: number;
+  migrate(lines: Record<string, unknown>[]): void;
+}
+
+export const SESSION_MIGRATIONS: readonly SessionMigration[] = [];
 
 export type SessionEntry =
   | {
@@ -358,11 +369,43 @@ export function serializeSession(entries: SessionEntry[]): string {
   return entries.map(serializeEntry).join("\n") + (entries.length > 0 ? "\n" : "");
 }
 
+// Brings the lines of an older session file up to SESSION_VERSION. A file
+// from a newer mu is refused rather than guessed at.
+export function migrateSession(
+  lines: unknown[],
+  migrations: readonly SessionMigration[] = SESSION_MIGRATIONS,
+  target = SESSION_VERSION,
+): void {
+  const header = lines[0];
+  if (!record(header) || header.type !== "session") return;
+  const version = header.version;
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1) {
+    throw new Error(`Invalid session version: ${String(version)}`);
+  }
+  if (version > target) {
+    throw new Error(
+      `Session version ${version} was written by a newer mu (this one reads up to ${target}); update mu to open it`,
+    );
+  }
+  for (let current = version; current < target; current++) {
+    const step = migrations.find((migration) => migration.from === current);
+    if (!step) throw new Error(`No migration for session version ${current}`);
+    if (!lines.every(record)) throw new Error("Invalid session entry: expected an object");
+    step.migrate(lines);
+    header.version = current + 1;
+  }
+}
+
 export function parseSession(jsonl: string): SessionEntry[] {
-  return jsonl
+  const lines: unknown[] = jsonl
     .split("\n")
     .filter((line) => line.trim().length > 0)
-    .map(parseEntry);
+    .map((line) => JSON.parse(line));
+  migrateSession(lines);
+  return lines.map((line) => {
+    assertSessionEntry(line);
+    return line;
+  });
 }
 
 let counter = 0;

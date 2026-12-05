@@ -3,7 +3,7 @@ import { createCredentialResolver, findModel } from "@mu/sdk";
 import cliPackage from "../package.json";
 import { runAgentSupervisor } from "./agent-supervisor.ts";
 import { AgentViewClient } from "./agent-view-client.ts";
-import { agentViewPaths, isProcessAlive, readSessionOwnership } from "./agent-view-store.ts";
+import { SessionBusyError } from "./agent-view-store.ts";
 import { runAgentWorker } from "./agent-worker.ts";
 import { runAgentView } from "./agents-app.ts";
 import { HELP_TEXT, parseArgs } from "./args.ts";
@@ -19,6 +19,7 @@ import {
 import { browserFlags } from "./profiles.ts";
 import { linesFrom, runRpc } from "./rpc.ts";
 import { runSelfUninstall, runSelfUpdate } from "./self-update.ts";
+import { SessionLeases, sessionOwnerState } from "./session-lease.ts";
 import { createCliSessionRuntime } from "./session-runtime.ts";
 
 const VERSION = cliPackage.version;
@@ -40,22 +41,24 @@ async function main(): Promise<number> {
     args.resumeSessionId &&
     (args.mode === "tui" || args.mode === "headless" || args.mode === "rpc")
   ) {
-    const ownership = await readSessionOwnership(agentViewPaths(), args.resumeSessionId).catch(
-      (error) => {
-        io.stderr(
-          `mu: could not validate session ownership: ${error instanceof Error ? error.message : String(error)}\n`,
-        );
-        return "invalid" as const;
-      },
-    );
-    if (ownership === "invalid") return EXIT.usage;
-    if (ownership) {
-      if (!isProcessAlive(ownership.supervisorPid)) {
-        io.stderr(
-          `mu: session ${args.resumeSessionId} has a stale runtime owner; open "mu agents" to recover it safely\n`,
-        );
-        return EXIT.usage;
-      }
+    const owner = await sessionOwnerState(args.resumeSessionId).catch((error) => {
+      io.stderr(
+        `mu: could not validate session ownership: ${error instanceof Error ? error.message : String(error)}\n`,
+      );
+      return "invalid" as const;
+    });
+    if (owner === "invalid") return EXIT.usage;
+    if (owner.kind === "process") {
+      io.stderr(`mu: ${new SessionBusyError(owner.ownership).message}\n`);
+      return EXIT.usage;
+    }
+    if (owner.kind === "agent-view-stale") {
+      io.stderr(
+        `mu: session ${args.resumeSessionId} has a stale runtime owner; open "mu agents" to recover it safely\n`,
+      );
+      return EXIT.usage;
+    }
+    if (owner.kind === "agent-view") {
       if (args.mode === "tui") {
         return runAgentView(args, {
           initialSessionId: args.resumeSessionId,
@@ -163,6 +166,7 @@ async function main(): Promise<number> {
       case "agents-worker":
         return await runAgentWorker(args, {}, modelCatalog);
       case "rpc": {
+        const leases = new SessionLeases("rpc");
         const runtime = await createCliSessionRuntime({
           cwd: process.cwd(),
           profile: args.profile,
@@ -177,6 +181,7 @@ async function main(): Promise<number> {
           appendSystemPromptFile: args.appendSystemPromptFile,
           browser: browserFlags(args),
           resumeSessionId: args.resumeSessionId,
+          leases,
           maxTurns: args.maxTurns,
           maxCostUsd: args.maxCostUsd,
           permissions: "forward",
@@ -184,9 +189,14 @@ async function main(): Promise<number> {
         });
         const { agent } = runtime;
         const resumeSession = async (sessionId: string) => {
-          const tree = await agent.sessionStore.load(sessionId);
-          if (!tree) throw new Error(`Session not found: ${sessionId}`);
-          agent.resume(tree);
+          await leases.claim(sessionId);
+          try {
+            const tree = await agent.sessionStore.load(sessionId);
+            if (!tree) throw new Error(`Session not found: ${sessionId}`);
+            agent.resume(tree);
+          } finally {
+            await leases.keepOnly(agent.sessionId);
+          }
         };
 
         try {
@@ -212,6 +222,7 @@ async function main(): Promise<number> {
         } finally {
           runtime.cancelPermissions();
           await agent.shutdown();
+          await leases.releaseAll();
         }
         return 0;
       }

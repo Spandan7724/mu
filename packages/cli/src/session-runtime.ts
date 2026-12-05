@@ -40,6 +40,7 @@ import {
   resolveProfile,
   sessionStoreForProfile,
 } from "./profiles.ts";
+import type { SessionLeases } from "./session-lease.ts";
 import { sessionOutputFolder } from "./session-output.ts";
 import { subagentRouteOverride, usableModels } from "./subagent-routes.ts";
 
@@ -67,6 +68,8 @@ export interface SessionRuntimeOptions {
   profileOptions?: Record<string, unknown> | undefined;
   resumeSessionId?: string | undefined;
   sessionId?: string | undefined;
+  // Leases every session this process writes (only for the store the runtime creates).
+  leases?: SessionLeases | undefined;
   maxTurns?: number | undefined;
   maxCostUsd?: number | undefined;
   agentOptions?: AgentOptions | undefined;
@@ -167,6 +170,7 @@ export async function createCliSessionRuntime(
     }
   });
   let folders: SessionFolders | undefined;
+  let leases: SessionLeases | undefined;
   let outputFolder: (() => { write: string; read: string } | undefined) | undefined;
   if (useBuiltIns) {
     const profileName = options.profile ?? DEFAULT_PROFILE;
@@ -187,8 +191,18 @@ export async function createCliSessionRuntime(
       options.onDiagnostic?.(`instruction warning: ${diagnostic}`);
     if (typeof model !== "string") throw new Error("profile loading requires a model reference");
     resolved = await optionsFromProfile(profile, model, overrides);
-    if (!resolved.session)
-      resolved = { ...resolved, session: await sessionStoreForProfile(profile) };
+    if (!resolved.session) {
+      const claimer = options.leases;
+      leases = claimer;
+      resolved = {
+        ...resolved,
+        session: await sessionStoreForProfile(
+          profile,
+          undefined,
+          claimer && ((id) => claimer.claim(id)),
+        ),
+      };
+    }
   }
 
   const basePermissions: PermissionRule[] = [...(resolved.permissions ?? [])];
@@ -299,6 +313,7 @@ export async function createCliSessionRuntime(
   );
 
   if (options.resumeSessionId) {
+    await leases?.claim(options.resumeSessionId);
     const tree = await agent.sessionStore.load(options.resumeSessionId);
     if (!tree) throw new Error(`Session not found: ${options.resumeSessionId}`);
     agent.resume(tree);
