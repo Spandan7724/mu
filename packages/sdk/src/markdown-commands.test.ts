@@ -125,12 +125,12 @@ describe("loading from disk", () => {
     const home = await scratch();
     const project = await scratch();
     await writeCommand(join(project, ".mu", "commands"), "mu-only", "x");
-    await writeCommand(join(project, ".kaisei", "commands"), "own", "y");
+    await writeCommand(join(project, ".otherapp", "commands"), "own", "y");
 
     const commands = await loadMarkdownCommands({
       userDir: join(home, "commands"),
       projectDir: project,
-      folder: ".kaisei",
+      folder: ".otherapp",
     });
     expect(commands.map((c) => c.name)).toEqual(["own"]);
   });

@@ -95,23 +95,23 @@ describe("skill discovery", () => {
   });
 
   test("another application's folder replaces .mu and keeps the shared ones", () => {
-    const roots = skillRoots({ home: "/h", projectDirs: ["/p"], folder: ".kaisei" });
+    const roots = skillRoots({ home: "/h", projectDirs: ["/p"], folder: ".otherapp" });
     const dirs = roots.map((r) => r.directory);
-    expect(dirs[0]).toBe(join("/p", ".kaisei", "skills"));
-    expect(dirs).toContain(join("/h", ".kaisei", "skills"));
+    expect(dirs[0]).toBe(join("/p", ".otherapp", "skills"));
+    expect(dirs).toContain(join("/h", ".otherapp", "skills"));
     expect(dirs).toContain(join("/h", ".agents", "skills"));
     expect(dirs.some((d) => d.includes(".mu"))).toBe(false);
   });
 
   test("listings name another application's folder, not .mu", async () => {
     const { home } = await sandbox();
-    await writeSkill(join(home, ".kaisei", "skills", "deploy"), "name: deploy\ndescription: d");
-    const catalog = await discoverSkills(skillRoots({ home, folder: ".kaisei" }));
-    expect(catalog.skills[0]?.label).toBe(".kaisei");
-    expect(describeSkillCatalog(catalog)).toContain("user .kaisei");
+    await writeSkill(join(home, ".otherapp", "skills", "deploy"), "name: deploy\ndescription: d");
+    const catalog = await discoverSkills(skillRoots({ home, folder: ".otherapp" }));
+    expect(catalog.skills[0]?.label).toBe(".otherapp");
+    expect(describeSkillCatalog(catalog)).toContain("user .otherapp");
     expect(
-      describeSkillCatalog({ skills: [], shadowed: [], warnings: [] }, {}, ".kaisei"),
-    ).toContain(".kaisei/skills");
+      describeSkillCatalog({ skills: [], shadowed: [], warnings: [] }, {}, ".otherapp"),
+    ).toContain(".otherapp/skills");
   });
 
   test("a skill linked into several agents' folders is listed once", async () => {

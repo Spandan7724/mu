@@ -63,18 +63,18 @@ describe("mu config", () => {
       JSON.stringify({ mcpServers: { mu: { command: "a" } } }),
     );
     await put(
-      join(home, ".kaisei", "config.json"),
+      join(home, ".otherapp", "config.json"),
       JSON.stringify({ mcpServers: { user: { command: "b" } } }),
     );
     await put(
-      join(project, ".kaisei", "config.json"),
+      join(project, ".otherapp", "config.json"),
       JSON.stringify({ mcpServers: { project: { command: "c" } } }),
     );
 
     const report = await loadMcpConfig({
       home,
       projectDir: project,
-      folder: ".kaisei",
+      folder: ".otherapp",
       foreign: false,
     });
     expect(report.servers.map((s) => s.name).sort()).toEqual(["project", "user"]);
