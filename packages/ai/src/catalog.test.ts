@@ -616,12 +616,15 @@ describe("catalog refresh merges rather than replaces", () => {
     let providerStarted = false;
     const refresh = refreshModels({
       providers: [
+        // The catalog cannot drop what this registers, so the provider needs a credential
+        // variable: one without would count as signed in and become every later test's
+        // default model in a process without provider keys.
         {
-          id: "local",
+          id: "groq",
           discoverModels: async () => {
             providerStarted = true;
             releaseCatalog();
-            return [catalogModel("local", "loaded")];
+            return [catalogModel("groq", "loaded")];
           },
         } as unknown as Provider,
       ],
@@ -633,7 +636,7 @@ describe("catalog refresh merges rather than replaces", () => {
 
     await refresh;
     expect(providerStarted).toBe(true);
-    expect(findModel("local/loaded")).toBeDefined();
+    expect(findModel("groq/loaded")).toBeDefined();
   });
 
   test("a stalled catalog download is abandoned and retried", async () => {
