@@ -143,15 +143,21 @@ describe("release packaging", () => {
     expect(cli.author).toBe("Spandan Chavan");
     expect(cli.license).toBe("Apache-2.0");
     expect(cli.repository.url).toBe("git+https://github.com/Spandan7724/mu.git");
-    expect(cli.main).toBe("./dist/index.js");
+    expect(cli.main).toBe("./dist/sdk/index.js");
     expect(cli.types).toBe("./dist/types/index.d.ts");
     expect(cli.exports["."]).toEqual({
       types: "./dist/types/index.d.ts",
-      import: "./dist/index.js",
-      default: "./dist/index.js",
+      import: "./dist/sdk/index.js",
+      default: "./dist/sdk/index.js",
     });
+    for (const layer of ["core", "ai", "tui"])
+      expect(cli.exports[`./${layer}`]).toEqual({
+        types: `./dist/types/${layer}/index.d.ts`,
+        import: `./dist/sdk/${layer}.js`,
+        default: `./dist/sdk/${layer}.js`,
+      });
     expect(cli.bin).toEqual({ mu: "./dist/mu.js" });
-    expect(cli.files).toContain("dist/index.js");
+    expect(cli.files).toContain("dist/sdk");
     expect(cli.files).toContain("dist/types");
     expect(cli.dependencies).toEqual({ zod: "4.4.3" });
     expect(cli.publishConfig).toEqual({

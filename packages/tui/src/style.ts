@@ -168,7 +168,7 @@ export function terminalBackground(): RGB | undefined {
 }
 
 // Applications add their own colour roles by declaring them here
-// (`declare module "@mu/tui" { interface Style { ... } }`) and in defineStyleRoles.
+// (module augmentation of `Style`) and in defineStyleRoles.
 export interface Style {
   accent?: boolean;
   dim?: boolean;

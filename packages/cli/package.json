@@ -3,13 +3,28 @@
   "version": "0.3.4",
   "description": "Mu, a general-purpose extensible AI agent platform for the terminal and TypeScript",
   "type": "module",
-  "main": "./dist/index.js",
+  "main": "./dist/sdk/index.js",
   "types": "./dist/types/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/types/index.d.ts",
-      "import": "./dist/index.js",
-      "default": "./dist/index.js"
+      "import": "./dist/sdk/index.js",
+      "default": "./dist/sdk/index.js"
+    },
+    "./core": {
+      "types": "./dist/types/core/index.d.ts",
+      "import": "./dist/sdk/core.js",
+      "default": "./dist/sdk/core.js"
+    },
+    "./ai": {
+      "types": "./dist/types/ai/index.d.ts",
+      "import": "./dist/sdk/ai.js",
+      "default": "./dist/sdk/ai.js"
+    },
+    "./tui": {
+      "types": "./dist/types/tui/index.d.ts",
+      "import": "./dist/sdk/tui.js",
+      "default": "./dist/sdk/tui.js"
     }
   },
   "bin": {
@@ -17,7 +32,7 @@
   },
   "files": [
     "dist/mu.js",
-    "dist/index.js",
+    "dist/sdk",
     "dist/types",
     "README.md",
     "LICENSE",
@@ -25,7 +40,7 @@
     "THIRD_PARTY_LICENSES.txt"
   ],
   "scripts": {
-    "build": "bun build src/main.ts --target=bun --minify --outfile dist/mu.js && bun build src/sdk.ts --target=bun --minify --external zod --outfile dist/index.js && bun ../../node_modules/typescript/bin/tsc -b ./tsconfig.json --force && bun ../../scripts/prepare-sdk-declarations.ts",
+    "build": "bun build src/main.ts --target=bun --minify --outfile dist/mu.js && rm -rf dist/sdk dist/index.js && bun build src/public/index.ts src/public/core.ts src/public/ai.ts src/public/tui.ts --target=bun --minify --splitting --external zod --root src/public --outdir dist/sdk && bun ../../node_modules/typescript/bin/tsc -b ./tsconfig.json --force && bun ../../scripts/prepare-sdk-declarations.ts",
     "verify:sdk": "bun run build && bun ../../node_modules/typescript/bin/tsc --noEmit --strict --allowImportingTsExtensions --target ESNext --module ESNext --moduleResolution bundler --types bun testing/sdk-consumer.ts && bun testing/sdk-consumer.ts",
     "prepack": "bun run build"
   },
@@ -70,6 +85,7 @@
     "@mu/tui": "workspace:*",
     "@mu/tui-app": "workspace:*",
     "@mu/sdk": "workspace:*",
+    "@mu/ai": "workspace:*",
     "@mu/core": "workspace:*"
   }
 }

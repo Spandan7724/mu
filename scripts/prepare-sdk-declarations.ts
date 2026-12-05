@@ -17,6 +17,10 @@ const declarationPackages = [
     destination: "sdk",
   },
   {
+    source: join(repositoryRoot, "packages", "tui", "dist"),
+    destination: "tui",
+  },
+  {
     source: join(repositoryRoot, "packages", "profiles", "coding", "dist"),
     destination: "profile-coding",
   },
@@ -43,6 +47,7 @@ function rewriteModules(declaration: string, destination: string): string {
   const modules = {
     "@mu/ai": modulePath(destination, join(outputRoot, "ai", "index.js")),
     "@mu/core": modulePath(destination, join(outputRoot, "core", "index.js")),
+    "@mu/tui": modulePath(destination, join(outputRoot, "tui", "index.js")),
     "@mu/profile-coding": modulePath(destination, join(outputRoot, "profile-coding", "index.js")),
     "@mu/profile-browser": modulePath(destination, join(outputRoot, "profile-browser", "index.js")),
     "@mu/sdk": modulePath(destination, join(outputRoot, "sdk", "index.js")),

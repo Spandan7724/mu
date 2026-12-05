@@ -24,6 +24,7 @@
         "zod": "4.4.3",
       },
       "devDependencies": {
+        "@mu/ai": "workspace:*",
         "@mu/core": "workspace:*",
         "@mu/profile-browser": "workspace:*",
         "@mu/profile-coding": "workspace:*",
