@@ -8,8 +8,8 @@ import {
   type PermissionRequest,
   type PermissionRule,
   type PermissionTarget,
-  permissionOutcome,
 } from "@mu/core";
+import { permissionOutcome } from "@mu/core/internal";
 
 type BeforeToolCall = NonNullable<LoopConfig["beforeToolCall"]>;
 export type ToolCallGate = (

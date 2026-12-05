@@ -13,7 +13,8 @@ import type {
   UserContent,
 } from "@mu/core";
 import { INTERRUPTED_TYPE, isInterruption } from "@mu/core";
-import { type ImageContent, imageMarker } from "@mu/sdk";
+import type { ImageContent } from "@mu/sdk";
+import { imageMarker } from "@mu/sdk/internal";
 import type { InputEvent, Key, RenderFrame } from "@mu/tui";
 import {
   graphemes,

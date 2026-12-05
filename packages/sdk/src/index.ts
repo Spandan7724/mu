@@ -26,15 +26,12 @@ export {
   discoverModels,
   findModel,
   listModels,
-  MODEL_DEFAULT_THINKING,
-  providerConfig,
   providerEnvVars,
   providerHasCredentials,
   refreshModels,
   registerModels,
   registerProvider,
   supportedThinkingLevels,
-  thinkingEffort,
   thinkingLevelForModel,
 } from "@mu/ai";
 // Re-exported so SDK users never need to reach into the kernel packages.
@@ -130,10 +127,10 @@ export {
   saveApiKey,
   storedAuthProviders,
 } from "./auth.ts";
-export type { AuthPageOptions, LoginApp } from "./auth-page.ts";
-export { authErrorPage, authSuccessPage, renderAuthPage } from "./auth-page.ts";
-export type { Budget, BudgetBreach } from "./budget.ts";
-export { checkBudget, totalTokens } from "./budget.ts";
+export type { LoginApp } from "./auth-page.ts";
+
+export type { Budget } from "./budget.ts";
+
 export type {
   DiffCommandData,
   ForkedCommandData,
@@ -150,43 +147,23 @@ export type {
   UsageLine,
   UsageSource,
 } from "./cost-report.ts";
-export { usageDelta } from "./cost-report.ts";
+
 export type { LoadOptions, LoadReport } from "./extension-loader.ts";
 export { loadExtensions, resolveExtensionFiles } from "./extension-loader.ts";
-export type { AtomicWriteOptions, FileLockOptions } from "./file-lock.ts";
-export { updateFile, withFileLock, writeFileAtomic } from "./file-lock.ts";
+
 export type { FileSessionStoreOptions } from "./file-store.ts";
 export { FileSessionStore } from "./file-store.ts";
-export type { ImageCheck, ImageInfo, LoadedImage } from "./images.ts";
-export {
-  formatBytes,
-  hasImageExtension,
-  imageMarker,
-  jpegOrientation,
-  loadImageFile,
-  MAX_IMAGE_BASE64,
-  MAX_IMAGE_SIDE,
-  MAX_SOURCE_IMAGE_BYTES,
-  prepareImage,
-  sniffImage,
-  userContentWithImages,
-} from "./images.ts";
+export type { LoadedImage } from "./images.ts";
+export { loadImageFile, userContentWithImages } from "./images.ts";
 export type {
   MarkdownCommand,
   MarkdownCommandOptions,
   MarkdownCommandRun,
 } from "./markdown-commands.ts";
-export {
-  loadMarkdownCommands,
-  parseFrontmatter,
-  parseMarkdownCommand,
-  substituteArguments,
-  toCommand,
-} from "./markdown-commands.ts";
+export { loadMarkdownCommands, parseMarkdownCommand, toCommand } from "./markdown-commands.ts";
 export type { McpExtensionOptions } from "./mcp.ts";
-export { MCP_CONTEXT_TYPE, mcpExtension } from "./mcp.ts";
-export type { CatalogTool, ServerCatalog } from "./mcp-catalog.ts";
-export { describeText, openText, signature, validateArgs } from "./mcp-catalog.ts";
+export { mcpExtension } from "./mcp.ts";
+
 export type {
   LoadMcpConfigOptions,
   McpApprovals,
@@ -197,7 +174,7 @@ export type {
   McpSource,
   McpTransport,
 } from "./mcp-config.ts";
-export { loadMcpApprovals, loadMcpConfig, updateUserServerEntry } from "./mcp-config.ts";
+export { loadMcpApprovals, loadMcpConfig } from "./mcp-config.ts";
 export type { Profile, ProfileImporter } from "./profile.ts";
 export { loadProfile, optionsFromProfile } from "./profile.ts";
 export type { HookEvent, HookRunner, HookSpec } from "./shell-hooks.ts";
@@ -218,23 +195,13 @@ export type {
   SkillsExtensionOptions,
 } from "./skills.ts";
 export {
-  applySkillState,
-  defaultSkillState,
-  describeSkillCatalog,
   discoverSkills,
   loadSkill,
   projectDirectories,
-  SKILLS_CONTEXT_TYPE,
-  skillListing,
   skillRoots,
   skillsExtension,
 } from "./skills.ts";
-export {
-  STRUCTURED_OUTPUT_TOOL,
-  StructuredOutputError,
-  structuredOutputPrompt,
-  structuredOutputTool,
-} from "./structured-output.ts";
+export { StructuredOutputError } from "./structured-output.ts";
 export type {
   BackgroundSubagentDetails,
   SubagentDetails,
@@ -243,10 +210,9 @@ export type {
   SubagentProgressUpdate,
   SubagentRoute,
   SubagentRouteOverride,
-  SubagentRoutesStyle,
   SubagentsCommandData,
 } from "./subagents.ts";
-export { formatSubagentRoutes, subagentsExtension, subagentThinking } from "./subagents.ts";
+export { subagentsExtension } from "./subagents.ts";
 export type { ToolDefinition, ToolResult } from "./tool.ts";
 export { tool } from "./tool.ts";
 export type {

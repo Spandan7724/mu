@@ -4,13 +4,13 @@ import {
   type ExtensionHost,
   listModels,
   type ModelInfo,
-  providerConfig,
   providerEnvVars,
   readAuthFile,
   type SubagentKind,
   type SubagentRouteOverride,
   type ThinkingLevel,
 } from "@mu/sdk";
+import { providerConfig } from "@mu/sdk/internal";
 import { readSubagentPins, type SubagentPins, userConfigPath } from "./config.ts";
 import { muAuthFile } from "./identity.ts";
 

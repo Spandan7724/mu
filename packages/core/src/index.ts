@@ -11,27 +11,12 @@ export type {
 export { CheckpointHistory } from "./checkpoint.ts";
 export type { Command, CommandContext, CommandResult } from "./commands.ts";
 export { CommandRegistry } from "./commands.ts";
-export type {
-  CompactionPlan,
-  CompactionRequest,
-  CompactionResult,
-  CompactorOptions,
-  ContextState,
-} from "./compaction.ts";
+export type { CompactionRequest, CompactionResult, CompactorOptions } from "./compaction.ts";
 export {
-  AUTO_COMPACT_THRESHOLD,
-  applyCompaction,
   CompactionError,
   compact,
-  compactionSummaryMessage,
-  contextState,
-  DEFAULT_KEEP_RECENT_TOKENS,
   estimateTextTokens,
   estimateTokens,
-  formatCarryover,
-  planCompaction,
-  SUMMARY_PROMPT,
-  serializeCompactionMessages,
   shouldCompact,
 } from "./compaction.ts";
 export type {
@@ -82,13 +67,7 @@ export {
   userMessage,
 } from "./messages.ts";
 export type { MicrocompactionOptions, MicrocompactionResult } from "./microcompaction.ts";
-export {
-  IMAGE_TOMBSTONE,
-  MICROCOMPACT_THRESHOLD,
-  microcompact,
-  SUPERSEDE_WITHIN_TURNS,
-  TOMBSTONE,
-} from "./microcompaction.ts";
+export { microcompact } from "./microcompaction.ts";
 export type {
   PermissionAction,
   PermissionField,
@@ -101,12 +80,7 @@ export type {
   SavedPermissionRule,
   ToolPermissionDetails,
 } from "./permission.ts";
-export {
-  evaluate,
-  evaluateTargets,
-  permissionOutcome,
-  permissionPreviewLines,
-} from "./permission.ts";
+export { evaluate, evaluateTargets, permissionPreviewLines } from "./permission.ts";
 export type {
   ManagedProcessHandle,
   ProcessEvents,
@@ -137,13 +111,10 @@ export type { NewTreeEntry, SessionEntry, SessionStore, TreeEntry } from "./sess
 export {
   isTreeEntry,
   MemorySessionStore,
-  migrateSession,
   newEntryId,
   parseEntry,
   parseSession,
-  SESSION_MIGRATIONS,
   SESSION_VERSION,
-  type SessionMigration,
   SessionTree,
   serializeEntry,
   serializeSession,

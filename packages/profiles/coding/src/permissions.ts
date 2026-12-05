@@ -6,7 +6,7 @@ import type {
   ProfileSideAccess,
   SavedPermissionRule,
 } from "@mu/core";
-import { updateFile, withFileLock, writeFileAtomic } from "@mu/sdk";
+import { updateFile, withFileLock, writeFileAtomic } from "@mu/sdk/internal";
 import { z } from "zod";
 import type { InstructionSettings } from "./context.ts";
 

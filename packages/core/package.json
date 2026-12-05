@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./testing/*": "./src/testing/*"
+    "./testing/*": "./src/testing/*",
+    "./internal": "./src/internal.ts"
   },
   "dependencies": {
     "@mu/ai": "workspace:*"

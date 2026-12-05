@@ -2,14 +2,14 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { mkdir, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { type CheckpointDiffFile, errorResult, type ToolResult } from "@mu/core";
+import { tool } from "@mu/sdk";
 import {
   formatBytes,
   hasImageExtension,
   type ImageCheck,
   MAX_SOURCE_IMAGE_BYTES,
   prepareImage,
-  tool,
-} from "@mu/sdk";
+} from "@mu/sdk/internal";
 import { z } from "zod";
 import type { FileState } from "../state.ts";
 import { truncateOutput, withNotice } from "../truncate.ts";

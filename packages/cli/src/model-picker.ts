@@ -3,11 +3,10 @@ import {
   defaultThinkingLevel,
   type ExtensionHost,
   listModels,
-  MODEL_DEFAULT_THINKING,
   type ModelInfo,
-  providerConfig,
   supportedThinkingLevels,
 } from "@mu/sdk";
+import { MODEL_DEFAULT_THINKING, providerConfig } from "@mu/sdk/internal";
 import type { SelectItem } from "@mu/tui-app";
 import { accountLoginProviders } from "./login.ts";
 

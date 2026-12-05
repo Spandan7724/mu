@@ -5,12 +5,11 @@ import {
   type ModelInfo,
   supportedThinkingLevels,
   type TextContent,
-  THINKING_EFFORTS,
   type ThinkingLevel,
-  thinkingEffort,
   thinkingLevelForModel,
   type Usage,
 } from "@mu/ai";
+import { THINKING_EFFORTS, thinkingEffort } from "@mu/ai/internal";
 import {
   type AgentEvent,
   type AgentMessage,

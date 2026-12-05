@@ -1,7 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { hasImageExtension } from "@mu/sdk";
+import { hasImageExtension } from "@mu/sdk/internal";
 
 // Splits pasted text the way terminals write dropped files: quoted, with
 // backslash-escaped spaces, or as file:// URLs, separated by whitespace.

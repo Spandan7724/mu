@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { authSuccessPage } from "@mu/sdk";
+import { authSuccessPage } from "@mu/sdk/internal";
 import {
   MU_LOGIN_APP,
   muAuthStore,
