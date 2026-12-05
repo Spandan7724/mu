@@ -26,8 +26,15 @@ jobs:
       - run: bun run lint
       - run: bun test --path-ignore-patterns='packages/profiles/browser/**' --path-ignore-patterns='**/browser-*.test.ts'
       - run: bun run purity
+      - run: bun run identity
+      - run: bun scripts/sync-version.ts --check
       - run: bun run build
       - run: bun scripts/agent-view-smoke.ts ./dist/mu
+      # The packed layer consumers also run on the oldest supported Node.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          package-manager-cache: false
       - run: bun run verify:npm
       - run: bun packages/cli/dist/mu.js --version
       - run: bun pm pack --dry-run
@@ -172,9 +179,144 @@ jobs:
           echo "${{ matrix.package }}@$version did not reach the public registry within 10 minutes." >&2
           exit 1
 
+  # Layers publish only as part of a new mu version, so a push that keeps mu's version never
+  # publishes them on its own.
+  release:
+    name: Check whether this mu version is new
+    needs:
+      - test
+      - browser
+      - windows
+      - macos
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      new: ${{ steps.registry.outputs.new }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+      - id: registry
+        working-directory: packages/cli
+        shell: bash
+        run: |
+          package=$(node -p 'require("./package.json").name')
+          version=$(node -p 'require("./package.json").version')
+          set +e
+          output=$(npm view "$package@$version" version --prefer-online 2>&1)
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "$package@$version is already published; the layers are not published."
+          elif grep -q "E404" <<< "$output"; then
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "$output" >&2
+            exit "$status"
+          fi
+
+  publish-layers:
+    name: Publish ${{ matrix.package }}
+    needs:
+      - release
+      - publish-platforms
+    if: needs.release.outputs.new == 'true'
+    strategy:
+      # In dependency order, one at a time: each install check needs the layers below it.
+      max-parallel: 1
+      fail-fast: true
+      matrix:
+        include:
+          - directory: packages/ai
+            package: "@mu-agent/ai"
+          - directory: packages/core
+            package: "@mu-agent/core"
+          - directory: packages/tui
+            package: "@mu-agent/tui"
+          - directory: packages/agent
+            package: "@mu-agent/agent"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: Check whether the version is already published
+        id: registry
+        working-directory: ${{ matrix.directory }}
+        shell: bash
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          set +e
+          output=$(npm view "${{ matrix.package }}@$version" version --prefer-online 2>&1)
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "${{ matrix.package }}@$version already exists; skipping publish."
+          elif grep -q "E404" <<< "$output"; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "${{ matrix.package }}@$version is not published yet."
+          else
+            echo "$output" >&2
+            exit "$status"
+          fi
+      - name: Build the layers
+        if: steps.registry.outputs.exists == 'false'
+        run: bun run build:layers
+      # bun pm pack turns workspace:* into the exact version; npm publish would not.
+      - name: Pack with exact pins
+        if: steps.registry.outputs.exists == 'false'
+        working-directory: ${{ matrix.directory }}
+        shell: bash
+        run: |
+          bun pm pack --ignore-scripts --filename "$RUNNER_TEMP/layer.tgz" --quiet
+          if tar -xOzf "$RUNNER_TEMP/layer.tgz" package/package.json | grep -q '"workspace:'; then
+            echo "the packed manifest still has a workspace: range" >&2
+            exit 1
+          fi
+      - name: Publish layer package with npm trusted publishing
+        if: steps.registry.outputs.exists == 'false'
+        run: npm publish "$RUNNER_TEMP/layer.tgz" --access public
+      - name: Wait for layer registry replication
+        if: steps.registry.outputs.exists == 'false'
+        shell: bash
+        run: |
+          version=${{ steps.registry.outputs.version }}
+          for attempt in $(seq 1 60); do
+            if npm view "${{ matrix.package }}@$version" version --prefer-online >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "${{ matrix.package }}@$version did not reach the public registry within 10 minutes." >&2
+          exit 1
+      - name: Install the published layer and load it on Node
+        shell: bash
+        run: |
+          prefix="$RUNNER_TEMP/layer-registry-smoke"
+          mkdir -p "$prefix"
+          echo '{"type":"module","private":true}' > "$prefix/package.json"
+          npm install --prefix "$prefix" "${{ matrix.package }}@${{ steps.registry.outputs.version }}" --prefer-online
+          cd "$prefix" && node --input-type=module -e "await import('${{ matrix.package }}')"
+
   publish-npm:
     name: Publish @mu-agent/mu
-    needs: publish-platforms
+    needs: publish-layers
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -213,10 +355,19 @@ jobs:
             echo "$output" >&2
             exit "$status"
           fi
-      - name: Publish CLI and SDK with npm trusted publishing
+      - name: Pack with exact pins
         if: steps.registry.outputs.exists == 'false'
         working-directory: packages/cli
-        run: npm publish --access public
+        shell: bash
+        run: |
+          bun pm pack --filename "$RUNNER_TEMP/mu.tgz" --quiet
+          if tar -xOzf "$RUNNER_TEMP/mu.tgz" package/package.json | grep -q '"workspace:'; then
+            echo "the packed manifest still has a workspace: range" >&2
+            exit 1
+          fi
+      - name: Publish CLI and SDK with npm trusted publishing
+        if: steps.registry.outputs.exists == 'false'
+        run: npm publish "$RUNNER_TEMP/mu.tgz" --access public
       - name: Wait for main package registry replication
         if: steps.registry.outputs.exists == 'false'
         working-directory: packages/cli

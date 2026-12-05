@@ -12,7 +12,7 @@
     },
     "packages/agent": {
       "name": "@mu-agent/agent",
-      "version": "0.0.1",
+      "version": "0.3.4",
       "dependencies": {
         "@modelcontextprotocol/sdk": "1.29.0",
         "@mu-agent/ai": "workspace:*",
@@ -24,7 +24,7 @@
     },
     "packages/ai": {
       "name": "@mu-agent/ai",
-      "version": "0.0.1",
+      "version": "0.3.4",
     },
     "packages/cli": {
       "name": "@mu-agent/mu",
@@ -52,7 +52,7 @@
     },
     "packages/core": {
       "name": "@mu-agent/core",
-      "version": "0.0.1",
+      "version": "0.3.4",
       "dependencies": {
         "@mu-agent/ai": "workspace:*",
       },
@@ -95,7 +95,7 @@
     },
     "packages/tui": {
       "name": "@mu-agent/tui",
-      "version": "0.0.1",
+      "version": "0.3.4",
       "dependencies": {
         "highlight.js": "11.11.1",
       },

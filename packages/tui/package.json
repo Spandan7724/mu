@@ -1,6 +1,6 @@
 {
   "name": "@mu-agent/tui",
-  "version": "0.0.1",
+  "version": "0.3.4",
   "description": "A terminal UI library: input, rendering, Markdown, an editor and a picker",
   "type": "module",
   "license": "Apache-2.0",
