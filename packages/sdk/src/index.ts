@@ -1,3 +1,8 @@
+import { recordCopy } from "./copies.ts";
+import { VERSION } from "./version.ts";
+
+recordCopy("@mu-agent/agent", VERSION);
+
 export type {
   Credential,
   ImageContent,
@@ -249,3 +254,4 @@ export type {
   TranscriptMarkdownOptions,
 } from "./transcript-markdown.ts";
 export { sessionToMarkdown } from "./transcript-markdown.ts";
+export { VERSION } from "./version.ts";

@@ -1,3 +1,8 @@
+import { recordCopy } from "./copies.ts";
+import { VERSION } from "./version.ts";
+
+recordCopy("@mu-agent/core", VERSION);
+
 export type {
   CheckpointDiffFile,
   CheckpointEntry,
@@ -145,4 +150,5 @@ export {
 } from "./session.ts";
 export type { AnyTool, Tool, ToolCallContext, ToolResult } from "./tools.ts";
 export { canBackground, concurrencySafe, errorResult, textResult } from "./tools.ts";
+export { VERSION } from "./version.ts";
 export { toWireEvent, type WireAgentEvent, WireEventDecoder } from "./wire.ts";

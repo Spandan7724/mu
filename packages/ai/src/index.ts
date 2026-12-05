@@ -1,3 +1,8 @@
+import { recordCopy } from "./copies.ts";
+import { VERSION } from "./version.ts";
+
+recordCopy("@mu-agent/ai", VERSION);
+
 export { resolveCredential } from "./auth.ts";
 export type { ModelDiscoveryOptions, PublicCatalog } from "./catalog.ts";
 export {
@@ -70,3 +75,4 @@ export {
   thinkingLevelForModel,
 } from "./thinking.ts";
 export * from "./types.ts";
+export { VERSION } from "./version.ts";

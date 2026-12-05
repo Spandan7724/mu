@@ -1,3 +1,8 @@
+import { recordCopy } from "./copies.ts";
+import { VERSION } from "./version.ts";
+
+recordCopy("@mu-agent/tui", VERSION);
+
 export * from "./components.ts";
 export * from "./input.ts";
 export * from "./markdown.ts";
@@ -7,5 +12,6 @@ export * from "./style.ts";
 export * from "./syntax-highlight.ts";
 export * from "./terminal.ts";
 export * from "./terminal-background.ts";
+export { VERSION } from "./version.ts";
 export * from "./width.ts";
 export * from "./wrap.ts";
