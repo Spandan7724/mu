@@ -6414,6 +6414,31 @@ describe("housekeeping rows", () => {
     }
   });
 
+  test("review keeps waits as their block, without output", () => {
+    const { app } = harness();
+    app.setWidth(100);
+    for (const [taskId, command] of [
+      ["task_2", RELEASE],
+      ["task_3", CI],
+    ] as const) {
+      startCall(app, `b-${taskId}`, "bash", { command, run_in_background: true });
+      shell(app, taskId, command);
+      end(app, `b-${taskId}`, "bash", "started", { taskId, command, background: true });
+    }
+    startCall(app, "o1", "task_output", { taskId: "task_2", timeoutMs: 60_000 });
+    startCall(app, "o2", "task_output", { taskId: "task_3", timeoutMs: 60_000 });
+    app.handleEvent({
+      type: "tool_execution_update",
+      toolCallId: "o1",
+      partial: [{ type: "text", text: "build step 34\nbuild step 35\n" }],
+    });
+    feed(app, "\u000f");
+    const screen = app.renderScreen().map(stripAnsi).join("\n");
+    expect(screen).toContain("↑↓ select");
+    expect(screen).toContain("waiting on 2 shells · up to 60s");
+    expect(screen).not.toContain("build step");
+  });
+
   test("shells whose short commands read alike are named in full", () => {
     const { app } = harness();
     app.setWidth(120);

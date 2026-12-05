@@ -2109,7 +2109,6 @@ export class App {
     };
     // Running calls of a tool that draws them together, as one block where the first stands.
     const together = (pending: PendingTool) =>
-      !review &&
       !pending.settled &&
       pending.taskId === undefined &&
       this.registry.rendersRunningTogether(pending.toolName);
