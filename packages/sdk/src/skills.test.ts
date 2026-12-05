@@ -93,6 +93,15 @@ describe("skill discovery", () => {
     expect(catalog.shadowed.map((s) => s.description)).toEqual(["user claude review"]);
   });
 
+  test("another application's folder replaces .mu and keeps the shared ones", () => {
+    const roots = skillRoots({ home: "/h", projectDirs: ["/p"], folder: ".kaisei" });
+    const dirs = roots.map((r) => r.directory);
+    expect(dirs[0]).toBe(join("/p", ".kaisei", "skills"));
+    expect(dirs).toContain(join("/h", ".kaisei", "skills"));
+    expect(dirs).toContain(join("/h", ".agents", "skills"));
+    expect(dirs.some((d) => d.includes(".mu"))).toBe(false);
+  });
+
   test("a skill linked into several agents' folders is listed once", async () => {
     const { root, home } = await sandbox();
     const real = join(root, "store", "shared");

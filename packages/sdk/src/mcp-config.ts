@@ -41,6 +41,8 @@ export interface LoadMcpConfigOptions {
   projectDir?: string;
   home?: string;
   userFile?: string;
+  // The application's state folder name. Default: .mu
+  folder?: string;
   // Read other agents' configs (default true).
   foreign?: boolean;
 }
@@ -405,7 +407,8 @@ function isOverride(raw: unknown): boolean {
 
 export async function loadMcpConfig(options: LoadMcpConfigOptions = {}): Promise<McpConfigReport> {
   const home = options.home ?? homedir();
-  const userFile = options.userFile ?? join(home, ".mu", "config.json");
+  const folder = options.folder ?? ".mu";
+  const userFile = options.userFile ?? join(home, folder, "config.json");
   const errors: McpConfigReport["errors"] = [];
   const servers: McpServerSpec[] = [];
   const shadowed: McpServerSpec[] = [];
@@ -414,7 +417,8 @@ export async function loadMcpConfig(options: LoadMcpConfigOptions = {}): Promise
   // mu's own files: user first, project entries replace same-named user entries.
   const native = new Map<string, McpServerSpec>();
   const muFiles: [string, McpScope][] = [[userFile, "user"]];
-  if (options.projectDir) muFiles.push([join(options.projectDir, ".mu", "config.json"), "project"]);
+  if (options.projectDir)
+    muFiles.push([join(options.projectDir, folder, "config.json"), "project"]);
   for (const [file, scope] of muFiles) {
     let text: string | undefined;
     try {

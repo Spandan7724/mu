@@ -56,6 +56,30 @@ describe("mu config", () => {
     ]);
   });
 
+  test("another application's folder replaces .mu", async () => {
+    const { home, project } = await sandbox();
+    await put(
+      join(home, ".mu", "config.json"),
+      JSON.stringify({ mcpServers: { mu: { command: "a" } } }),
+    );
+    await put(
+      join(home, ".kaisei", "config.json"),
+      JSON.stringify({ mcpServers: { user: { command: "b" } } }),
+    );
+    await put(
+      join(project, ".kaisei", "config.json"),
+      JSON.stringify({ mcpServers: { project: { command: "c" } } }),
+    );
+
+    const report = await loadMcpConfig({
+      home,
+      projectDir: project,
+      folder: ".kaisei",
+      foreign: false,
+    });
+    expect(report.servers.map((s) => s.name).sort()).toEqual(["project", "user"]);
+  });
+
   test("HTTP entries, exposure and tool filters are read", async () => {
     const { home } = await sandbox();
     await put(

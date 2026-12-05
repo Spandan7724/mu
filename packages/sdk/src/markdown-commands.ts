@@ -113,15 +113,18 @@ async function loadFrom(dir: string): Promise<MarkdownCommand[]> {
 export interface MarkdownCommandOptions {
   userDir?: string;
   projectDir?: string;
+  // The application's state folder name. Default: .mu
+  folder?: string;
 }
 
 // Project commands override user commands of the same name.
 export async function loadMarkdownCommands(
   options: MarkdownCommandOptions = {},
 ): Promise<MarkdownCommand[]> {
-  const user = await loadFrom(options.userDir ?? join(homedir(), ".mu", "commands"));
+  const folder = options.folder ?? ".mu";
+  const user = await loadFrom(options.userDir ?? join(homedir(), folder, "commands"));
   const project = options.projectDir
-    ? await loadFrom(join(options.projectDir, ".mu", "commands"))
+    ? await loadFrom(join(options.projectDir, folder, "commands"))
     : [];
 
   const byName = new Map<string, MarkdownCommand>();

@@ -6,9 +6,11 @@ import type { Extension, ExtensionHost } from "@mu/core";
 export interface LoadOptions {
   // Explicit files/directories to load, in order.
   paths?: string[];
-  // Also scan ~/.mu/extensions and <projectDir>/.mu/extensions.
+  // Also scan ~/<folder>/extensions and <projectDir>/<folder>/extensions.
   userDir?: boolean;
   projectDir?: string;
+  // The application's state folder name. Default: .mu
+  folder?: string;
 }
 
 function looksLikeExtension(value: unknown): value is Extension {
@@ -45,11 +47,12 @@ async function expand(path: string): Promise<string[]> {
 
 export async function resolveExtensionFiles(options: LoadOptions = {}): Promise<string[]> {
   const files: string[] = [];
+  const folder = options.folder ?? ".mu";
   if (options.userDir !== false) {
-    files.push(...(await filesIn(join(homedir(), ".mu", "extensions"))));
+    files.push(...(await filesIn(join(homedir(), folder, "extensions"))));
   }
   if (options.projectDir) {
-    files.push(...(await filesIn(join(options.projectDir, ".mu", "extensions"))));
+    files.push(...(await filesIn(join(options.projectDir, folder, "extensions"))));
   }
   for (const path of options.paths ?? []) {
     files.push(...(await expand(isAbsolute(path) ? path : resolve(path))));

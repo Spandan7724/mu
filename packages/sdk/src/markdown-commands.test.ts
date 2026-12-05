@@ -121,6 +121,20 @@ describe("loading from disk", () => {
     expect(commands[0]?.body).toBe("PROJECT version");
   });
 
+  test("another application's folder replaces .mu", async () => {
+    const home = await scratch();
+    const project = await scratch();
+    await writeCommand(join(project, ".mu", "commands"), "mu-only", "x");
+    await writeCommand(join(project, ".kaisei", "commands"), "own", "y");
+
+    const commands = await loadMarkdownCommands({
+      userDir: join(home, "commands"),
+      projectDir: project,
+      folder: ".kaisei",
+    });
+    expect(commands.map((c) => c.name)).toEqual(["own"]);
+  });
+
   test("missing directories are not an error", async () => {
     expect(await loadMarkdownCommands({ userDir: join(tmpdir(), "definitely-absent-mu") })).toEqual(
       [],

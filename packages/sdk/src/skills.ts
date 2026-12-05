@@ -46,12 +46,13 @@ export interface SkillCatalog {
 
 export interface SkillRootOptions {
   home?: string;
+  // The application's state folder name, searched first. Default: .mu
+  folder?: string;
   // Project directories from the working directory up to the project root, deepest first.
   projectDirs?: string[];
 }
 
-const PROJECT_FOLDERS: [string, SkillSource][] = [
-  [join(".mu", "skills"), "mu"],
+const SHARED_PROJECT_FOLDERS: [string, SkillSource][] = [
   [join(".agents", "skills"), "agents"],
   [join(".claude", "skills"), "claude"],
   [join(".codex", "skills"), "codex"],
@@ -62,14 +63,19 @@ const PROJECT_FOLDERS: [string, SkillSource][] = [
 // Highest precedence first: project before user, mu before the shared folder before other agents.
 export function skillRoots(options: SkillRootOptions = {}): SkillRoot[] {
   const home = options.home ?? homedir();
+  const own = options.folder ?? ".mu";
+  const projectFolders: [string, SkillSource][] = [
+    [join(own, "skills"), "mu"],
+    ...SHARED_PROJECT_FOLDERS,
+  ];
   const roots: SkillRoot[] = [];
   for (const dir of options.projectDirs ?? []) {
-    for (const [folder, source] of PROJECT_FOLDERS) {
+    for (const [folder, source] of projectFolders) {
       roots.push({ directory: join(dir, folder), scope: "project", source });
     }
   }
   roots.push(
-    { directory: join(home, ".mu", "skills"), scope: "user", source: "mu" },
+    { directory: join(home, own, "skills"), scope: "user", source: "mu" },
     { directory: join(home, ".agents", "skills"), scope: "user", source: "agents" },
     { directory: join(home, ".claude", "skills"), scope: "user", source: "claude" },
     { directory: join(home, ".codex", "skills"), scope: "user", source: "codex" },
