@@ -403,14 +403,21 @@ permission callbacks, custom providers and models, pluggable session stores, ext
 and transcript serialization. See the
 [`@mu-agent/mu` package README](packages/cli/README.md) for a compact SDK example.
 
+The lower layers are published as subpaths of the same package, for products built on Mu
+rather than as a Mu profile: `@mu-agent/mu/core` (the loop, events, sessions, permissions,
+process manager), `@mu-agent/mu/ai` (providers and the model catalog) and
+`@mu-agent/mu/tui` (the terminal UI library). They share one bundle with the root, so
+classes and registries are the same objects everywhere. These subpaths follow the
+package version but promise no stability between minor releases.
+
 ## Architecture
 
 Mu is a Bun workspace with a one-way dependency structure:
 
 ```text
-CLI → TUI → SDK → core → AI providers
-                ↑
-             profiles
+CLI → TUI app → SDK → core → AI providers
+        ↓        ↑
+   TUI library  profiles
 ```
 
 - `packages/ai` owns thin provider clients, streaming conversion, model metadata, and
@@ -419,7 +426,11 @@ CLI → TUI → SDK → core → AI providers
   compaction, registries, and extension host.
 - `packages/sdk` exposes `Agent` and the reusable SDK services.
 - `packages/profiles/coding` owns all repository, filesystem, shell, and checkpoint logic.
-- `packages/tui` consumes the same serializable event stream used by RPC and SDK streaming.
+- `packages/tui` is a terminal UI library with no Mu dependencies: terminal handling,
+  input decoding, text measurement and wrapping, the differential renderer, Markdown,
+  and an editor, picker and spinner, with a palette applications can change and extend.
+- `packages/tui-app` is Mu's conversation interface on that library. It consumes the same
+  serializable event stream used by RPC and SDK streaming.
 - `packages/cli` assembles the published binary and SDK package.
 
 The core and AI packages deliberately contain no current-directory, file-path, Git, or

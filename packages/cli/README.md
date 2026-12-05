@@ -273,6 +273,27 @@ console.log(result.text);
 - `MemorySessionStore`, `FileSessionStore`, and caller-defined session stores;
 - extensions, shell hooks, skills, MCP, child agents, and transcript serialization.
 
+### Lower layers
+
+For a product built on Mu rather than as a Mu profile, the layers under the SDK are
+subpaths of this package: `@mu-agent/mu/core` (loop, events, sessions, permissions,
+process manager), `@mu-agent/mu/ai` (providers, model catalog) and `@mu-agent/mu/tui`
+(terminal UI library: renderer, input, wrapping, Markdown, editor, picker, spinner). They
+load the same modules as the root export. They follow the package version without a
+stability promise between minor releases.
+
+```ts
+import { renderMarkdown, setPalette, styleText } from "@mu-agent/mu/tui";
+
+setPalette({ dark: { accent: { rgb: [244, 114, 182], ansi256: 211 } } });
+console.log(styleText("my agent", { accent: true, bold: true }, "truecolor"));
+console.log(renderMarkdown("# Notes\n\n- one\n- two", 60, "truecolor").join("\n"));
+```
+
+SDK helpers that read files take the application's folder name in place of `.mu`
+(`folder` on `loadMarkdownCommands`, `loadMcpConfig`, `skillRoots`, `loadExtensions`),
+`FileSessionStore` takes `root`, and `createCredentialResolver` takes `authFile`.
+
 See the [project README](https://github.com/Spandan7724/mu#typescript-sdk) and
 [source](https://github.com/Spandan7724/mu) for the complete project overview.
 
