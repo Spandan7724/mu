@@ -51,7 +51,7 @@ import type { ParsedArgs } from "./args.ts";
 import { loadUserConfig, resolveCliModel, saveShowThinking, showThinkingChoice } from "./config.ts";
 import { isCostReport, renderCostCommand } from "./cost-command.ts";
 import { FileMentions } from "./file-mentions.ts";
-import { MU_FATAL_LABEL } from "./identity.ts";
+import { MU_FATAL_LABEL, muAuthFile } from "./identity.ts";
 import {
   formatSubagentsOutput,
   renderCheckpointCommand,
@@ -596,7 +596,10 @@ export async function runAgentView(
   }
   const cwd = process.cwd();
   const dispatchModel = await resolveCliModel(args.model);
-  const auth = await readAuthFile().catch(() => ({ version: 1 as const, providers: {} }));
+  const auth = await readAuthFile({ authFile: muAuthFile() }).catch(() => ({
+    version: 1 as const,
+    providers: {},
+  }));
   const selectableModels = modelPickerItems(new ExtensionHost(), auth.providers);
   const depth = detectColorDepth();
   const renderer = new FullScreenRenderer(terminal);

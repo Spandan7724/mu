@@ -4,6 +4,7 @@ import { MAX_AGENT_VIEW_COMMAND_DESCRIPTION_CHARS } from "./agent-view-protocol.
 import type { ParsedArgs } from "./args.ts";
 import { applySavedThinking, saveThinkingLevel } from "./config.ts";
 import { transcriptExportCommand } from "./export-command.ts";
+import { muAuthFile } from "./identity.ts";
 import type { ModelCatalog } from "./model-catalog.ts";
 import { modelPickerItems } from "./model-picker.ts";
 import { linesFrom, runRpc } from "./rpc.ts";
@@ -102,7 +103,7 @@ export async function runAgentWorker(
   void modelCatalog?.ensureFresh().then((refresh) => {
     if (refresh.ok) agent.refreshModelInfo();
   });
-  const auth = await readAuthFile().catch((error: unknown) => {
+  const auth = await readAuthFile({ authFile: muAuthFile() }).catch((error: unknown) => {
     stderr(
       `mu: could not read saved authentication for /model: ${error instanceof Error ? error.message : String(error)}\n`,
     );

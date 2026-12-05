@@ -10,6 +10,7 @@ import {
 } from "@mu/sdk";
 
 export interface AccountLoginOptions {
+  authFile: string;
   onAuthUrl?: (url: string) => void | Promise<void>;
   onDeviceCode?: (url: string, code: string) => void | Promise<void>;
   signal?: AbortSignal;

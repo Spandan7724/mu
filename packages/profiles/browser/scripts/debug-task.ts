@@ -3,6 +3,7 @@ import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { getProvider } from "@mu/ai";
 import { Agent, createCredentialResolver, optionsFromProfile } from "@mu/sdk";
+import { muAuthFile } from "../../../cli/src/identity.ts";
 import { TASKS } from "../src/evals/live.ts";
 import { browserProfile } from "../src/index.ts";
 import { tempUserDataDir, testBrowserPath } from "../src/testing/chrome.ts";
@@ -32,7 +33,7 @@ const agent = new Agent(
   await optionsFromProfile(profile, modelRef, {
     provider: getProvider(modelRef.split("/")[0] as string),
     model: modelRef,
-    getCredentials: createCredentialResolver(),
+    getCredentials: createCredentialResolver({ authFile: muAuthFile() }),
     budget: { maxTurns: 25 },
     // MU_APPROVE_ONLY: a regex; asks whose preview does not match are denied.
     onPermission: async (request: import("@mu/core").PermissionRequest) => {

@@ -27,7 +27,7 @@ describe("extension loader", () => {
       };`,
     );
     const host = new ExtensionHost();
-    const report = await loadExtensions(host, { paths: [dir], userDir: false });
+    const report = await loadExtensions(host, { folder: ".mu", paths: [dir], userDir: false });
 
     expect(report.failed).toEqual([]);
     expect(report.loaded.length).toBe(1);
@@ -41,7 +41,7 @@ describe("extension loader", () => {
     await writeFile(join(dir, "c-shapeless.ts"), `export default { nope: true };`);
 
     const host = new ExtensionHost();
-    const report = await loadExtensions(host, { paths: [dir], userDir: false });
+    const report = await loadExtensions(host, { folder: ".mu", paths: [dir], userDir: false });
 
     expect(report.loaded.length).toBe(1);
     expect(report.failed.length).toBe(2);
@@ -52,6 +52,7 @@ describe("extension loader", () => {
   test("missing paths are skipped silently", async () => {
     const host = new ExtensionHost();
     const report = await loadExtensions(host, {
+      folder: ".mu",
       paths: [join(tmpdir(), "definitely-not-here-mu")],
       userDir: false,
     });
@@ -92,7 +93,7 @@ describe("extensions driving a real run", () => {
     );
 
     const host = new ExtensionHost();
-    const report = await loadExtensions(host, { paths: [dir], userDir: false });
+    const report = await loadExtensions(host, { folder: ".mu", paths: [dir], userDir: false });
     expect(report.failed).toEqual([]);
 
     const provider = new FakeProvider([

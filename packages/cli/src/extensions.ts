@@ -15,7 +15,7 @@ import {
   skillsExtension,
 } from "@mu/sdk";
 import { readSkillStates } from "./config.ts";
-import { MU_MCP_SETUP_HINT } from "./identity.ts";
+import { MU_FOLDER, MU_MCP_SETUP_HINT, muHome, muMcpCacheDir } from "./identity.ts";
 
 export interface BuiltInExtensions {
   host: ExtensionHost;
@@ -39,8 +39,8 @@ export interface BuiltInOptions {
 export async function loadBuiltInExtensions(
   cwd: string,
   host: ExtensionHost = new ExtensionHost(),
-  configOptions: Omit<LoadMcpConfigOptions, "projectDir"> = {},
-  extensionOptions: Omit<LoadOptions, "projectDir"> = {},
+  configOptions: Omit<LoadMcpConfigOptions, "projectDir" | "folder"> = {},
+  extensionOptions: Omit<LoadOptions, "projectDir" | "folder"> = {},
   options: BuiltInOptions = {},
 ): Promise<BuiltInExtensions> {
   const warnings: string[] = [];
@@ -49,8 +49,8 @@ export async function loadBuiltInExtensions(
   const projectDirs = project ? await projectDirectories(cwd, { home }) : [];
   const projectDir = projectDirs.at(-1);
 
-  const userFile = configOptions.userFile ?? join(home, ".mu", "config.json");
-  const roots = skillRoots({ home, projectDirs });
+  const userFile = configOptions.userFile ?? join(muHome(home), "config.json");
+  const roots = skillRoots({ home, projectDirs, folder: MU_FOLDER });
   const catalog = await discoverSkills(roots);
   warnings.push(...catalog.warnings.map((warning) => `skill ${warning}`));
   let skillDirectories: string[] = [];
@@ -67,6 +67,7 @@ export async function loadBuiltInExtensions(
 
   const config = await loadMcpConfig({
     ...configOptions,
+    folder: MU_FOLDER,
     home,
     ...(projectDir ? { projectDir } : {}),
   });
@@ -91,13 +92,17 @@ export async function loadBuiltInExtensions(
       userFile,
       home,
       setupHint: MU_MCP_SETUP_HINT,
-      ...(options.mcpCacheDir !== undefined ? { cacheDir: options.mcpCacheDir } : {}),
+      cacheDir: options.mcpCacheDir ?? muMcpCacheDir(home),
       ...(options.warmMcp !== undefined ? { warm: options.warmMcp } : {}),
     }),
   );
   warnings.push(...host.logs.slice(logStart));
 
-  const user = await loadExtensions(host, { ...extensionOptions, projectDir: cwd });
+  const user = await loadExtensions(host, {
+    ...extensionOptions,
+    projectDir: cwd,
+    folder: MU_FOLDER,
+  });
   warnings.push(...user.failed.map(({ file, error }) => `extension ${file}: ${error}`));
 
   return { host, warnings, skillFolders };

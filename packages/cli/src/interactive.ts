@@ -90,7 +90,7 @@ import { transcriptExportCommand } from "./export-command.ts";
 import { FileMentions } from "./file-mentions.ts";
 import { forkedNotice, forkPickerItems, isForkedCommandData } from "./fork-picker.ts";
 import { observeGitBranch } from "./git-branch.ts";
-import { MU_FATAL_LABEL, MU_SUBAGENTS_HEADING } from "./identity.ts";
+import { MU_FATAL_LABEL, MU_FOLDER, MU_SUBAGENTS_HEADING, muAuthFile } from "./identity.ts";
 import { clipboardToolHint, pastedImagePaths, readClipboardImage } from "./image-input.ts";
 import {
   type AccountLoginProvider,
@@ -522,7 +522,10 @@ export async function runInteractive(
     },
   });
   // User- and project-authored markdown commands join the built-ins.
-  for (const markdown of await loadMarkdownCommands({ projectDir: process.cwd() })) {
+  for (const markdown of await loadMarkdownCommands({
+    projectDir: process.cwd(),
+    folder: MU_FOLDER,
+  })) {
     commands.register(toCommand(markdown));
   }
   // `/thinking high` sets the level directly; a bare `/thinking` opens the same reasoning
@@ -620,7 +623,7 @@ export async function runInteractive(
       }
       let auth: Awaited<ReturnType<typeof readAuthFile>>;
       try {
-        auth = await readAuthFile();
+        auth = await readAuthFile({ authFile: muAuthFile() });
       } catch (error) {
         return {
           handled: true,
@@ -798,7 +801,7 @@ export async function runInteractive(
       }
       let auth: Awaited<ReturnType<typeof readAuthFile>>;
       try {
-        auth = await readAuthFile();
+        auth = await readAuthFile({ authFile: muAuthFile() });
       } catch (error) {
         return {
           handled: true,
@@ -1438,7 +1441,9 @@ export async function runInteractive(
     routes: SubagentRoute[],
     source: ConversationSource,
   ): Promise<void> {
-    const auth = await readAuthFile().catch(() => ({ providers: {} }) as const);
+    const auth = await readAuthFile({ authFile: muAuthFile() }).catch(
+      () => ({ providers: {} }) as const,
+    );
     const current = pinProfile ? readSubagentPins(pinProfile)[kind]?.model : undefined;
     const main = agent.modelInfo;
     app.openPicker({
@@ -1635,7 +1640,7 @@ export async function runInteractive(
 
   async function storeApiKey(provider: string, label: string, apiKey: string): Promise<void> {
     try {
-      await saveApiKey(provider, apiKey);
+      await saveApiKey(provider, apiKey, { authFile: muAuthFile() });
       await refreshCatalogAfterLogin();
       await selectProviderModel(provider);
       commitLines([`  Saved API key for ${label}.`, `  model set to ${agent.modelRef}`]);
@@ -1656,7 +1661,7 @@ export async function runInteractive(
     const provider = providers.find((candidate) => candidate.id === providerId);
     if (!provider) return;
     try {
-      const removed = await removeStoredCredential(provider.id);
+      const removed = await removeStoredCredential(provider.id, { authFile: muAuthFile() });
       if (!removed) {
         commitLines([`  No stored credentials found for ${provider.name}.`]);
       } else if (provider.credentialType === "oauth") {
@@ -1739,6 +1744,7 @@ export async function runInteractive(
     loginController = controller;
     try {
       await provider.login({
+        authFile: muAuthFile(),
         signal: controller.signal,
         onDeviceCode: (_url, code) => {
           commitLines([`  device code · ${code}`]);

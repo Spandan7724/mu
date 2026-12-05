@@ -290,9 +290,10 @@ console.log(styleText("my agent", { accent: true, bold: true }, "truecolor"));
 console.log(renderMarkdown("# Notes\n\n- one\n- two", 60, "truecolor").join("\n"));
 ```
 
-SDK helpers that read files take the application's folder name in place of `.mu`
-(`folder` on `loadMarkdownCommands`, `loadMcpConfig`, `skillRoots`, `loadExtensions`),
-`FileSessionStore` takes `root`, and `createCredentialResolver` takes `authFile`.
+SDK helpers that read or write files require the caller's locations and never default
+to `.mu`: `folder` on `loadMarkdownCommands`, `loadMcpConfig`, `skillRoots` and
+`loadExtensions`, `root` on `FileSessionStore`, `authFile` on `createCredentialResolver`
+and the login functions, `cacheDir` on `mcpExtension`.
 
 See the [project README](https://github.com/Spandan7724/mu#typescript-sdk) and
 [source](https://github.com/Spandan7724/mu) for the complete project overview.

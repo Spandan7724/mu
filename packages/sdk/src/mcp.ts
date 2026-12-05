@@ -168,8 +168,8 @@ export interface McpExtensionOptions {
   // Project root that project-scoped servers and approvals belong to.
   projectDir?: string;
   approvals?: McpApprovals;
-  // Where tool lists are cached (default ~/.mu/mcp/catalog); false disables caching.
-  cacheDir?: string | false;
+  // Where tool lists are cached; false disables caching.
+  cacheDir: string | false;
   // User config that /mcp enable and /mcp disable write to.
   userFile?: string;
   env?: Record<string, string | undefined>;
@@ -186,10 +186,7 @@ const OPEN_DESCRIPTION =
 export function mcpExtension(options: McpExtensionOptions): Extension {
   const home = options.home ?? homedir();
   const env = options.env ?? process.env;
-  const cacheDir =
-    options.cacheDir === false
-      ? undefined
-      : (options.cacheDir ?? join(home, ".mu", "mcp", "catalog"));
+  const cacheDir = options.cacheDir === false ? undefined : options.cacheDir;
   const states = new Map<string, ServerState>(
     options.servers.map((spec) => [spec.name, { spec, status: "idle" as Status }]),
   );

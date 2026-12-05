@@ -41,8 +41,8 @@ export interface LoadMcpConfigOptions {
   projectDir?: string;
   home?: string;
   userFile?: string;
-  // The application's state folder name. Default: .mu
-  folder?: string;
+  // The application's state folder name, e.g. ".myagent".
+  folder: string;
   // Read other agents' configs (default true).
   foreign?: boolean;
 }
@@ -405,9 +405,9 @@ function isOverride(raw: unknown): boolean {
   );
 }
 
-export async function loadMcpConfig(options: LoadMcpConfigOptions = {}): Promise<McpConfigReport> {
+export async function loadMcpConfig(options: LoadMcpConfigOptions): Promise<McpConfigReport> {
   const home = options.home ?? homedir();
-  const folder = options.folder ?? ".mu";
+  const { folder } = options;
   const userFile = options.userFile ?? join(home, folder, "config.json");
   const errors: McpConfigReport["errors"] = [];
   const servers: McpServerSpec[] = [];

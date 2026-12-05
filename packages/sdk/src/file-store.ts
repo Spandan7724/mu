@@ -11,13 +11,12 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseEntry, type SessionStore, SessionTree, serializeEntry } from "@mu/core";
 
 export interface FileSessionStoreOptions {
-  // Root directory for sessions. Default: ~/.mu/sessions
-  root?: string;
+  // Root directory for sessions.
+  root: string;
   // Sub-directory grouping sessions (profiles derive this from their environment).
   scope?: string;
   // Runs before each write to a session's file; a rejection fails the save and
@@ -66,8 +65,8 @@ export class FileSessionStore implements SessionStore {
   private readonly queue = new Map<string, Promise<void>>();
   private readonly claim: ((sessionId: string) => Promise<void>) | undefined;
 
-  constructor(options: FileSessionStoreOptions = {}) {
-    this.root = options.root ?? join(homedir(), ".mu", "sessions");
+  constructor(options: FileSessionStoreOptions) {
+    this.root = options.root;
     this.dir = options.scope ? join(this.root, options.scope) : this.root;
     this.claim = options.claim;
   }

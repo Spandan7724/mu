@@ -27,7 +27,7 @@ import {
 } from "./config.ts";
 import { loadBuiltInExtensions } from "./extensions.ts";
 import { resolveFolder, type SessionFolders, sessionFolders } from "./folders.ts";
-import { MU_SUBAGENTS_HEADING } from "./identity.ts";
+import { MU_FOLDER, MU_SUBAGENTS_HEADING } from "./identity.ts";
 import {
   nextPermissionMode,
   permissionModeFor,
@@ -354,7 +354,10 @@ export async function createCliSessionRuntime(
   });
   for (const command of profile?.commands ?? []) commands.register(command);
   for (const command of loaded.host.commands.all()) commands.register(command);
-  for (const markdown of await loadMarkdownCommands({ projectDir: options.cwd })) {
+  for (const markdown of await loadMarkdownCommands({
+    projectDir: options.cwd,
+    folder: MU_FOLDER,
+  })) {
     commands.register(toCommand(markdown));
   }
 

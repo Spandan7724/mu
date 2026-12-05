@@ -49,8 +49,8 @@ export interface SkillCatalog {
 
 export interface SkillRootOptions {
   home?: string;
-  // The application's state folder name, searched first. Default: .mu
-  folder?: string;
+  // The application's state folder name, searched first, e.g. ".myagent".
+  folder: string;
   // Project directories from the working directory up to the project root, deepest first.
   projectDirs?: string[];
 }
@@ -64,9 +64,9 @@ const SHARED_PROJECT_FOLDERS: [string, SkillSource][] = [
 ];
 
 // Highest precedence first: project before user, mu before the shared folder before other agents.
-export function skillRoots(options: SkillRootOptions = {}): SkillRoot[] {
+export function skillRoots(options: SkillRootOptions): SkillRoot[] {
   const home = options.home ?? homedir();
-  const own = options.folder ?? ".mu";
+  const own = options.folder;
   const projectFolders: [string, SkillSource][] = [
     [join(own, "skills"), "mu"],
     ...SHARED_PROJECT_FOLDERS,
@@ -335,10 +335,10 @@ export interface SkillsCommandData {
 export function describeSkillCatalog(
   catalog: SkillCatalog,
   states: SkillStates = {},
-  folder = ".mu",
+  folder?: string,
 ): string {
   if (catalog.skills.length === 0 && catalog.shadowed.length === 0) {
-    return `No skills found. Skills live in ${folder}/skills, .agents/skills, .claude/skills, .codex/skills or .opencode/skills (project or home); install shared ones with \`npx skills add <repo>\`.`;
+    return `No skills found. Skills live in ${folder ? `${folder}/skills, ` : ""}.agents/skills, .claude/skills, .codex/skills or .opencode/skills (project or home); install shared ones with \`npx skills add <repo>\`.`;
   }
   const width = Math.max(...catalog.skills.map((skill) => skill.name.length), 4);
   const lines = [`Skills (${catalog.skills.length})`];
@@ -401,7 +401,7 @@ export function skillsExtension(options: SkillsExtensionOptions): Extension {
     return catalog;
   };
   const states = options.states ?? ((): SkillStates => ({}));
-  const ownFolder = options.roots.find((root) => root.source === "mu")?.label ?? ".mu";
+  const ownFolder = options.roots.find((root) => root.source === "mu")?.label;
   const active = () => {
     const chosen = states();
     return catalog.skills.flatMap((skill) => applySkillState(skill, chosen[skill.name]) ?? []);

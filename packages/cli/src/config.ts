@@ -3,7 +3,6 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
-  defaultAuthFile,
   defaultModelRef,
   findModel,
   type ModelInfo,
@@ -16,6 +15,7 @@ import {
   updateFile,
 } from "@mu/sdk";
 import { z } from "zod";
+import { muAuthFile } from "./identity.ts";
 
 export interface UserConfig {
   model?: string;
@@ -120,7 +120,7 @@ export async function loadUserConfig(
 export async function resolveCliModel(
   explicit?: string,
   file = userConfigPath(),
-  authFile = defaultAuthFile(),
+  authFile = muAuthFile(),
   env = process.env,
   onWarning: (message: string) => void = (message) => void process.stderr.write(message),
 ): Promise<string> {

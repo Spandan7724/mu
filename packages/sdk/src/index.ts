@@ -114,7 +114,6 @@ export type {
 } from "./auth.ts";
 export {
   createCredentialResolver,
-  defaultAuthFile,
   loginGitHubCopilot,
   loginKimiCoding,
   loginOpenAI,

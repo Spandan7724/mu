@@ -1,8 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, stat } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import type { Credential } from "@mu/ai";
 import { authErrorPage, authSuccessPage } from "./auth-page.ts";
 import { withFileLock, writeFileAtomic } from "./file-lock.ts";
@@ -62,7 +61,8 @@ export interface AuthFile {
 }
 
 export interface AuthStoreOptions {
-  authFile?: string;
+  // Where logins are stored, e.g. ~/.myagent/auth.json.
+  authFile: string;
   fetch?: typeof fetch;
   now?: () => number;
   openAiIssuer?: string;
@@ -120,10 +120,6 @@ interface JwtClaims {
   };
 }
 
-export function defaultAuthFile(): string {
-  return join(homedir(), ".mu", "auth.json");
-}
-
 function emptyAuthFile(): AuthFile {
   return { version: AUTH_VERSION, providers: {} };
 }
@@ -167,8 +163,8 @@ function parseStoredCredential(value: unknown, provider: string): StoredCredenti
   throw new Error(`Invalid stored credentials for "${provider}"`);
 }
 
-export async function readAuthFile(options: AuthStoreOptions = {}): Promise<AuthFile> {
-  const path = options.authFile ?? defaultAuthFile();
+export async function readAuthFile(options: AuthStoreOptions): Promise<AuthFile> {
+  const path = options.authFile;
   let raw: string;
   try {
     raw = await readFile(path, "utf8");
@@ -215,8 +211,8 @@ export async function readAuthFile(options: AuthStoreOptions = {}): Promise<Auth
   };
 }
 
-async function writeAuthFile(file: AuthFile, options: AuthStoreOptions = {}): Promise<void> {
-  const path = options.authFile ?? defaultAuthFile();
+async function writeAuthFile(file: AuthFile, options: AuthStoreOptions): Promise<void> {
+  const path = options.authFile;
   await writeFileAtomic(path, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 });
 }
 
@@ -226,7 +222,7 @@ async function updateAuthFile<T>(
   options: AuthStoreOptions,
   change: (file: AuthFile) => Promise<T> | T,
 ): Promise<T> {
-  const path = options.authFile ?? defaultAuthFile();
+  const path = options.authFile;
   const directory = dirname(path);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   if (process.platform !== "win32") await chmod(directory, 0o700);
@@ -241,7 +237,7 @@ async function updateAuthFile<T>(
 export async function saveApiKey(
   provider: string,
   apiKey: string,
-  options: AuthStoreOptions = {},
+  options: AuthStoreOptions,
 ): Promise<void> {
   const normalizedProvider = provider.trim();
   const normalizedKey = apiKey.trim();
@@ -255,7 +251,7 @@ export async function saveApiKey(
 
 export async function removeStoredCredential(
   provider: string,
-  options: AuthStoreOptions = {},
+  options: AuthStoreOptions,
 ): Promise<boolean> {
   const normalizedProvider = provider.trim();
   if (!normalizedProvider) throw new Error("Provider is required");
@@ -271,12 +267,12 @@ export async function removeStoredCredential(
   });
 }
 
-export async function storedAuthProviders(options: AuthStoreOptions = {}): Promise<string[]> {
+export async function storedAuthProviders(options: AuthStoreOptions): Promise<string[]> {
   return Object.keys((await readAuthFile(options)).providers);
 }
 
 export async function preferredAuthProvider(
-  options: AuthStoreOptions = {},
+  options: AuthStoreOptions,
 ): Promise<string | undefined> {
   const file = await readAuthFile(options);
   return file.activeProvider && file.providers[file.activeProvider]
@@ -625,7 +621,7 @@ async function refreshPlanOAuth(
 }
 
 export function createCredentialResolver(
-  options: AuthStoreOptions = {},
+  options: AuthStoreOptions,
 ): (provider: string) => Promise<Credential | undefined> {
   const refreshes = new Map<string, Promise<Credential>>();
   return async (provider) => {
@@ -776,7 +772,7 @@ async function startCallbackServer(
   );
 }
 
-export async function loginOpenAI(options: OpenAiLoginOptions = {}): Promise<OpenAiLoginResult> {
+export async function loginOpenAI(options: OpenAiLoginOptions): Promise<OpenAiLoginResult> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   options.signal?.addEventListener("abort", abort, { once: true });
@@ -946,7 +942,7 @@ async function deviceAuthorization(
   return readJsonObject(response, `${provider} device authorization`);
 }
 
-export async function loginKimiCoding(options: PlanLoginOptions = {}): Promise<PlanLoginResult> {
+export async function loginKimiCoding(options: PlanLoginOptions): Promise<PlanLoginResult> {
   const clientId = "17e5f671-d194-4dfb-9706-5516cb48c098";
   const doFetch = options.fetch ?? fetch;
   const device = await deviceAuthorization(
@@ -989,7 +985,7 @@ export async function loginKimiCoding(options: PlanLoginOptions = {}): Promise<P
   return { provider: "kimi-coding" };
 }
 
-export async function loginXai(options: PlanLoginOptions = {}): Promise<PlanLoginResult> {
+export async function loginXai(options: PlanLoginOptions): Promise<PlanLoginResult> {
   const clientId = "b1a00492-073a-47ea-816f-4c329264a828";
   const doFetch = options.fetch ?? fetch;
   const device = await deviceAuthorization(options, "xAI", "https://auth.x.ai/oauth2/device/code", {
@@ -1031,7 +1027,7 @@ export async function loginXai(options: PlanLoginOptions = {}): Promise<PlanLogi
   return { provider: "xai" };
 }
 
-export async function loginGitHubCopilot(options: PlanLoginOptions = {}): Promise<PlanLoginResult> {
+export async function loginGitHubCopilot(options: PlanLoginOptions): Promise<PlanLoginResult> {
   const clientId = Buffer.from("SXYxLmI1MDdhMDhjODdlY2ZlOTg=", "base64").toString("utf8");
   const doFetch = options.fetch ?? fetch;
   const device = await deviceAuthorization(
@@ -1159,7 +1155,7 @@ async function startBrowserCodeServer(
   };
 }
 
-export async function loginOpenRouter(options: PlanLoginOptions = {}): Promise<PlanLoginResult> {
+export async function loginOpenRouter(options: PlanLoginOptions): Promise<PlanLoginResult> {
   const codes = pkce();
   const callback = options.callbackServer
     ? await options.callbackServer("OpenRouter", options.signal)

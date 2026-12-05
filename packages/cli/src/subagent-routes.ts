@@ -1,7 +1,6 @@
 import {
   type Agent,
   type AuthFile,
-  defaultAuthFile,
   type ExtensionHost,
   listModels,
   type ModelInfo,
@@ -13,6 +12,7 @@ import {
   type ThinkingLevel,
 } from "@mu/sdk";
 import { readSubagentPins, type SubagentPins, userConfigPath } from "./config.ts";
+import { muAuthFile } from "./identity.ts";
 
 export interface SubagentRouteSources {
   profile: string;
@@ -53,7 +53,7 @@ export async function usableModels(
 ): Promise<ModelInfo[]> {
   return pinnableModels(
     sources.extensions,
-    await readAuth(sources.authFile ?? defaultAuthFile()),
+    await readAuth(sources.authFile ?? muAuthFile()),
     sources.env,
   );
 }
@@ -78,11 +78,7 @@ export function subagentRouteOverride(
     if (!pin?.model && !pin?.thinking) return undefined;
     const thinkingLevel = pin.thinking as ThinkingLevel | undefined;
     if (!pin.model) return thinkingLevel ? { thinkingLevel } : undefined;
-    const model = pinnedModel(
-      pin.model,
-      sources,
-      await readAuth(sources.authFile ?? defaultAuthFile()),
-    );
+    const model = pinnedModel(pin.model, sources, await readAuth(sources.authFile ?? muAuthFile()));
     if (!model) return { unavailable: pin.model };
     return { model, ...(thinkingLevel ? { thinkingLevel } : {}) };
   };
@@ -94,7 +90,7 @@ export async function unavailableSubagentPins(
 ): Promise<string[]> {
   const entries = Object.entries(pins).filter(([, pin]) => pin?.model);
   if (entries.length === 0) return [];
-  const auth = await readAuth(sources.authFile ?? defaultAuthFile());
+  const auth = await readAuth(sources.authFile ?? muAuthFile());
   return entries.flatMap(([kind, pin]) =>
     pin?.model && !pinnedModel(pin.model, sources, auth)
       ? [`${kind} is set to ${pin.model}, which is not available; using its default`]

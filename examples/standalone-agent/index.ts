@@ -57,8 +57,8 @@ const agent = new Agent({
     "You keep the user's notes. Save what they ask you to remember, find notes when asked, and answer briefly.",
   tools: [saveNote, listNotes, readNote],
   session: new FileSessionStore({ root: join(STATE, "sessions") }),
-  // Reuses `mu login`; pass { authFile } to keep this agent's logins apart.
-  getCredentials: createCredentialResolver(),
+  // Reuses `mu login`; point authFile elsewhere to keep this agent's logins apart.
+  getCredentials: createCredentialResolver({ authFile: join(homedir(), ".mu", "auth.json") }),
   budget: { maxCostUsd: 1 },
 });
 

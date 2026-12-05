@@ -103,7 +103,7 @@ describe("loading from disk", () => {
     const home = await scratch();
     await writeCommand(join(home, "commands"), "greet", "Say hello to $1.");
 
-    const commands = await loadMarkdownCommands({ userDir: join(home, "commands") });
+    const commands = await loadMarkdownCommands({ folder: ".mu", userDir: join(home, "commands") });
     expect(commands.map((c) => c.name)).toEqual(["greet"]);
   });
 
@@ -114,6 +114,7 @@ describe("loading from disk", () => {
     await writeCommand(join(project, ".mu", "commands"), "review", "PROJECT version");
 
     const commands = await loadMarkdownCommands({
+      folder: ".mu",
       userDir: join(home, "commands"),
       projectDir: project,
     });
@@ -136,9 +137,12 @@ describe("loading from disk", () => {
   });
 
   test("missing directories are not an error", async () => {
-    expect(await loadMarkdownCommands({ userDir: join(tmpdir(), "definitely-absent-mu") })).toEqual(
-      [],
-    );
+    expect(
+      await loadMarkdownCommands({
+        folder: ".mu",
+        userDir: join(tmpdir(), "definitely-absent-mu"),
+      }),
+    ).toEqual([]);
   });
 
   test("non-markdown files are ignored", async () => {
@@ -146,7 +150,7 @@ describe("loading from disk", () => {
     const dir = join(home, "commands");
     await writeCommand(dir, "real", "body");
     await writeFile(join(dir, "notes.txt"), "not a command");
-    const commands = await loadMarkdownCommands({ userDir: dir });
+    const commands = await loadMarkdownCommands({ folder: ".mu", userDir: dir });
     expect(commands.map((c) => c.name)).toEqual(["real"]);
   });
 });

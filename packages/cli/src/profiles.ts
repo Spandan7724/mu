@@ -4,6 +4,7 @@ import { browserProfile } from "@mu/profile-browser";
 import { codingProfile } from "@mu/profile-coding";
 import { FileSessionStore, loadProfile, type Profile } from "@mu/sdk";
 import { currentExecutableCommand } from "./agent-supervisor.ts";
+import { muSessionsRoot } from "./identity.ts";
 
 // Profiles shipped with mu are imported statically so the bundler can see them.
 // A runtime-string import works under `bun run` but not inside a
@@ -63,12 +64,12 @@ export function profileOptionsFromArgs(
 
 export async function sessionStoreForProfile(
   profile: Profile,
-  root?: string,
+  root = muSessionsRoot(),
   claim?: (sessionId: string) => Promise<void>,
 ): Promise<FileSessionStore> {
   const scope = await profile.scope?.();
   return new FileSessionStore({
-    ...(root ? { root } : {}),
+    root,
     ...(scope ? { scope } : {}),
     ...(claim ? { claim } : {}),
   });

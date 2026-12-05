@@ -42,7 +42,12 @@ describe("mu config", () => {
       }),
     );
 
-    const report = await loadMcpConfig({ home, projectDir: project, foreign: false });
+    const report = await loadMcpConfig({
+      folder: ".mu",
+      home,
+      projectDir: project,
+      foreign: false,
+    });
     const shared = report.servers.find((s) => s.name === "shared");
     expect(shared?.transport).toEqual({ type: "stdio", command: "project", cwd: project });
     expect(shared?.scope).toBe("project");
@@ -96,7 +101,7 @@ describe("mu config", () => {
         },
       }),
     );
-    const report = await loadMcpConfig({ home, foreign: false });
+    const report = await loadMcpConfig({ folder: ".mu", home, foreign: false });
     expect(report.servers.map((s) => [s.name, s.transport.type, s.exposure])).toEqual([
       ["docs", "http", "direct"],
       ["legacy", "sse", "open"],
@@ -168,7 +173,7 @@ describe("other agents' configs", () => {
       }),
     );
 
-    const report = await loadMcpConfig({ home, projectDir: project });
+    const report = await loadMcpConfig({ folder: ".mu", home, projectDir: project });
     const by = Object.fromEntries(report.servers.map((s) => [s.name, s]));
     expect(by.repoTools?.scope).toBe("project");
     expect(by.claudeLocal?.transport).toEqual({ type: "http", url: "https://local.example/mcp" });
@@ -220,7 +225,7 @@ describe("other agents' configs", () => {
       JSON.stringify({ mcpServers: { pw: { command: "npx", args: ["@playwright/mcp"] } } }),
     );
 
-    const report = await loadMcpConfig({ home });
+    const report = await loadMcpConfig({ folder: ".mu", home });
     expect(report.servers.map((s) => [s.name, s.source])).toEqual([
       ["github", "mu"],
       ["playwright", "claude"],

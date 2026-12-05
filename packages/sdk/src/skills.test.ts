@@ -85,7 +85,9 @@ describe("skill discovery", () => {
       "name: lint\ndescription: lint it",
     );
 
-    const catalog = await discoverSkills(skillRoots({ home, projectDirs: [project] }));
+    const catalog = await discoverSkills(
+      skillRoots({ folder: ".mu", home, projectDirs: [project] }),
+    );
     expect(catalog.skills.map((s) => [s.name, s.scope, s.source])).toEqual([
       ["review", "project", "agents"],
       ["deploy", "user", "codex"],
@@ -123,7 +125,7 @@ describe("skill discovery", () => {
     await symlink(real, join(home, ".agents", "skills", "shared"));
     await symlink(real, join(home, ".claude", "skills", "shared"));
 
-    const catalog = await discoverSkills(skillRoots({ home }));
+    const catalog = await discoverSkills(skillRoots({ folder: ".mu", home }));
     expect(catalog.skills.map((s) => s.source)).toEqual(["agents"]);
     expect(catalog.shadowed).toEqual([]);
   });
@@ -165,7 +167,7 @@ describe("skills extension", () => {
     });
     await host.register(
       skillsExtension({
-        roots: skillRoots({ home, projectDirs: [project] }),
+        roots: skillRoots({ folder: ".mu", home, projectDirs: [project] }),
       }),
     );
     return { host, home };
@@ -242,7 +244,9 @@ describe("skill states", () => {
     );
     const host = new ExtensionHost();
     const current = { ...states };
-    await host.register(skillsExtension({ roots: skillRoots({ home }), states: () => current }));
+    await host.register(
+      skillsExtension({ roots: skillRoots({ folder: ".mu", home }), states: () => current }),
+    );
     return { host, current };
   }
   const ctx = {

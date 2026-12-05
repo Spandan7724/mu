@@ -9,8 +9,8 @@ export interface LoadOptions {
   // Also scan ~/<folder>/extensions and <projectDir>/<folder>/extensions.
   userDir?: boolean;
   projectDir?: string;
-  // The application's state folder name. Default: .mu
-  folder?: string;
+  // The application's state folder name, e.g. ".myagent".
+  folder: string;
 }
 
 function looksLikeExtension(value: unknown): value is Extension {
@@ -45,9 +45,9 @@ async function expand(path: string): Promise<string[]> {
   }
 }
 
-export async function resolveExtensionFiles(options: LoadOptions = {}): Promise<string[]> {
+export async function resolveExtensionFiles(options: LoadOptions): Promise<string[]> {
   const files: string[] = [];
-  const folder = options.folder ?? ".mu";
+  const { folder } = options;
   if (options.userDir !== false) {
     files.push(...(await filesIn(join(homedir(), folder, "extensions"))));
   }
@@ -69,7 +69,7 @@ export interface LoadReport {
 // collected and reported, and the rest still load.
 export async function loadExtensions(
   host: ExtensionHost,
-  options: LoadOptions = {},
+  options: LoadOptions,
 ): Promise<LoadReport> {
   const report: LoadReport = { loaded: [], failed: [] };
 
