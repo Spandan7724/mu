@@ -475,9 +475,9 @@ describe("session versions", () => {
     expect(JSON.stringify(visible[0])).toContain("earlier work");
   });
 
-  test("a file from a newer mu is refused, not misread", () => {
+  test("a file from a newer version is refused, not misread", () => {
     const newer = V1_FILE.replace('"version":1', `"version":${SESSION_VERSION + 1}`);
-    expect(() => SessionTree.fromJsonl(newer)).toThrow("written by a newer mu");
+    expect(() => SessionTree.fromJsonl(newer)).toThrow("written by a newer version");
     for (const bad of ['"version":0', '"version":1.5', '"version":"1"']) {
       expect(() => SessionTree.fromJsonl(V1_FILE.replace('"version":1', bad))).toThrow(
         "Invalid session version",

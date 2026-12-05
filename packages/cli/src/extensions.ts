@@ -15,6 +15,7 @@ import {
   skillsExtension,
 } from "@mu/sdk";
 import { readSkillStates } from "./config.ts";
+import { MU_MCP_SETUP_HINT } from "./identity.ts";
 
 export interface BuiltInExtensions {
   host: ExtensionHost;
@@ -89,6 +90,7 @@ export async function loadBuiltInExtensions(
       approvals: await loadMcpApprovals(join(home, ".mu", "mcp", "approvals.json")),
       userFile,
       home,
+      setupHint: MU_MCP_SETUP_HINT,
       ...(options.mcpCacheDir !== undefined ? { cacheDir: options.mcpCacheDir } : {}),
       ...(options.warmMcp !== undefined ? { warm: options.warmMcp } : {}),
     }),

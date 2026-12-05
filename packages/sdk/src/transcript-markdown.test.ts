@@ -66,7 +66,9 @@ describe("Markdown transcript export", () => {
     });
 
     expect(result.messageCount).toBe(5);
-    expect(result.markdown).toContain("# Mu chat transcript");
+    expect(result.markdown).toContain("# Chat transcript");
+    expect(result.markdown).toContain("## Assistant");
+    expect(result.markdown).not.toMatch(/\bmu\b/i);
     expect(result.markdown).toContain("Fix **this**.");
     expect(result.markdown).toContain("[Image omitted from text export: image/png]");
     expect(result.markdown).toContain("<summary>Thinking</summary>");
@@ -77,6 +79,21 @@ describe("Markdown transcript export", () => {
     expect(result.markdown).toContain("## User shell");
     expect(result.markdown).not.toContain("private context");
     expect(result.markdown).not.toContain("Earlier work happened.");
+  });
+
+  test("the caller names the transcript and the assistant", () => {
+    const tree = session();
+    tree.appendMessage({
+      role: "assistant",
+      content: [{ type: "text", text: "Done." }],
+      model: "openai/gpt-test",
+      usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      stopReason: "end",
+      timestamp: 0,
+    });
+    const { markdown } = sessionToMarkdown(tree, { title: "Notes log", assistantLabel: "Scribe" });
+    expect(markdown.startsWith("# Notes log\n")).toBe(true);
+    expect(markdown).toContain("## Scribe\n");
   });
 
   test("excludes messages on an abandoned branch", () => {

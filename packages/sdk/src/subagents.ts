@@ -112,6 +112,8 @@ export interface BackgroundSubagentResultDetails {
 
 interface SubagentExtensionBaseOptions {
   parent: () => Agent;
+  // First line of the /subagents listing.
+  routesHeading?: string;
   // A profile's per-child resources for task subagents (any profile, not only coding).
   taskSession?: ProfileSubagents["taskSession"];
   excludeTools?: readonly string[];
@@ -1105,6 +1107,7 @@ const ROLE_HELP: Record<SubagentKind, string[]> = {
 };
 
 export interface SubagentRoutesStyle {
+  heading?: string;
   name?: (kind: SubagentKind, text: string) => string;
   route?: (text: string) => string;
 }
@@ -1115,7 +1118,7 @@ export function formatSubagentRoutes(
 ): string[] {
   const column = Math.max(0, ...routes.map((route) => route.kind.length)) + 2;
   return [
-    "Subagents — ask mu in plain language:",
+    style.heading ?? "Subagents — ask in plain language:",
     "",
     ...routes.flatMap((route) => {
       const text = [
@@ -1157,7 +1160,10 @@ export function subagentsExtension(options: SubagentExtensionOptions): Extension
             const routes = await Promise.all(kinds.map((kind) => manager.route(kind)));
             return {
               handled: true,
-              message: formatSubagentRoutes(routes).join("\n"),
+              message: formatSubagentRoutes(
+                routes,
+                options.routesHeading ? { heading: options.routesHeading } : {},
+              ).join("\n"),
               data: { kind: "subagents", routes } satisfies SubagentsCommandData,
             };
           },

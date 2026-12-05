@@ -19,6 +19,7 @@ import {
   subagentsExtension,
 } from "@mu/sdk";
 
+import { MU_SUBAGENTS_HEADING, MU_SYSTEM_PROMPT } from "./identity.ts";
 import { sessionOutputFolder } from "./session-output.ts";
 
 export * from "@mu/sdk";
@@ -61,7 +62,11 @@ export async function createAgent(options: CreateAgentOptions = {}): Promise<Age
     ? await optionsFromProfile(resolvedProfile, modelRefFor(agentOptions), agentOptions)
     : agentOptions;
   const extensions = resolved.extensions ?? new ExtensionHost();
-  const agent = new Agent({ ...resolved, extensions });
+  const agent = new Agent({
+    ...resolved,
+    promptFor: resolved.promptFor ?? (() => [{ text: MU_SYSTEM_PROMPT }]),
+    extensions,
+  });
   outputFolder = sessionOutputFolder(agent);
   const restrictiveMode = resolvedProfile?.permissionModes?.find(
     (mode) => mode.tone === "restrictive",
@@ -73,6 +78,7 @@ export async function createAgent(options: CreateAgentOptions = {}): Promise<Age
   await extensions.register(
     subagentsExtension({
       parent: () => agent,
+      routesHeading: MU_SUBAGENTS_HEADING,
       ...(resolvedProfile?.subagents?.taskSession
         ? { taskSession: resolvedProfile.subagents.taskSession }
         : {}),

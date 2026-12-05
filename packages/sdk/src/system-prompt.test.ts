@@ -57,10 +57,11 @@ async function withSubagents(options: AgentOptions): Promise<Agent> {
 }
 
 describe("custom system prompts", () => {
-  test("without one, the agent sends mu's default prompt", async () => {
+  test("without one, the agent sends a default prompt that names no product", async () => {
     const provider = new FakeProvider([text("ok")]);
     await new Agent({ provider, model: fakeModel }).run("hi");
-    expect(promptOf(provider.requests[0])).toContain("You are mu");
+    expect(promptOf(provider.requests[0])).toStartWith("You are a capable and direct assistant.");
+    expect(promptOf(provider.requests[0])).not.toMatch(/\bmu\b/i);
   });
 
   test("text replaces the default prompt", async () => {

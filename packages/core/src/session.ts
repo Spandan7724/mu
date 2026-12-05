@@ -370,7 +370,7 @@ export function serializeSession(entries: SessionEntry[]): string {
 }
 
 // Brings the lines of an older session file up to SESSION_VERSION. A file
-// from a newer mu is refused rather than guessed at.
+// from a newer version is refused rather than guessed at.
 export function migrateSession(
   lines: unknown[],
   migrations: readonly SessionMigration[] = SESSION_MIGRATIONS,
@@ -384,7 +384,7 @@ export function migrateSession(
   }
   if (version > target) {
     throw new Error(
-      `Session version ${version} was written by a newer mu (this one reads up to ${target}); update mu to open it`,
+      `Session version ${version} was written by a newer version (this one reads up to ${target}); update to open it`,
     );
   }
   for (let current = version; current < target; current++) {

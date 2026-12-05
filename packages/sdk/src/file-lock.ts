@@ -93,7 +93,7 @@ async function acquire(lock: string, options: FileLockOptions): Promise<string> 
         continue;
       }
       if (Date.now() >= deadline) {
-        throw new Error(`Timed out waiting for ${lock} (another mu process holds it)`);
+        throw new Error(`Timed out waiting for ${lock} (another process holds it)`);
       }
       await Bun.sleep(delay);
       delay = Math.min(delay * 2, 200);

@@ -91,7 +91,7 @@ import { resolveWebSearchBackend } from "./web-search.ts";
 const DEFAULT_PERMISSIONS: PermissionRule[] = [{ permission: "*", pattern: "*", action: "allow" }];
 
 const DEFAULT_SYSTEM_PROMPT =
-  "You are mu, a capable and direct assistant. Use the tools available to you to complete the user's task. Be concise: answer what was asked without padding. When a task is done, say so plainly.";
+  "You are a capable and direct assistant. Use the tools available to you to complete the user's task. Be concise: answer what was asked without padding. When a task is done, say so plainly.";
 
 // Which agent a system prompt is built for: the main conversation or a subagent.
 export type PromptAgent = "main" | "task" | "counsel" | "recall";

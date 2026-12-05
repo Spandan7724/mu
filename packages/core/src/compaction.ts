@@ -403,7 +403,7 @@ export async function compact(
       };
       const stream = options.provider.stream(options.model, context, {
         ...options.streamOpts,
-        sessionId: `${options.streamOpts?.sessionId ?? "mu"}:compact:${Date.now().toString(36)}:${requests++}`,
+        sessionId: `${options.streamOpts?.sessionId ?? "session"}:compact:${Date.now().toString(36)}:${requests++}`,
         maxTokens: outputTokens,
         ...(options.signal ? { signal: options.signal } : {}),
       });

@@ -185,4 +185,36 @@ describe("CLI user extensions", () => {
       await loaded.host.shutdown();
     }
   });
+
+  test("/mcp with no servers names mu's config files", async () => {
+    const root = await mkdtemp(join(tmpdir(), "mu-cli-mcp-empty-"));
+    const home = join(root, "home");
+    const project = join(root, "repo");
+    await mkdir(join(project, ".git"), { recursive: true });
+    await mkdir(home, { recursive: true });
+    const loaded = await loadBuiltInExtensions(
+      project,
+      undefined,
+      {},
+      { userDir: false },
+      {
+        home,
+        warmMcp: false,
+      },
+    );
+    try {
+      const result = await loaded.host.commands.get("mcp")?.run({
+        args: "",
+        inject: () => {},
+        print: () => {},
+        getModel: () => "m",
+        setModel: () => {},
+      });
+      expect((result as { message?: string }).message).toStartWith(
+        "No MCP servers configured. Add them under mcpServers in ~/.mu/config.json",
+      );
+    } finally {
+      await loaded.host.shutdown();
+    }
+  });
 });

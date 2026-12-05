@@ -8,6 +8,8 @@ import type {
 } from "@mu/core";
 
 export interface TranscriptMarkdownOptions {
+  title?: string;
+  assistantLabel?: string;
   sessionId?: string;
   model?: string;
   exportedAt?: Date;
@@ -53,7 +55,7 @@ function renderUser(message: UserMessage): string {
     .join("\n");
 }
 
-function renderAssistant(message: AssistantMessage): string {
+function renderAssistant(message: AssistantMessage, label: string): string {
   const blocks = message.content.map((block) => {
     if (block.type === "text") return block.text;
     if (block.type === "thinking") {
@@ -86,7 +88,7 @@ function renderAssistant(message: AssistantMessage): string {
     ].join("\n");
   });
   if (message.errorMessage) blocks.push(`> Error: ${message.errorMessage}`);
-  return ["## Mu", timestampLine(message.timestamp), ...blocks].filter(Boolean).join("\n");
+  return [`## ${label}`, timestampLine(message.timestamp), ...blocks].filter(Boolean).join("\n");
 }
 
 function renderToolResult(message: ToolResultMessage): string {
@@ -137,9 +139,9 @@ function includedMessage(message: AgentMessage): boolean {
   );
 }
 
-function renderMessage(message: AgentMessage): string {
+function renderMessage(message: AgentMessage, label: string): string {
   if (message.role === "user") return renderUser(message);
-  if (message.role === "assistant") return renderAssistant(message);
+  if (message.role === "assistant") return renderAssistant(message, label);
   if (message.role === "toolResult") return renderToolResult(message);
   return renderCustom(message);
 }
@@ -159,10 +161,11 @@ export function sessionToMarkdown(
     options.model ? `- Model: \`${options.model}\`` : undefined,
     `- Exported: ${exportedAt.toISOString()}`,
   ].filter((line): line is string => line !== undefined);
-  const sections = messages.map(renderMessage);
+  const label = options.assistantLabel ?? "Assistant";
+  const sections = messages.map((message) => renderMessage(message, label));
   return {
     markdown: [
-      "# Mu chat transcript",
+      `# ${options.title ?? "Chat transcript"}`,
       "",
       ...metadata,
       ...(sections.length > 0 ? ["", sections.join("\n\n")] : []),

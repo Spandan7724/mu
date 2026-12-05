@@ -313,7 +313,7 @@ export async function loadImageFile(path: string): Promise<LoadedImage> {
     );
   }
   const checked = await prepareImage(await readFile(path));
-  if (!checked) throw new Error(`${path} is not an image mu can read`);
+  if (!checked) throw new Error(`${path} is not an image that can be read`);
   if (!checked.ok) throw new Error(`${path}: ${checked.reason}`);
   return checked.loaded;
 }

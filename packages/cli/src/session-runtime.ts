@@ -27,6 +27,7 @@ import {
 } from "./config.ts";
 import { loadBuiltInExtensions } from "./extensions.ts";
 import { resolveFolder, type SessionFolders, sessionFolders } from "./folders.ts";
+import { MU_SUBAGENTS_HEADING } from "./identity.ts";
 import {
   nextPermissionMode,
   permissionModeFor,
@@ -296,6 +297,7 @@ export async function createCliSessionRuntime(
   await loaded.host.register(
     subagentsExtension({
       parent: () => agent,
+      routesHeading: MU_SUBAGENTS_HEADING,
       ...(profile?.subagents?.taskSession ? { taskSession: profile.subagents.taskSession } : {}),
       ...(profile?.name === "coding" && profile.subagents ? { coding: profile.subagents } : {}),
       inspectionPermissions: rulesForPermissionMode(basePermissions, restrictiveMode),

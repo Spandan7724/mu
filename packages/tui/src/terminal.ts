@@ -68,6 +68,9 @@ export class Terminal {
   // so a surface can abort in-flight work and settle pending promises.
   onExit: ((signal: NodeJS.Signals) => void) | undefined;
 
+  // Prefix of the error report written when the process dies with the terminal active.
+  fatalLabel = "Fatal error";
+
   constructor(private io: TerminalIo = nodeTerminalIo()) {}
 
   get columns(): number {
@@ -119,7 +122,9 @@ export class Terminal {
   private onFatal = (error: unknown) => {
     this.restore();
     // Report after restoring, so the message is readable.
-    process.stderr.write(`\nmu crashed: ${error instanceof Error ? error.stack : String(error)}\n`);
+    process.stderr.write(
+      `\n${this.fatalLabel}: ${error instanceof Error ? error.stack : String(error)}\n`,
+    );
     process.exit(1);
   };
 

@@ -3814,7 +3814,7 @@ describe("terminal safety", () => {
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toContain('write:"\\u001b[<u\\u001b[>4;0m\\u001b[?2004l\\u001b[?25h"');
     expect(result.stdout).toContain("raw:false");
-    expect(result.stderr).toContain("mu crashed: Error: terminal safety fixture crash");
+    expect(result.stderr).toContain("Fatal error: Error: terminal safety fixture crash");
   });
 
   test("frames are wrapped in synchronized-output markers", () => {

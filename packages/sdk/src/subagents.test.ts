@@ -978,7 +978,7 @@ describe("/subagents", () => {
     ]);
     expect(result.message).toBe(
       [
-        "Subagents — ask mu in plain language:",
+        "Subagents — ask in plain language:",
         "",
         "  task  fake-1",
         "    Independent implementation or checks. Say “Delegate X or use subagents to do X.”",

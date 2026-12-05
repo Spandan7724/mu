@@ -90,6 +90,7 @@ import { transcriptExportCommand } from "./export-command.ts";
 import { FileMentions } from "./file-mentions.ts";
 import { forkedNotice, forkPickerItems, isForkedCommandData } from "./fork-picker.ts";
 import { observeGitBranch } from "./git-branch.ts";
+import { MU_FATAL_LABEL, MU_SUBAGENTS_HEADING } from "./identity.ts";
 import { clipboardToolHint, pastedImagePaths, readClipboardImage } from "./image-input.ts";
 import {
   type AccountLoginProvider,
@@ -214,6 +215,7 @@ export function stoppedBackgroundNotice(stopped: string[]): string {
 export function formatSubagentsOutput(data: SubagentsCommandData, depth: ColorDepth): string[] {
   return [
     ...formatSubagentRoutes(data.routes, {
+      heading: MU_SUBAGENTS_HEADING,
       name: (kind, text) => styleText(text, SUBAGENT_NAME_STYLES[kind], depth),
       route: (text) => styleText(text, { dim: true }, depth),
     }).map((line) => (line ? `  ${line}` : "")),
@@ -327,6 +329,7 @@ export async function runInteractive(
   modelCatalog?: ModelCatalog,
 ): Promise<number> {
   const terminal = new Terminal();
+  terminal.fatalLabel = MU_FATAL_LABEL;
   if (!terminal.isTty) {
     process.stderr.write("mu: not a terminal — use -p for headless mode\n");
     return 2;

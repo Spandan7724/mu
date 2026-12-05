@@ -40,14 +40,6 @@ export const ALLOWLIST: Allowed[] = [
     reason: "L1.5",
   },
   {
-    file: "packages/core/src/compaction.ts",
-    rule: "identity",
-    contains: '?? "mu"',
-    reason: "L1.2",
-  },
-  { file: "packages/core/src/session.ts", rule: "identity", contains: "newer mu", reason: "L1.2" },
-  { file: "packages/sdk/src/agent.ts", rule: "identity", contains: "You are mu", reason: "L1.2" },
-  {
     file: "packages/sdk/src/auth-page.ts",
     rule: "identity",
     contains: 'aria-label="mu"',
@@ -84,12 +76,6 @@ export const ALLOWLIST: Allowed[] = [
     contains: '?? ".mu"',
     reason: "L1.3",
   },
-  {
-    file: "packages/sdk/src/file-lock.ts",
-    rule: "identity",
-    contains: "another mu process",
-    reason: "L1.2",
-  },
   { file: "packages/sdk/src/file-lock.ts", rule: "bun", contains: "Bun.sleep", reason: "L1.7" },
   {
     file: "packages/sdk/src/file-store.ts",
@@ -98,24 +84,12 @@ export const ALLOWLIST: Allowed[] = [
     reason: "L1.3",
   },
   {
-    file: "packages/sdk/src/images.ts",
-    rule: "identity",
-    contains: "image mu can read",
-    reason: "L1.2",
-  },
-  {
     file: "packages/sdk/src/markdown-commands.ts",
     rule: "identity",
     contains: '?? ".mu"',
     reason: "L1.3",
   },
   { file: "packages/sdk/src/mcp-config.ts", rule: "identity", contains: '"mu" |', reason: "L1.4" },
-  {
-    file: "packages/sdk/src/mcp-config.ts",
-    rule: "identity",
-    contains: "which mu cannot",
-    reason: "L1.2",
-  },
   {
     file: "packages/sdk/src/mcp-config.ts",
     rule: "identity",
@@ -131,30 +105,11 @@ export const ALLOWLIST: Allowed[] = [
   { file: "packages/sdk/src/mcp-config.ts", rule: "bun", contains: "Bun.TOML", reason: "L1.7" },
   { file: "packages/sdk/src/mcp.ts", rule: "identity", contains: '".mu", "mcp"', reason: "L1.3" },
   { file: "packages/sdk/src/mcp.ts", rule: "identity", contains: 'name: "mu"', reason: "L1.5" },
-  {
-    file: "packages/sdk/src/mcp.ts",
-    rule: "identity",
-    contains: "~/.mu/config.json",
-    reason: "L1.2",
-  },
   { file: "packages/sdk/src/mcp.ts", rule: "identity", contains: '=== "mu"', reason: "L1.4" },
   { file: "packages/sdk/src/shell-hooks.ts", rule: "bun", contains: "Bun.", reason: "L1.7" },
   { file: "packages/sdk/src/skills.ts", rule: "identity", contains: '"mu"', reason: "L1.4" },
   { file: "packages/sdk/src/skills.ts", rule: "identity", contains: '".mu"', reason: "L1.3" },
   { file: "packages/sdk/src/skills.ts", rule: "bun", contains: "Bun.YAML", reason: "L1.7" },
-  { file: "packages/sdk/src/subagents.ts", rule: "identity", contains: "ask mu", reason: "L1.2" },
-  {
-    file: "packages/sdk/src/transcript-markdown.ts",
-    rule: "identity",
-    contains: "Mu",
-    reason: "L1.2",
-  },
-  {
-    file: "packages/tui/src/terminal.ts",
-    rule: "identity",
-    contains: "mu crashed",
-    reason: "L1.2",
-  },
   { file: "packages/tui/src/style.ts", rule: "env", contains: "MU_FORCE_COLOR", reason: "L1.6" },
   {
     file: "packages/tui/src/terminal-background.ts",

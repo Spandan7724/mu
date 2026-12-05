@@ -174,8 +174,10 @@ export interface McpExtensionOptions {
   userFile?: string;
   env?: Record<string, string | undefined>;
   home?: string;
-  // Connect mu-configured servers in the background at startup (default true).
+  // Connect own-configured servers in the background at startup (default true).
   warm?: boolean;
+  // Follows "No MCP servers configured." when there are none, e.g. where to add them.
+  setupHint?: string;
 }
 
 const OPEN_DESCRIPTION =
@@ -525,7 +527,9 @@ export function mcpExtension(options: McpExtensionOptions): Extension {
   const report = () => {
     const all = [...states.values()];
     if (all.length === 0 && (options.shadowed ?? []).length === 0) {
-      return "No MCP servers configured. Add them under mcpServers in ~/.mu/config.json or .mu/config.json; servers configured for Claude Code, Codex, Cursor, opencode, Gemini and VS Code are picked up automatically.";
+      return options.setupHint
+        ? `No MCP servers configured. ${options.setupHint}`
+        : "No MCP servers configured.";
     }
     const width = Math.max(...all.map((state) => state.spec.name.length), 4);
     const lines = [`MCP servers (${all.length})`];

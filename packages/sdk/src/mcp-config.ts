@@ -311,7 +311,7 @@ function geminiServers(servers: unknown, baseDir: string): Found[] {
 function vscodeServers(servers: unknown, baseDir: string): Found[] {
   return standardServers(servers, baseDir).map((found) =>
     typeof found.entry !== "string" && JSON.stringify(found.entry.transport).includes("${input:")
-      ? { name: found.name, entry: "uses VS Code input variables, which mu cannot prompt for" }
+      ? { name: found.name, entry: "uses VS Code input variables, which cannot be prompted for" }
       : found,
   );
 }

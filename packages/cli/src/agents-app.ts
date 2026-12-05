@@ -51,6 +51,7 @@ import type { ParsedArgs } from "./args.ts";
 import { loadUserConfig, resolveCliModel, saveShowThinking, showThinkingChoice } from "./config.ts";
 import { isCostReport, renderCostCommand } from "./cost-command.ts";
 import { FileMentions } from "./file-mentions.ts";
+import { MU_FATAL_LABEL } from "./identity.ts";
 import {
   formatSubagentsOutput,
   renderCheckpointCommand,
@@ -588,6 +589,7 @@ export async function runAgentView(
   options: { initialSessionId?: string; exitAfterDetach?: boolean } = {},
 ): Promise<number> {
   const terminal = new Terminal();
+  terminal.fatalLabel = MU_FATAL_LABEL;
   if (!terminal.isTty) {
     process.stderr.write("mu: not a terminal\n");
     return 2;

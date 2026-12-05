@@ -1,4 +1,5 @@
 import { type Command, type SessionTree, sessionToMarkdown } from "@mu/sdk";
+import { MU_TRANSCRIPT } from "./identity.ts";
 
 export interface TranscriptExportCommandOptions {
   getSession: () => SessionTree;
@@ -20,6 +21,7 @@ export function transcriptExportCommand(options: TranscriptExportCommandOptions)
       }
       const now = options.now?.() ?? new Date();
       const transcript = sessionToMarkdown(options.getSession(), {
+        ...MU_TRANSCRIPT,
         sessionId: options.getSessionId(),
         model: options.getModel(),
         exportedAt: now,

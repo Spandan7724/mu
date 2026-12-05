@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakeProvider, fakeModel } from "@mu/core/testing/fake-provider.ts";
 import { z } from "zod";
-import { Agent, createAgent, FileSessionStore, type Profile } from "./sdk.ts";
+import { Agent, createAgent, ExtensionHost, FileSessionStore, type Profile } from "./sdk.ts";
 
 describe("public SDK factory", () => {
   test("creates a domain-neutral Agent when no profile is selected", async () => {
@@ -19,6 +19,19 @@ describe("public SDK factory", () => {
       "subagent_stop",
     ]);
     expect((await agent.run("hi")).text).toBe("hello");
+    expect(provider.requests[0]?.systemPrompt?.[0]?.text).toStartWith("You are mu,");
+  });
+
+  test("/subagents keeps mu's heading", async () => {
+    const extensions = new ExtensionHost();
+    await createAgent({ provider: new FakeProvider([]), model: fakeModel, extensions });
+    const result = await extensions.commands.execute("/subagents", {
+      inject: () => {},
+      print: () => {},
+      getModel: () => "",
+      setModel: () => {},
+    });
+    expect(result.message?.split("\n")[0]).toBe("Subagents — ask mu in plain language:");
   });
 
   test("loads the built-in coding profile explicitly", async () => {
