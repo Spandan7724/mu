@@ -1,10 +1,50 @@
 {
   "name": "@mu-agent/agent",
   "version": "0.0.1",
+  "description": "A ready-to-use agent with session stores, budgets, structured output, MCP, skills and subagents",
   "type": "module",
+  "license": "Apache-2.0",
+  "author": "Spandan Chavan",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Spandan7724/mu.git",
+    "directory": "packages/agent"
+  },
+  "homepage": "https://github.com/Spandan7724/mu/tree/main/packages/agent#readme",
+  "keywords": [
+    "ai",
+    "agent",
+    "sdk",
+    "mcp",
+    "llm"
+  ],
+  "engines": {
+    "node": ">=22",
+    "bun": ">=1.3"
+  },
+  "sideEffects": [
+    "./dist/index.js"
+  ],
   "exports": {
-    ".": "./src/index.ts",
-    "./internal": "./src/internal.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./internal": {
+      "types": "./dist/internal.d.ts",
+      "import": "./dist/internal.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "bun ../../scripts/build-layer.ts",
+    "prepack": "bun run build"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.29.0",

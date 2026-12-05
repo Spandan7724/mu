@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "composite": false,
+    "incremental": false,
+    "noEmit": false,
+    "emitDeclarationOnly": false,
+    "declarationMap": false,
+    "outDir": "dist",
+    "rootDir": "src",
+    "target": "ES2023",
+    "rewriteRelativeImportExtensions": true,
+    "paths": {}
+  },
+  "exclude": ["src/**/*.test.ts"]
+}

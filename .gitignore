@@ -26,3 +26,5 @@ scripts/live/
 # docs site content (kept local until the site is set up)
 site-docs/
 mu-transcript-2026-10-19T21-12-49-188Z.md
+
+.tsbuild/

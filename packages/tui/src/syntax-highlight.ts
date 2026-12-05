@@ -1,17 +1,5 @@
+import hljs from "./highlight-js.js";
 import { type ColorDepth, type SyntaxRole, styleText } from "./style.ts";
-
-interface HighlightJs {
-  getLanguage(name: string): unknown;
-  highlight(
-    code: string,
-    options: { language: string; ignoreIllegals: boolean },
-  ): { value: string };
-}
-
-// highlight.js' published declarations force the DOM lib into every consumer,
-// conflicting with Bun's async-iterable stream types. Keep this narrow runtime
-// boundary typed locally; Bun still bundles the literal CommonJS import.
-const hljs = require("highlight.js/lib/common") as HighlightJs;
 
 const SCOPE_ROLES: Record<string, SyntaxRole> = {
   keyword: "keyword",

@@ -19,6 +19,16 @@
     "declarationMap": true,
     "composite": true,
     "noEmit": false,
-    "emitDeclarationOnly": true
+    "emitDeclarationOnly": true,
+    "paths": {
+      "@mu-agent/ai": ["./packages/ai/src/index.ts"],
+      "@mu-agent/ai/internal": ["./packages/ai/src/internal.ts"],
+      "@mu-agent/core": ["./packages/core/src/index.ts"],
+      "@mu-agent/core/internal": ["./packages/core/src/internal.ts"],
+      "@mu-agent/core/testing": ["./packages/core/src/testing/index.ts"],
+      "@mu-agent/agent": ["./packages/agent/src/index.ts"],
+      "@mu-agent/agent/internal": ["./packages/agent/src/internal.ts"],
+      "@mu-agent/tui": ["./packages/tui/src/index.ts"]
+    }
   }
 }

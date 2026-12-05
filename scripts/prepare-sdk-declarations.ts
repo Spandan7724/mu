@@ -5,19 +5,19 @@ const repositoryRoot = join(import.meta.dir, "..");
 const outputRoot = join(repositoryRoot, "packages", "cli", "dist", "types");
 const declarationPackages = [
   {
-    source: join(repositoryRoot, "packages", "ai", "dist"),
+    source: join(repositoryRoot, "packages", "ai", ".tsbuild"),
     destination: "ai",
   },
   {
-    source: join(repositoryRoot, "packages", "core", "dist"),
+    source: join(repositoryRoot, "packages", "core", ".tsbuild"),
     destination: "core",
   },
   {
-    source: join(repositoryRoot, "packages", "agent", "dist"),
+    source: join(repositoryRoot, "packages", "agent", ".tsbuild"),
     destination: "sdk",
   },
   {
-    source: join(repositoryRoot, "packages", "tui", "dist"),
+    source: join(repositoryRoot, "packages", "tui", ".tsbuild"),
     destination: "tui",
   },
   {

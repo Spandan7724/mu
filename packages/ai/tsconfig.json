@@ -1,5 +1,9 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "outDir": "dist", "rootDir": "src", "tsBuildInfoFile": "dist/.tsbuildinfo" },
+  "compilerOptions": {
+    "outDir": ".tsbuild",
+    "rootDir": "src",
+    "tsBuildInfoFile": ".tsbuild/.tsbuildinfo"
+  },
   "include": ["src/**/*.ts", "src/**/*.json"]
 }
