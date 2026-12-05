@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ExtensionHost, type ModelInfo } from "mu";
+import { ExtensionHost, type ModelInfo } from "@mu/sdk";
 import {
   currentFirst,
   modelListRow,

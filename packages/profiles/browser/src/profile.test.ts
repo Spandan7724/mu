@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakeProvider, fakeModel } from "@mu/core/testing/fake-provider.ts";
-import { Agent, optionsFromProfile } from "mu";
+import { Agent, optionsFromProfile } from "@mu/sdk";
 import type { BrowserLauncher } from "./browser/connect.ts";
 import { endpointAlive } from "./browser/connect.ts";
 import { readDevToolsActivePort } from "./browser/launch.ts";

@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { FakeProvider, fakeModel } from "@mu/core/testing/fake-provider.ts";
-import { Agent, optionsFromProfile } from "mu";
+import { Agent, optionsFromProfile } from "@mu/sdk";
 import { codingProfile } from "../src/index.ts";
 
 const [root, name, gate] = process.argv.slice(2);

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import { type CheckpointProvider, MemorySessionStore, type SessionTree, type Tool } from "@mu/core";
 import { FakeProvider, fakeModel } from "@mu/core/testing/fake-provider.ts";
-import { Agent } from "mu";
+import { Agent } from "@mu/sdk";
 import { partialCheckpointNotice, ShadowCheckpointProvider } from "./checkpoint.ts";
 import { codingProfile } from "./index.ts";
 

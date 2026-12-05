@@ -1,4 +1,4 @@
-import type { AgentEvent, PermissionRequest, WireAgentEvent } from "mu";
+import type { AgentEvent, PermissionRequest, WireAgentEvent } from "@mu/sdk";
 import { z } from "zod";
 
 export const AGENT_VIEW_PROTOCOL_VERSION = 1;

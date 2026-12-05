@@ -8,6 +8,6 @@
   "dependencies": {
     "@mu/core": "workspace:*",
     "highlight.js": "11.11.1",
-    "mu": "workspace:*"
+    "@mu/sdk": "workspace:*"
   }
 }

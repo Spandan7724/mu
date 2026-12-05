@@ -3,7 +3,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getProvider, recordFetch } from "@mu/ai";
-import { createCredentialResolver } from "mu";
+import { createCredentialResolver } from "@mu/sdk";
 import { browserProfile } from "../src/index.ts";
 import { runScenario, SCENARIOS, withFetch } from "../src/testing/agent-scenarios.ts";
 import { tempUserDataDir, testBrowserPath } from "../src/testing/chrome.ts";

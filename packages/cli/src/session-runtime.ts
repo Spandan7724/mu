@@ -17,7 +17,7 @@ import {
   type SavedPermissionRule,
   subagentsExtension,
   toCommand,
-} from "mu";
+} from "@mu/sdk";
 import { withStoredCredentials } from "./auth.ts";
 import {
   loadUserConfig,

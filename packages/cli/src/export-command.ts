@@ -1,4 +1,4 @@
-import { type Command, type SessionTree, sessionToMarkdown } from "mu";
+import { type Command, type SessionTree, sessionToMarkdown } from "@mu/sdk";
 
 export interface TranscriptExportCommandOptions {
   getSession: () => SessionTree;

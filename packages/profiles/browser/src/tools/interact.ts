@@ -1,4 +1,4 @@
-import { tool } from "mu";
+import { tool } from "@mu/sdk";
 import { z } from "zod";
 import {
   type ActionContext,

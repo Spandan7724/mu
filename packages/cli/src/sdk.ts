@@ -17,11 +17,11 @@ import {
   optionsFromProfile,
   type Profile,
   subagentsExtension,
-} from "mu";
+} from "@mu/sdk";
 
 import { sessionOutputFolder } from "./session-output.ts";
 
-export * from "mu";
+export * from "@mu/sdk";
 export { browserProfile, codingProfile };
 export type {
   BrowserProfile,

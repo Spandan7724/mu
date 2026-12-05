@@ -2,30 +2,6 @@ import { homedir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { bashTool, resolveRipgrepExecutable } from "@mu/profile-coding";
 import {
-  App,
-  type ColorDepth,
-  type ConversationSource,
-  CTRL_C_EXIT_WINDOW_MS,
-  checkpointCell,
-  detectColorDepth,
-  detectTerminalBackground,
-  diffCell,
-  diffLinesFromHunks,
-  FullScreenRenderer,
-  formatCwdForFooter,
-  formatKeybindings,
-  hyperlink,
-  InputDecoder,
-  nodeBackgroundProbeIo,
-  type PickerRequest,
-  type RenderFrame,
-  type Style,
-  setTerminalBackground,
-  styleText,
-  Terminal,
-  terminalRows,
-} from "@mu/tui";
-import {
   type Agent,
   type AgentOptions,
   type AgentRunOptions,
@@ -65,7 +41,31 @@ import {
   type UndoPointsCommandData,
   type UserContent,
   usageDelta,
-} from "mu";
+} from "@mu/sdk";
+import {
+  App,
+  type ColorDepth,
+  type ConversationSource,
+  CTRL_C_EXIT_WINDOW_MS,
+  checkpointCell,
+  detectColorDepth,
+  detectTerminalBackground,
+  diffCell,
+  diffLinesFromHunks,
+  FullScreenRenderer,
+  formatCwdForFooter,
+  formatKeybindings,
+  hyperlink,
+  InputDecoder,
+  nodeBackgroundProbeIo,
+  type PickerRequest,
+  type RenderFrame,
+  type Style,
+  setTerminalBackground,
+  styleText,
+  Terminal,
+  terminalRows,
+} from "@mu/tui";
 import cliPackage from "../package.json";
 import { agentViewPaths, isProcessAlive, readSessionOwnership } from "./agent-view-store.ts";
 import type { ParsedArgs } from "./args.ts";

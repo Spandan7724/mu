@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { userMessage } from "@mu/core";
 import { FakeProvider, fakeModel } from "@mu/core/testing/fake-provider.ts";
-import { Agent, optionsFromProfile } from "mu";
+import { Agent, optionsFromProfile } from "@mu/sdk";
 import { browserProfile } from "../index.ts";
 
 test("compaction mid-task keeps URL/tabs, notes and the ledger", async () => {

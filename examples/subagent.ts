@@ -3,7 +3,7 @@
 // parent sees only the text it returns.
 //
 //   bun examples/subagent.ts
-import { Agent, tool } from "mu";
+import { Agent, tool } from "@mu/sdk";
 import { z } from "zod";
 
 const research = tool({

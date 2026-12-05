@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getProvider } from "@mu/ai";
-import { createCredentialResolver } from "mu";
+import { createCredentialResolver } from "@mu/sdk";
 import { formatResults, type RunMetrics, runTask, TASKS } from "../src/evals/live.ts";
 import { tempUserDataDir, testBrowserPath } from "../src/testing/chrome.ts";
 import { startFixtureSite } from "../src/testing/fixture-site.ts";

@@ -5,8 +5,8 @@ import type {
   PermissionRequest,
   Usage,
   WireAgentEvent,
-} from "mu";
-import { builtinProviderConfigs } from "mu";
+} from "@mu/sdk";
+import { builtinProviderConfigs } from "@mu/sdk";
 import { z } from "zod";
 import {
   AGENT_VIEW_PROTOCOL_VERSION,

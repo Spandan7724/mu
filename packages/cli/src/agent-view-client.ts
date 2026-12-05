@@ -1,5 +1,5 @@
 import { connect, type Socket } from "node:net";
-import type { WireAgentEvent } from "mu";
+import type { WireAgentEvent } from "@mu/sdk";
 import { currentExecutableCommand } from "./agent-supervisor.ts";
 import {
   type AgentViewAttachment,

@@ -8,7 +8,7 @@ import {
   type ToolResult,
 } from "@mu/core";
 import { FakeProvider, fakeModel } from "@mu/core/testing/fake-provider.ts";
-import { Agent, optionsFromProfile } from "mu";
+import { Agent, optionsFromProfile } from "@mu/sdk";
 import { resolveUploadPaths } from "../actions/files.ts";
 import { type BrowserProfile, browserProfile } from "../index.ts";
 import { describeWithBrowser, tempUserDataDir, testBrowserPath } from "../testing/chrome.ts";

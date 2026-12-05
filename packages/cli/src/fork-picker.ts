@@ -1,4 +1,4 @@
-import type { ForkedCommandData, ForkPoint } from "mu";
+import type { ForkedCommandData, ForkPoint } from "@mu/sdk";
 
 export interface ForkPickerItem {
   label: string;

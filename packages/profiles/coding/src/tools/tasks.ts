@@ -7,7 +7,7 @@ import {
   type Spawner,
   type ToolResult,
 } from "@mu/core";
-import { tool } from "mu";
+import { tool } from "@mu/sdk";
 import { z } from "zod";
 import { shellCommand, shellEnv, terminateProcessTree } from "../shell.ts";
 import { plainTerminalText } from "../terminal-text.ts";

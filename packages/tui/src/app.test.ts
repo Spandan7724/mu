@@ -6484,6 +6484,29 @@ describe("housekeeping rows", () => {
     ]);
   });
 
+  test("checks keep a blank row from the tool rows beside them", () => {
+    const { app } = harness();
+    for (const id of ["b1", "b2"]) {
+      startCall(app, id, "bash", { command: `echo ${id}` });
+      end(app, id, "bash", id, { exitCode: 0, durationMs: 5 });
+    }
+    startCall(app, "o1", "task_output", { taskId: "task_1" });
+    end(app, "o1", "task_output", "x\n\n[exited (exit 0)]", {
+      taskId: "task_1",
+      status: "exited",
+      exitCode: 0,
+    });
+    startCall(app, "b3", "bash", { command: "echo b3" });
+    end(app, "b3", "bash", "b3", { exitCode: 0, durationMs: 5 });
+    expect(rows(app)).toEqual([
+      "  › Ran 2 commands",
+      "",
+      "  › checked task_1 · exited 0 · 1 new line",
+      "",
+      "  › ran echo b3 · ✓ 5ms",
+    ]);
+  });
+
   test("shells whose short commands read alike are named in full", () => {
     const { app } = harness();
     app.setWidth(120);

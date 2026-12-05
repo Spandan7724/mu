@@ -8,7 +8,7 @@ import {
   type PermissionRule,
   permissionPreviewLines,
 } from "@mu/core";
-import { Agent, ExtensionHost, optionsFromProfile, subagentsExtension } from "mu";
+import { Agent, ExtensionHost, optionsFromProfile, subagentsExtension } from "@mu/sdk";
 import { type BrowserProfile, browserProfile } from "../index.ts";
 import type { FixtureSite } from "../testing/fixture-site.ts";
 import { minimalPdf } from "../testing/pdf.ts";

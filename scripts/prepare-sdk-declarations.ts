@@ -45,7 +45,7 @@ function rewriteModules(declaration: string, destination: string): string {
     "@mu/core": modulePath(destination, join(outputRoot, "core", "index.js")),
     "@mu/profile-coding": modulePath(destination, join(outputRoot, "profile-coding", "index.js")),
     "@mu/profile-browser": modulePath(destination, join(outputRoot, "profile-browser", "index.js")),
-    mu: modulePath(destination, join(outputRoot, "sdk", "index.js")),
+    "@mu/sdk": modulePath(destination, join(outputRoot, "sdk", "index.js")),
   };
 
   let rewritten = declaration;

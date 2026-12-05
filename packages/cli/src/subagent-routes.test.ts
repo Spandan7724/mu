@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Agent, ExtensionHost } from "mu";
+import { type Agent, ExtensionHost } from "@mu/sdk";
 import { loadUserConfig, readSubagentPins, saveSubagentPin } from "./config.ts";
 import {
   pinnableModels,

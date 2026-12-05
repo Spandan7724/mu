@@ -11,7 +11,7 @@ import {
   registryWithCoreCommands,
   toCommand,
   WireEventDecoder,
-} from "mu";
+} from "@mu/sdk";
 import { linesFrom, parseOp, type RpcOut, runRpc } from "./rpc.ts";
 
 // Drives the RPC surface exactly as an external script would: ops in, NDJSON out.

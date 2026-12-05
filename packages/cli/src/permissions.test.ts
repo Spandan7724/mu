@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Profile } from "mu";
+import type { Profile } from "@mu/sdk";
 import {
   nextPermissionMode,
   permissionModeFor,

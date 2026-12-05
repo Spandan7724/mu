@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { SkillEntry } from "mu";
+import type { SkillEntry } from "@mu/sdk";
 import {
   nextSkillState,
   skillPickerItems,

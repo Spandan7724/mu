@@ -5,7 +5,7 @@ import {
   type ProcessManager,
   type ToolResult,
 } from "@mu/core";
-import { tool } from "mu";
+import { tool } from "@mu/sdk";
 import { z } from "zod";
 import { type ChangedFile, type CommandChanges, changedFilesNote } from "../command-changes.ts";
 import { type OutputFiles, OutputSpill } from "../output-file.ts";

@@ -9,7 +9,7 @@ import {
   type PublicCatalog,
   refreshModels,
   registerModels,
-} from "mu";
+} from "@mu/sdk";
 
 const CACHE_VERSION = 7;
 // A backstop for the whole refresh; models.dev and each provider bound their own stalls.

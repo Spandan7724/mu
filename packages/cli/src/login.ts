@@ -7,7 +7,7 @@ import {
   loginOpenAI,
   loginOpenRouter,
   loginXai,
-} from "mu";
+} from "@mu/sdk";
 
 export interface AccountLoginOptions {
   onAuthUrl?: (url: string) => void | Promise<void>;

@@ -11,7 +11,7 @@ import {
   type SubagentKind,
   type SubagentRouteOverride,
   type ThinkingLevel,
-} from "mu";
+} from "@mu/sdk";
 import { readSubagentPins, type SubagentPins, userConfigPath } from "./config.ts";
 
 export interface SubagentRouteSources {

@@ -1,6 +1,6 @@
 import type { AgentMessage, CheckpointDiffFile, ToolResultMessage } from "@mu/core";
-import type { SubagentDetails, SubagentKind, SubagentProgressUpdate } from "mu";
-import { formatBytes } from "mu";
+import type { SubagentDetails, SubagentKind, SubagentProgressUpdate } from "@mu/sdk";
+import { formatBytes } from "@mu/sdk";
 import {
   type DiffLine,
   diffCell,

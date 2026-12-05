@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CommandRegistry, SessionTree } from "mu";
+import { CommandRegistry, SessionTree } from "@mu/sdk";
 import { transcriptExportCommand } from "./export-command.ts";
 
 function session(withMessage: boolean): SessionTree {

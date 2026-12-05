@@ -12,7 +12,7 @@ import {
   type ProfileRuntimeHost,
   SessionTree,
   userMessage,
-} from "mu";
+} from "@mu/sdk";
 import { HELP_TEXT, parseArgs } from "./args.ts";
 import { commandDataText, EXIT, runHeadless } from "./headless.ts";
 import { promptOptionsFromFiles } from "./session-runtime.ts";

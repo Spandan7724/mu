@@ -14,7 +14,7 @@ import {
   type ThinkingLevel,
   thinkingLevelForModel,
   updateFile,
-} from "mu";
+} from "@mu/sdk";
 import { z } from "zod";
 
 export interface UserConfig {

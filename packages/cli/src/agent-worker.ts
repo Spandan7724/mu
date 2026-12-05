@@ -1,5 +1,5 @@
 import { bashTool } from "@mu/profile-coding";
-import { type AgentEvent, customMessage, type MarkdownCommandRun, readAuthFile } from "mu";
+import { type AgentEvent, customMessage, type MarkdownCommandRun, readAuthFile } from "@mu/sdk";
 import { MAX_AGENT_VIEW_COMMAND_DESCRIPTION_CHARS } from "./agent-view-protocol.ts";
 import type { ParsedArgs } from "./args.ts";
 import { applySavedThinking, saveThinkingLevel } from "./config.ts";

@@ -2,7 +2,7 @@
 import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { getProvider } from "@mu/ai";
-import { Agent, createCredentialResolver, optionsFromProfile } from "mu";
+import { Agent, createCredentialResolver, optionsFromProfile } from "@mu/sdk";
 import { TASKS } from "../src/evals/live.ts";
 import { browserProfile } from "../src/index.ts";
 import { tempUserDataDir, testBrowserPath } from "../src/testing/chrome.ts";

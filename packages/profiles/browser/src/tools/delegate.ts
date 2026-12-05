@@ -1,6 +1,6 @@
 import type { ToolPermissionDetails, ToolResult } from "@mu/core";
 import { resolveReachable } from "@mu/profile-coding";
-import { tool } from "mu";
+import { tool } from "@mu/sdk";
 import { z } from "zod";
 
 // What each access level lets the coding agent do, as its own permission mode.

@@ -8,7 +8,7 @@
   "dependencies": {
     "@mu/ai": "workspace:*",
     "@mu/core": "workspace:*",
-    "mu": "workspace:*",
+    "@mu/sdk": "workspace:*",
     "zod": "4.4.3"
   }
 }

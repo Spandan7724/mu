@@ -68,7 +68,7 @@
     "@mu/profile-browser": "workspace:*",
     "@mu/profile-coding": "workspace:*",
     "@mu/tui": "workspace:*",
-    "mu": "workspace:*",
+    "@mu/sdk": "workspace:*",
     "@mu/core": "workspace:*"
   }
 }

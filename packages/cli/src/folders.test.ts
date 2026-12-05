@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AgentMessage, ExtensionHost } from "mu";
+import { type AgentMessage, ExtensionHost } from "@mu/sdk";
 import { parseArgs } from "./args.ts";
 import { FOLDERS_CONTEXT_TYPE, sessionFolders } from "./folders.ts";
 

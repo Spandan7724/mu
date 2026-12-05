@@ -1,5 +1,5 @@
+import type { SkillEntry, SkillState } from "@mu/sdk";
 import type { SelectItem } from "@mu/tui";
-import type { SkillEntry, SkillState } from "mu";
 
 const SOURCE_LABEL: Record<SkillEntry["source"], string> = {
   mu: ".mu",

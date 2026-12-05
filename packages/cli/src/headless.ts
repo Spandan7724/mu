@@ -14,7 +14,7 @@ import {
   toWireEvent,
   type UndoPointsCommandData,
   userContentWithImages,
-} from "mu";
+} from "@mu/sdk";
 import type { ParsedArgs } from "./args.ts";
 import { isCostReport, renderCostCommand } from "./cost-command.ts";
 import { transcriptExportCommand } from "./export-command.ts";

@@ -1,4 +1,4 @@
-import { tool } from "mu";
+import { tool } from "@mu/sdk";
 import { z } from "zod";
 import { goHistory, hostOf, navigateTo, normalizeUrl, reload } from "../actions/navigate.ts";
 import { navigationLeak, shareDetails } from "./gate.ts";

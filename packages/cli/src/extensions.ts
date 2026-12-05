@@ -13,7 +13,7 @@ import {
   type SkillCatalog,
   skillRoots,
   skillsExtension,
-} from "mu";
+} from "@mu/sdk";
 import { readSkillStates } from "./config.ts";
 
 export interface BuiltInExtensions {

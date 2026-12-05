@@ -9,7 +9,7 @@ import {
   optionsFromProfile,
   type SubagentDetails,
   subagentsExtension,
-} from "mu";
+} from "@mu/sdk";
 import { type BrowserProfile, browserProfile } from "../index.ts";
 import { describeWithBrowser, tempUserDataDir, testBrowserPath } from "../testing/chrome.ts";
 import { type FixtureSite, startFixtureSite } from "../testing/fixture-site.ts";

@@ -13,7 +13,7 @@ import type {
   UserContent,
 } from "@mu/core";
 import { INTERRUPTED_TYPE, isInterruption } from "@mu/core";
-import { type ImageContent, imageMarker } from "mu";
+import { type ImageContent, imageMarker } from "@mu/sdk";
 import {
   agentCell,
   type CompactionProgressState,
@@ -563,6 +563,8 @@ interface Spacing {
   // A user `!` command stands alone rather than running on into tool rows.
   standalone?: boolean;
   subagent?: boolean;
+  // Housekeeping rows (checks on background work) keep a blank row from other tools.
+  quiet?: boolean;
 }
 
 function gapBetween(previous: Spacing, next: Spacing): number {
@@ -570,7 +572,14 @@ function gapBetween(previous: Spacing, next: Spacing): number {
     return next.first === "speech" || next.first === "tool" || next.first === "thinking" ? 0 : 1;
   }
   if (previous.last === "tool" && next.first === "tool") {
-    if (previous.standalone || next.standalone || previous.subagent !== next.subagent) return 1;
+    if (
+      previous.standalone ||
+      next.standalone ||
+      previous.subagent !== next.subagent ||
+      previous.quiet !== next.quiet
+    ) {
+      return 1;
+    }
     return previous.rows > 1 ? 1 : 0;
   }
   return 1;
@@ -2014,7 +2023,12 @@ export class App {
     }
     if (item.kind === "activity") {
       const lines = this.renderActivity(item, selectedId, revealAll);
-      return { lines, spacing: { first: "tool", last: "tool", rows: lines.length } };
+      const first = item.tools[0];
+      const quiet = first !== undefined && this.registry.quiet(first.info);
+      return {
+        lines,
+        spacing: { first: "tool", last: "tool", rows: lines.length, ...(quiet ? { quiet } : {}) },
+      };
     }
     const superseded = newest.has(item.info.toolName) && newest.get(item.info.toolName) !== index;
     if (
@@ -2169,6 +2183,9 @@ export class App {
           last: "tool",
           rows: rows.length,
           ...(SUBAGENT_TOOL_NAMES.has(pending.toolName) ? { subagent: true } : {}),
+          ...(this.registry.quiet({ toolName: pending.toolName, args: pending.args })
+            ? { quiet: true }
+            : {}),
         },
       });
     }

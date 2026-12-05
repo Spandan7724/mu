@@ -9,7 +9,7 @@ import {
   MAX_SOURCE_IMAGE_BYTES,
   prepareImage,
   tool,
-} from "mu";
+} from "@mu/sdk";
 import { z } from "zod";
 import type { FileState } from "../state.ts";
 import { truncateOutput, withNotice } from "../truncate.ts";

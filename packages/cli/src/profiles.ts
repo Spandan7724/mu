@@ -2,7 +2,7 @@ import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { browserProfile } from "@mu/profile-browser";
 import { codingProfile } from "@mu/profile-coding";
-import { FileSessionStore, loadProfile, type Profile } from "mu";
+import { FileSessionStore, loadProfile, type Profile } from "@mu/sdk";
 import { currentExecutableCommand } from "./agent-supervisor.ts";
 
 // Profiles shipped with mu are imported statically so the bundler can see them.

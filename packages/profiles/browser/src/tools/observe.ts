@@ -1,5 +1,5 @@
 import type { ToolResult } from "@mu/core";
-import { tool } from "mu";
+import { tool } from "@mu/sdk";
 import { z } from "zod";
 import { hostOf } from "../actions/navigate.ts";
 import { Stopwatch } from "../actions/types.ts";
