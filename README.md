@@ -296,6 +296,10 @@ Mu also loads:
 - skills, including those installed for other agents;
 - MCP servers from `.mu/config.json` and from other agents' configs.
 
+An extension gets everything it needs from the API passed to its `activate` function. Do
+not import your own copy of `@mu-agent/core` or another `@mu-agent/*` layer in it: a second
+copy shares no classes or registries with Mu's, and Mu prints a warning naming both versions.
+
 ### Skills
 
 A skill is a folder with a `SKILL.md` (YAML frontmatter with `name` and `description`).

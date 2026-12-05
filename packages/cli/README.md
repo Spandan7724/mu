@@ -151,6 +151,10 @@ The CLI also discovers:
 - MCP servers from user and project `.mu/config.json`, and those configured for Claude Code,
   Codex, Cursor, opencode, Gemini and VS Code.
 
+An extension gets everything it needs from the API passed to its `activate` function. Do
+not import your own copy of `@mu-agent/core` or another `@mu-agent/*` layer in it: a second
+copy shares no classes or registries with Mu's, and Mu prints a warning naming both versions.
+
 ```json
 {
   "mcpServers": {
