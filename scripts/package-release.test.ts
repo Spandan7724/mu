@@ -150,12 +150,7 @@ describe("release packaging", () => {
       import: "./dist/sdk/index.js",
       default: "./dist/sdk/index.js",
     });
-    for (const layer of ["core", "ai", "tui"])
-      expect(cli.exports[`./${layer}`]).toEqual({
-        types: `./dist/types/${layer}/index.d.ts`,
-        import: `./dist/sdk/${layer}.js`,
-        default: `./dist/sdk/${layer}.js`,
-      });
+    expect(Object.keys(cli.exports)).toEqual(["."]);
     expect(cli.bin).toEqual({ mu: "./dist/mu.js" });
     expect(cli.files).toContain("dist/sdk");
     expect(cli.files).toContain("dist/types");

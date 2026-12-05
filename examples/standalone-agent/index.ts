@@ -15,7 +15,7 @@ import {
   setPalette,
   stringWidth,
   styleText,
-} from "@mu-agent/mu/tui";
+} from "@mu-agent/tui";
 import { z } from "zod";
 
 const STATE = join(homedir(), ".notes-agent");

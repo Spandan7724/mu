@@ -10,21 +10,6 @@
       "types": "./dist/types/index.d.ts",
       "import": "./dist/sdk/index.js",
       "default": "./dist/sdk/index.js"
-    },
-    "./core": {
-      "types": "./dist/types/core/index.d.ts",
-      "import": "./dist/sdk/core.js",
-      "default": "./dist/sdk/core.js"
-    },
-    "./ai": {
-      "types": "./dist/types/ai/index.d.ts",
-      "import": "./dist/sdk/ai.js",
-      "default": "./dist/sdk/ai.js"
-    },
-    "./tui": {
-      "types": "./dist/types/tui/index.d.ts",
-      "import": "./dist/sdk/tui.js",
-      "default": "./dist/sdk/tui.js"
     }
   },
   "bin": {
@@ -40,7 +25,7 @@
     "THIRD_PARTY_LICENSES.txt"
   ],
   "scripts": {
-    "build": "bun build src/main.ts --target=bun --minify --outfile dist/mu.js && rm -rf dist/sdk dist/index.js && bun build src/public/index.ts src/public/core.ts src/public/ai.ts src/public/tui.ts --target=bun --minify --splitting --external zod --external @mu-agent/agent --external @mu-agent/ai --external @mu-agent/core --external @mu-agent/tui --root src/public --outdir dist/sdk && bun ../../node_modules/typescript/bin/tsc -b ./tsconfig.json --force && bun ../../scripts/prepare-sdk-declarations.ts",
+    "build": "bun build src/main.ts --target=bun --minify --outfile dist/mu.js && rm -rf dist/sdk dist/index.js && bun build src/public/index.ts --target=bun --minify --external zod --external @mu-agent/agent --external @mu-agent/ai --external @mu-agent/core --external @mu-agent/tui --root src/public --outdir dist/sdk && bun ../../node_modules/typescript/bin/tsc -b ./tsconfig.json --force && bun ../../scripts/prepare-sdk-declarations.ts",
     "verify:sdk": "bun run build && bun ../../node_modules/typescript/bin/tsc --noEmit --strict --allowImportingTsExtensions --target ESNext --module ESNext --moduleResolution bundler --types bun testing/sdk-consumer.ts && bun testing/sdk-consumer.ts",
     "prepack": "bun run build"
   },

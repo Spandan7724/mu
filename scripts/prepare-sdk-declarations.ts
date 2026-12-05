@@ -98,7 +98,3 @@ await writeFile(
   join(outputRoot, "index.d.ts"),
   'export * from "@mu-agent/agent";\nexport * from "./sdk.js";\n',
 );
-for (const layer of ["ai", "core", "tui"]) {
-  await mkdir(join(outputRoot, layer), { recursive: true });
-  await writeFile(join(outputRoot, layer, "index.d.ts"), `export * from "@mu-agent/${layer}";\n`);
-}

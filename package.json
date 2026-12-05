@@ -18,7 +18,7 @@
     "build": "bun build packages/cli/src/main.ts --compile --minify --outfile dist/mu",
     "build:layers": "bun run --cwd packages/ai build && bun run --cwd packages/core build && bun run --cwd packages/tui build && bun run --cwd packages/agent build",
     "build:npm": "bun run --cwd packages/cli build",
-    "verify:npm": "bun run --cwd packages/cli verify:sdk && bun scripts/verify-packed-sdk.ts",
+    "verify:npm": "bun run build:layers && bun run --cwd packages/cli verify:sdk && bun scripts/verify-packed-sdk.ts",
     "pack:npm": "cd packages/cli && bun pm pack --destination ../../dist",
     "build:linux": "bun build packages/cli/src/main.ts --compile --minify --target=bun-linux-x64-baseline --outfile dist/mu-linux-x64",
     "build:macos": "bun build packages/cli/src/main.ts --compile --minify --target=bun-darwin-arm64 --outfile dist/mu-darwin-arm64",
