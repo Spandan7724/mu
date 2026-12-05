@@ -517,7 +517,7 @@ export function mcpExtension(options: McpExtensionOptions): Extension {
     const tools = state.catalog
       ? `${state.catalog.tools.length} tool${state.catalog.tools.length === 1 ? "" : "s"}${state.status === "ready" ? "" : " (cached)"}${isLargeServer(state.catalog) ? ", opens as index" : ""}`
       : "tools unknown";
-    const where = `${spec.source} ${spec.scope} · ${spec.file}`;
+    const where = `${spec.label ?? spec.source} ${spec.scope} · ${spec.file}`;
     return { status, tools, where, error: state.error };
   };
 
@@ -542,7 +542,7 @@ export function mcpExtension(options: McpExtensionOptions): Extension {
     if ((options.shadowed ?? []).length > 0) {
       lines.push("Skipped (same name or same command/URL as a server above):");
       for (const spec of options.shadowed ?? [])
-        lines.push(`  ${spec.name}  ${spec.source} ${spec.scope} · ${spec.file}`);
+        lines.push(`  ${spec.name}  ${spec.label ?? spec.source} ${spec.scope} · ${spec.file}`);
     }
     for (const error of options.errors ?? [])
       lines.push(`warning: ${error.file}: ${error.message}`);
@@ -638,7 +638,7 @@ export function mcpExtension(options: McpExtensionOptions): Extension {
         for (const state of states.values()) {
           const { spec } = state;
           if (
-            spec.source === "mu" &&
+            spec.source === "own" &&
             spec.enabled &&
             spec.exposure === "open" &&
             !needsApproval(spec)

@@ -51,6 +51,8 @@ describe("mu config", () => {
     const shared = report.servers.find((s) => s.name === "shared");
     expect(shared?.transport).toEqual({ type: "stdio", command: "project", cwd: project });
     expect(shared?.scope).toBe("project");
+    expect(shared?.source).toBe("own");
+    expect(shared?.label).toBeUndefined();
     expect(report.servers.find((s) => s.name === "solo")?.transport).toEqual({
       type: "stdio",
       command: "solo",
@@ -227,7 +229,7 @@ describe("other agents' configs", () => {
 
     const report = await loadMcpConfig({ folder: ".mu", home });
     expect(report.servers.map((s) => [s.name, s.source])).toEqual([
-      ["github", "mu"],
+      ["github", "own"],
       ["playwright", "claude"],
     ]);
     expect(report.servers[1]?.enabled).toBe(false);

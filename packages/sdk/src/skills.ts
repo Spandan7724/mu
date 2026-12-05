@@ -14,7 +14,8 @@ import {
 } from "@mu/core";
 import { parseFrontmatter } from "./markdown-commands.ts";
 
-export type SkillSource = "mu" | "agents" | "claude" | "codex" | "opencode";
+// "own": the application's state folder; the rest are folders other agents install into.
+export type SkillSource = "own" | "agents" | "claude" | "codex" | "opencode";
 export type SkillScope = "project" | "user";
 
 export interface SkillRoot {
@@ -63,12 +64,12 @@ const SHARED_PROJECT_FOLDERS: [string, SkillSource][] = [
   [join(".opencode", "skill"), "opencode"],
 ];
 
-// Highest precedence first: project before user, mu before the shared folder before other agents.
+// Highest precedence first: project before user, the own folder before the shared folder before other agents.
 export function skillRoots(options: SkillRootOptions): SkillRoot[] {
   const home = options.home ?? homedir();
   const own = options.folder;
   const projectFolders: [string, SkillSource][] = [
-    [join(own, "skills"), "mu"],
+    [join(own, "skills"), "own"],
     ...SHARED_PROJECT_FOLDERS,
   ];
   const roots: SkillRoot[] = [];
@@ -78,12 +79,12 @@ export function skillRoots(options: SkillRootOptions): SkillRoot[] {
         directory: join(dir, folder),
         scope: "project",
         source,
-        ...(source === "mu" ? { label: own } : {}),
+        ...(source === "own" ? { label: own } : {}),
       });
     }
   }
   roots.push(
-    { directory: join(home, own, "skills"), scope: "user", source: "mu", label: own },
+    { directory: join(home, own, "skills"), scope: "user", source: "own", label: own },
     { directory: join(home, ".agents", "skills"), scope: "user", source: "agents" },
     { directory: join(home, ".claude", "skills"), scope: "user", source: "claude" },
     { directory: join(home, ".codex", "skills"), scope: "user", source: "codex" },
@@ -127,7 +128,7 @@ function stringList(value: unknown): string[] | undefined {
 
 export async function loadSkill(
   directory: string,
-  root: Pick<SkillRoot, "scope" | "source" | "label"> = { scope: "user", source: "mu" },
+  root: Pick<SkillRoot, "scope" | "source" | "label"> = { scope: "user", source: "own" },
 ): Promise<Skill | string> {
   let source: string;
   try {
@@ -293,7 +294,7 @@ export function skillContent(skill: Skill, files: string[]): string {
 }
 
 const SOURCE_LABEL: Record<SkillSource, string> = {
-  mu: ".mu",
+  own: "own",
   agents: ".agents",
   claude: ".claude",
   codex: ".codex",
@@ -401,7 +402,7 @@ export function skillsExtension(options: SkillsExtensionOptions): Extension {
     return catalog;
   };
   const states = options.states ?? ((): SkillStates => ({}));
-  const ownFolder = options.roots.find((root) => root.source === "mu")?.label;
+  const ownFolder = options.roots.find((root) => root.source === "own")?.label;
   const active = () => {
     const chosen = states();
     return catalog.skills.flatMap((skill) => applySkillState(skill, chosen[skill.name]) ?? []);

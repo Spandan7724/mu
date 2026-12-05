@@ -15,7 +15,7 @@ import {
   skillsExtension,
 } from "@mu/sdk";
 import { readSkillStates } from "./config.ts";
-import { MU_FOLDER, MU_MCP_SETUP_HINT, muHome, muMcpCacheDir } from "./identity.ts";
+import { MU_FOLDER, MU_MCP_SETUP_HINT, MU_NAME, muHome, muMcpCacheDir } from "./identity.ts";
 
 export interface BuiltInExtensions {
   host: ExtensionHost;
@@ -68,6 +68,7 @@ export async function loadBuiltInExtensions(
   const config = await loadMcpConfig({
     ...configOptions,
     folder: MU_FOLDER,
+    label: MU_NAME,
     home,
     ...(projectDir ? { projectDir } : {}),
   });

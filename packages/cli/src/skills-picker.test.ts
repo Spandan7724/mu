@@ -20,7 +20,7 @@ const entry = (name: string, state: SkillEntry["state"]): SkillEntry => ({
 
 describe("skills picker", () => {
   test("an item names the folder its skill was found in", () => {
-    const own = { ...entry("deploy", "on"), source: "mu" as const, label: ".otherapp" };
+    const own = { ...entry("deploy", "on"), source: "own" as const, label: ".otherapp" };
     expect(skillPickerItems([own, entry("lint", "on")]).map((item) => item.description)).toEqual([
       "user .otherapp",
       "user .agents",

@@ -71,6 +71,16 @@ describe("CLI built-in extensions", () => {
           ),
         ),
       ).toContain("/mcp approve repo");
+      const listing = await loaded.host.commands.get("mcp")?.run({
+        args: "",
+        inject: () => {},
+        print: () => {},
+        getModel: () => "m",
+        setModel: () => {},
+      });
+      const message = (listing as { message?: string }).message ?? "";
+      expect(message).toContain(`mu user · ${join(home, ".mu", "config.json")}`);
+      expect(message).toContain(`mu project · ${join(project, ".mu", "config.json")}`);
     } finally {
       await loaded.host.shutdown();
     }

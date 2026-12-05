@@ -10,7 +10,8 @@ export type McpTransport =
   | { type: "stdio"; command: string; args?: string[]; env?: Record<string, string>; cwd?: string }
   | { type: "http" | "sse"; url: string; headers?: Record<string, string> };
 
-export type McpSource = "mu" | "claude" | "codex" | "cursor" | "opencode" | "gemini" | "vscode";
+// "own": the application's own config files; the rest are other agents' configs.
+export type McpSource = "own" | "claude" | "codex" | "cursor" | "opencode" | "gemini" | "vscode";
 export type McpScope = "user" | "project";
 export type McpExposure = "open" | "direct";
 
@@ -18,6 +19,8 @@ export interface McpServerSpec {
   name: string;
   transport: McpTransport;
   source: McpSource;
+  // How listings name the source. Default: the source tag.
+  label?: string;
   scope: McpScope;
   file: string;
   enabled: boolean;
@@ -43,11 +46,13 @@ export interface LoadMcpConfigOptions {
   userFile?: string;
   // The application's state folder name, e.g. ".myagent".
   folder: string;
+  // How listings name servers from the application's own files. Default: "own".
+  label?: string;
   // Read other agents' configs (default true).
   foreign?: boolean;
 }
 
-// Fields a mu entry may set on a same-named server defined elsewhere.
+// Fields an own entry may set on a same-named server defined elsewhere.
 const OVERRIDE_KEYS = [
   "enabled",
   "exposure",
@@ -414,7 +419,7 @@ export async function loadMcpConfig(options: LoadMcpConfigOptions): Promise<McpC
   const shadowed: McpServerSpec[] = [];
   const overrides = new Map<string, Raw>();
 
-  // mu's own files: user first, project entries replace same-named user entries.
+  // The own files: user first, project entries replace same-named user entries.
   const native = new Map<string, McpServerSpec>();
   const muFiles: [string, McpScope][] = [[userFile, "user"]];
   if (options.projectDir)
@@ -451,7 +456,14 @@ export async function loadMcpConfig(options: LoadMcpConfigOptions): Promise<McpC
         invalid.push(name);
         continue;
       }
-      native.set(name, { name, source: "mu", scope, file, ...found.entry });
+      native.set(name, {
+        name,
+        source: "own",
+        ...(options.label ? { label: options.label } : {}),
+        scope,
+        file,
+        ...found.entry,
+      });
     }
     if (invalid.length > 0) {
       errors.push({

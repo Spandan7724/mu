@@ -33,7 +33,7 @@ function spec(overrides: Partial<McpServerSpec> = {}): McpServerSpec {
       args: [fixture],
       env: { MCP_FIXTURE_VALUE: "connected" },
     },
-    source: "mu",
+    source: "own",
     scope: "user",
     file: "/config.json",
     enabled: true,
