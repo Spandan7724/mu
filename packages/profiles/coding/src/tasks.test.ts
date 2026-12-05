@@ -3,7 +3,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type AnyTool, exitNotification, ProcessManager } from "@mu/core";
-import { FakeProvider, fakeModel } from "@mu/core/testing/fake-provider.ts";
+import { FakeProvider, fakeModel } from "@mu/core/testing";
 import { Agent, optionsFromProfile } from "@mu/sdk";
 import { codingProfile } from "./index.ts";
 import { shellSpawner } from "./tools/tasks.ts";

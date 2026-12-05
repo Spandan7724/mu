@@ -8,7 +8,7 @@ import {
   type ProfileRuntime,
   type SessionTree,
 } from "@mu/core";
-import { FakeProvider, fakeModel } from "@mu/core/testing/fake-provider.ts";
+import { FakeProvider, fakeModel } from "@mu/core/testing";
 import { z } from "zod";
 import { Agent } from "./agent.ts";
 import { registryWithCoreCommands } from "./commands.ts";

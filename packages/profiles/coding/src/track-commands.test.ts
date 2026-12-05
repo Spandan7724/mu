@@ -4,7 +4,7 @@ import { access, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CommandRegistry } from "@mu/core";
-import { FakeProvider, fakeModel } from "@mu/core/testing/fake-provider.ts";
+import { FakeProvider, fakeModel } from "@mu/core/testing";
 import { Agent } from "@mu/sdk";
 import { ShadowCheckpointProvider } from "./checkpoint.ts";
 import { codingProfile } from "./index.ts";

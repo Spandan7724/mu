@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AssistantMessage, Usage } from "@mu/ai";
 import { customMessage, MemorySessionStore, userMessage } from "@mu/core";
-import { FakeProvider, fakeModel } from "@mu/core/testing/fake-provider.ts";
+import { FakeProvider, fakeModel } from "@mu/core/testing";
 import { z } from "zod";
 import { Agent } from "./agent.ts";
 import { registryWithCoreCommands } from "./commands.ts";

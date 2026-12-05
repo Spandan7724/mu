@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { userMessage } from "@mu/core";
-import { FakeProvider, fakeModel } from "@mu/core/testing/fake-provider.ts";
+import { FakeProvider, fakeModel } from "@mu/core/testing";
 import { Agent, optionsFromProfile } from "@mu/sdk";
 import { browserProfile } from "../index.ts";
 

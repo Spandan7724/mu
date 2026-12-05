@@ -12,7 +12,7 @@ import {
   SessionTree,
   userMessage,
 } from "@mu/core";
-import { FakeProvider, fakeModel } from "@mu/core/testing/fake-provider.ts";
+import { FakeProvider, fakeModel } from "@mu/core/testing";
 import { z } from "zod";
 import { Agent } from "./agent.ts";
 import { STRUCTURED_OUTPUT_TOOL, StructuredOutputError } from "./structured-output.ts";

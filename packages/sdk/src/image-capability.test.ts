@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { LlmContext } from "@mu/ai";
 import type { ToolCallContext } from "@mu/core";
-import { FakeProvider, fakeModel, type ScriptedTurn } from "@mu/core/testing/fake-provider.ts";
+import { FakeProvider, fakeModel, type ScriptedTurn } from "@mu/core/testing";
 import { Agent } from "./agent.ts";
 
 const visionModel = {

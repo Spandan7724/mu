@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type AgentEvent, MemorySessionStore, SessionTree, userMessage } from "@mu/core";
-import { FakeProvider, fakeModel } from "@mu/core/testing/fake-provider.ts";
+import { FakeProvider, fakeModel } from "@mu/core/testing";
 import { Agent } from "./agent.ts";
 
 // A model with a tiny window so the threshold is reachable in a test.

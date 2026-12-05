@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { rmSync } from "node:fs";
 import type { LlmContext, ModelInfo, Provider, StreamOpts } from "@mu/ai";
 import { type AgentMessage, permissionPreviewLines } from "@mu/core";
-import { FakeProvider, fakeModel, type ScriptedTurn } from "@mu/core/testing/fake-provider.ts";
+import { FakeProvider, fakeModel, type ScriptedTurn } from "@mu/core/testing";
 import {
   Agent,
   ExtensionHost,

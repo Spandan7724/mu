@@ -1,7 +1,7 @@
 // The subagent pattern from examples/subagent.ts, driven by fake providers so
 // it is verified rather than merely documented.
 import { describe, expect, test } from "bun:test";
-import { FakeProvider, fakeModel } from "@mu/core/testing/fake-provider.ts";
+import { FakeProvider, fakeModel } from "@mu/core/testing";
 import { z } from "zod";
 import { Agent } from "./agent.ts";
 import { tool } from "./tool.ts";

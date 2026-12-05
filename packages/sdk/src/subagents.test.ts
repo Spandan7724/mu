@@ -9,7 +9,7 @@ import {
   SessionTree,
   userMessage,
 } from "@mu/core";
-import { FakeProvider, fakeModel, type ScriptedTurn } from "@mu/core/testing/fake-provider.ts";
+import { FakeProvider, fakeModel, type ScriptedTurn } from "@mu/core/testing";
 import { z } from "zod";
 import { Agent } from "./agent.ts";
 import {

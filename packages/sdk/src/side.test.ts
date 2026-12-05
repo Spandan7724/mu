@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { customMessage, ExtensionHost, MemorySessionStore, userMessage } from "@mu/core";
-import { FakeProvider, fakeModel } from "@mu/core/testing/fake-provider.ts";
+import { FakeProvider, fakeModel } from "@mu/core/testing";
 import { MCP_CONTEXT_TYPE } from "./mcp.ts";
 import { startSideConversation } from "./side.ts";
 import { SKILLS_CONTEXT_TYPE } from "./skills.ts";

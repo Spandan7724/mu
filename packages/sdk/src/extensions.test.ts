@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ModelInfo, Provider } from "@mu/ai";
 import { ExtensionHost } from "@mu/core";
-import { FakeProvider, fakeModel } from "@mu/core/testing/fake-provider.ts";
+import { FakeProvider, fakeModel } from "@mu/core/testing";
 import { Agent } from "./agent.ts";
 import { registryWithCoreCommands } from "./commands.ts";
 import { loadExtensions } from "./extension-loader.ts";

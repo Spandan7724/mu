@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type AgentMessage, ExtensionHost, type PermissionRequest } from "@mu/core";
-import { FakeProvider, fakeModel } from "@mu/core/testing/fake-provider.ts";
+import { FakeProvider, fakeModel } from "@mu/core/testing";
 import { Agent } from "./agent.ts";
 import { MCP_CONTEXT_TYPE, mcpExtension } from "./mcp.ts";
 import { loadMcpApprovals, type McpServerSpec } from "./mcp-config.ts";

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { LlmContext, PromptSection } from "@mu/ai";
 import { ExtensionHost, type Profile } from "@mu/core";
-import { FakeProvider, fakeModel, type ScriptedTurn } from "@mu/core/testing/fake-provider.ts";
+import { FakeProvider, fakeModel, type ScriptedTurn } from "@mu/core/testing";
 import { z } from "zod";
 import {
   Agent,

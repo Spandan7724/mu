@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { type AgentMessage, customMessage, SessionTree, userMessage } from "@mu/core";
-import { FakeProvider, fakeModel } from "@mu/core/testing/fake-provider.ts";
+import { FakeProvider, fakeModel } from "@mu/core/testing";
 import { Agent } from "./agent.ts";
 
 const summary = {
