@@ -1,14 +1,6 @@
 import type { SkillEntry, SkillState } from "@mu/sdk";
 import type { SelectItem } from "@mu/tui-app";
 
-const SOURCE_LABEL: Record<SkillEntry["source"], string> = {
-  mu: ".mu",
-  agents: ".agents",
-  claude: ".claude",
-  codex: ".codex",
-  opencode: "opencode",
-};
-
 export function nextSkillState(state: SkillState): SkillState {
   return state === "on" ? "manual" : state === "manual" ? "off" : "on";
 }
@@ -17,7 +9,7 @@ export function skillPickerItems(skills: SkillEntry[]): SelectItem[] {
   return skills.map((skill) => ({
     label: skill.name,
     value: skill.name,
-    description: `${skill.scope} ${SOURCE_LABEL[skill.source]}`,
+    description: `${skill.scope} ${skill.label}`,
     detail: skill.description,
     mark:
       skill.state === "on"

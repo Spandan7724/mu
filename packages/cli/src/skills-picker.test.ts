@@ -13,11 +13,20 @@ const entry = (name: string, state: SkillEntry["state"]): SkillEntry => ({
   directory: `/home/u/.agents/skills/${name}`,
   scope: "user",
   source: "agents",
+  label: ".agents",
   state,
   defaultState: "on",
 });
 
 describe("skills picker", () => {
+  test("an item names the folder its skill was found in", () => {
+    const own = { ...entry("deploy", "on"), source: "mu" as const, label: ".kaisei" };
+    expect(skillPickerItems([own, entry("lint", "on")]).map((item) => item.description)).toEqual([
+      "user .kaisei",
+      "user .agents",
+    ]);
+  });
+
   test("space cycles on, manual, off", () => {
     expect([nextSkillState("on"), nextSkillState("manual"), nextSkillState("off")]).toEqual([
       "manual",

@@ -21,6 +21,8 @@ export interface SkillRoot {
   directory: string;
   scope: SkillScope;
   source: SkillSource;
+  // How listings name the folder. Default: the source's usual folder (.mu, .agents, …).
+  label?: string;
 }
 
 export interface Skill {
@@ -30,6 +32,7 @@ export interface Skill {
   directory: string;
   scope: SkillScope;
   source: SkillSource;
+  label: string;
   // Hidden from the model's listing; the user can still invoke it.
   disableModelInvocation: boolean;
   userInvocable: boolean;
@@ -71,11 +74,16 @@ export function skillRoots(options: SkillRootOptions = {}): SkillRoot[] {
   const roots: SkillRoot[] = [];
   for (const dir of options.projectDirs ?? []) {
     for (const [folder, source] of projectFolders) {
-      roots.push({ directory: join(dir, folder), scope: "project", source });
+      roots.push({
+        directory: join(dir, folder),
+        scope: "project",
+        source,
+        ...(source === "mu" ? { label: own } : {}),
+      });
     }
   }
   roots.push(
-    { directory: join(home, own, "skills"), scope: "user", source: "mu" },
+    { directory: join(home, own, "skills"), scope: "user", source: "mu", label: own },
     { directory: join(home, ".agents", "skills"), scope: "user", source: "agents" },
     { directory: join(home, ".claude", "skills"), scope: "user", source: "claude" },
     { directory: join(home, ".codex", "skills"), scope: "user", source: "codex" },
@@ -119,7 +127,7 @@ function stringList(value: unknown): string[] | undefined {
 
 export async function loadSkill(
   directory: string,
-  root: Pick<SkillRoot, "scope" | "source"> = { scope: "user", source: "mu" },
+  root: Pick<SkillRoot, "scope" | "source" | "label"> = { scope: "user", source: "mu" },
 ): Promise<Skill | string> {
   let source: string;
   try {
@@ -145,6 +153,7 @@ export async function loadSkill(
     directory,
     scope: root.scope,
     source: root.source,
+    label: root.label ?? SOURCE_LABEL[root.source],
     disableModelInvocation: meta["disable-model-invocation"] === true,
     userInvocable: meta["user-invocable"] !== false,
     ...(allowedTools ? { allowedTools } : {}),
@@ -313,6 +322,7 @@ export interface SkillEntry {
   directory: string;
   scope: SkillScope;
   source: SkillSource;
+  label: string;
   state: SkillState;
   defaultState: SkillState;
 }
@@ -322,15 +332,19 @@ export interface SkillsCommandData {
   skills: SkillEntry[];
 }
 
-export function describeSkillCatalog(catalog: SkillCatalog, states: SkillStates = {}): string {
+export function describeSkillCatalog(
+  catalog: SkillCatalog,
+  states: SkillStates = {},
+  folder = ".mu",
+): string {
   if (catalog.skills.length === 0 && catalog.shadowed.length === 0) {
-    return "No skills found. Skills live in .mu/skills, .agents/skills, .claude/skills, .codex/skills or .opencode/skills (project or home); install shared ones with `npx skills add <repo>`.";
+    return `No skills found. Skills live in ${folder}/skills, .agents/skills, .claude/skills, .codex/skills or .opencode/skills (project or home); install shared ones with \`npx skills add <repo>\`.`;
   }
   const width = Math.max(...catalog.skills.map((skill) => skill.name.length), 4);
   const lines = [`Skills (${catalog.skills.length})`];
   for (const skill of catalog.skills) {
     const flags = [
-      `${skill.scope} ${SOURCE_LABEL[skill.source]}`,
+      `${skill.scope} ${skill.label}`,
       ...(states[skill.name] === "off"
         ? ["off"]
         : (states[skill.name] ?? defaultSkillState(skill)) === "manual"
@@ -387,6 +401,7 @@ export function skillsExtension(options: SkillsExtensionOptions): Extension {
     return catalog;
   };
   const states = options.states ?? ((): SkillStates => ({}));
+  const ownFolder = options.roots.find((root) => root.source === "mu")?.label ?? ".mu";
   const active = () => {
     const chosen = states();
     return catalog.skills.flatMap((skill) => applySkillState(skill, chosen[skill.name]) ?? []);
@@ -451,11 +466,12 @@ export function skillsExtension(options: SkillsExtensionOptions): Extension {
               directory: skill.directory,
               scope: skill.scope,
               source: skill.source,
+              label: skill.label,
               state: chosen[skill.name] ?? defaultSkillState(skill),
               defaultState: defaultSkillState(skill),
             })),
           };
-          return { handled: true, message: describeSkillCatalog(scanned, chosen), data };
+          return { handled: true, message: describeSkillCatalog(scanned, chosen, ownFolder), data };
         },
       });
 

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { type AgentMessage, ExtensionHost } from "@mu/core";
 import type { MarkdownCommandRun } from "./markdown-commands.ts";
 import {
+  describeSkillCatalog,
   discoverSkills,
   loadSkill,
   projectDirectories,
@@ -100,6 +101,17 @@ describe("skill discovery", () => {
     expect(dirs).toContain(join("/h", ".kaisei", "skills"));
     expect(dirs).toContain(join("/h", ".agents", "skills"));
     expect(dirs.some((d) => d.includes(".mu"))).toBe(false);
+  });
+
+  test("listings name another application's folder, not .mu", async () => {
+    const { home } = await sandbox();
+    await writeSkill(join(home, ".kaisei", "skills", "deploy"), "name: deploy\ndescription: d");
+    const catalog = await discoverSkills(skillRoots({ home, folder: ".kaisei" }));
+    expect(catalog.skills[0]?.label).toBe(".kaisei");
+    expect(describeSkillCatalog(catalog)).toContain("user .kaisei");
+    expect(
+      describeSkillCatalog({ skills: [], shadowed: [], warnings: [] }, {}, ".kaisei"),
+    ).toContain(".kaisei/skills");
   });
 
   test("a skill linked into several agents' folders is listed once", async () => {
