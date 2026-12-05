@@ -1,6 +1,6 @@
 // Housekeeping calls (checking or stopping background work) read as quiet dim
 // rows and fold with neighbouring checks, so polling never outweighs the work.
-import type { RenderContext } from "./cells.ts";
+import { formatDuration, type RenderContext } from "./cells.ts";
 import type { ToolRendererFn, ToolRenderInfo } from "./registry.ts";
 import { sanitizeUntrusted } from "./sanitize.ts";
 import { type ColorDepth, GLYPHS, INDENT, MARGIN, styleText } from "./style.ts";
@@ -22,13 +22,56 @@ function text(info: ToolRenderInfo): string {
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
+// A command up to its first flag or operator, at most four words: `gh run watch 47415700277 …`.
+// A leading `cd <dir> &&` is skipped; a command that would keep under two words stays whole.
+export function shortCommand(command: string): string {
+  const line = (command.split("\n")[0] ?? "").trim();
+  const words = line.split(/\s+/);
+  while (words[0] === "cd" && (words[2] === "&&" || words[2] === ";")) words.splice(0, 3);
+  const kept: string[] = [];
+  for (const word of words) {
+    if (kept.length === 4 || word.startsWith("-") || /^[|;&<>]/.test(word)) break;
+    kept.push(word);
+  }
+  if (kept.length < 2) return line;
+  return kept.length < words.length || line !== command.trim() ? `${kept.join(" ")} …` : line;
+}
+
+// Each task named by its short command, or the whole first line where two short
+// commands would read alike; a task the TUI does not know keeps its id.
+function taskLabels(infos: readonly ToolRenderInfo[]): Map<string, string> {
+  const commands = new Map<string, string>();
+  for (const info of infos) {
+    const id = arg(info, "taskId");
+    if (typeof id === "string" && info.task) commands.set(id, info.task.command);
+  }
+  const short = new Map([...commands].map(([id, command]) => [id, shortCommand(command)]));
+  const labels = new Map<string, string>();
+  for (const [id, label] of short) {
+    const clash = [...short].some(([other, value]) => other !== id && value === label);
+    labels.set(id, clash ? (commands.get(id)?.split("\n")[0] ?? label).trim() : label);
+  }
+  return labels;
+}
+
+function waited(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  return seconds < 60 ? `${seconds}s` : formatDuration(seconds * 1000);
+}
+
 interface Check {
   target: string;
   state: string;
   failed?: boolean;
 }
 
-type Describe = (info: ToolRenderInfo) => Check;
+type Describe = (info: ToolRenderInfo, labels?: Map<string, string>) => Check;
+
+function targetOf(info: ToolRenderInfo, labels: Map<string, string> | undefined): string {
+  const id = arg(info, "taskId");
+  if (typeof id !== "string") return "task";
+  return (labels ?? taskLabels([info])).get(id) ?? id;
+}
 
 const failure = (info: ToolRenderInfo, target: string): Check => ({
   target,
@@ -37,16 +80,13 @@ const failure = (info: ToolRenderInfo, target: string): Check => ({
 });
 
 const describers: Record<string, Describe> = {
-  task_output: (info) => {
-    const target = String(arg(info, "taskId") ?? "task");
+  task_output: (info, labels) => {
+    const target = targetOf(info, labels);
     if (!info.result) {
-      // The wait is unknown until the arguments are complete; the default is not a guess to show.
-      if (info.argsStreaming) return { target: `checking ${target}`, state: "" };
-      const wait = arg(info, "timeoutMs");
-      const ms = typeof wait === "number" ? wait : 10_000;
-      return ms > 0
-        ? { target: `waiting on ${target}`, state: `up to ${formatWait(ms)}` }
-        : { target: `checking ${target}`, state: "" };
+      const ms = waitMs(info);
+      if (ms === undefined) return { target: `checking ${target}`, state: "" };
+      const so = (info.elapsedMs ?? 0) >= 1000 ? `${sep}${waited(info.elapsedMs ?? 0)}` : "";
+      return { target: `waiting on ${target}`, state: `up to ${formatWait(ms)}${so}` };
     }
     if (info.result.isError) return failure(info, target);
     const details = info.result.details as
@@ -73,8 +113,8 @@ const describers: Record<string, Describe> = {
       state: rows.length === 0 ? "none" : `${plural(rows.length, "task")}, ${running} running`,
     };
   },
-  task_kill: (info) => {
-    const target = String(arg(info, "taskId") ?? "task");
+  task_kill: (info, labels) => {
+    const target = targetOf(info, labels);
     if (!info.result) return { target: `stopping ${target}`, state: "" };
     if (info.result.isError) return failure(info, target);
     return { target, state: text(info).startsWith("Killed") ? "stopped" : "already stopped" };
@@ -95,6 +135,15 @@ const describers: Record<string, Describe> = {
     return { target, state: rows.length === 0 ? "none" : plural(rows.length, "subagent") };
   },
 };
+
+// How long a running task_output call waits, or undefined when it only reads: the
+// wait is unknown until the arguments are complete, and the default is not a guess to show.
+function waitMs(info: ToolRenderInfo): number | undefined {
+  if (info.argsStreaming) return undefined;
+  const wait = arg(info, "timeoutMs");
+  const ms = typeof wait === "number" ? wait : 10_000;
+  return ms > 0 ? ms : undefined;
+}
 
 function formatWait(ms: number): string {
   return ms % 1000 === 0 ? `${ms / 1000}s` : `${ms}ms`;
@@ -120,8 +169,9 @@ function makeCheckRenderer(describe: Describe): ToolRendererFn {
   // Each target once, in first-check order, with how often and its latest state.
   render.summarizeActivity = (infos, depth, width) => {
     const latest = new Map<string, { check: Check; count: number }>();
+    const labels = taskLabels(infos);
     for (const info of infos) {
-      const check = (describers[info.toolName] ?? describe)(info);
+      const check = (describers[info.toolName] ?? describe)(info, labels);
       const seen = latest.get(check.target);
       latest.set(check.target, { check, count: (seen?.count ?? 0) + 1 });
     }
@@ -139,12 +189,60 @@ function makeCheckRenderer(describe: Describe): ToolRendererFn {
   return render;
 }
 
-export const taskCheckRenderers: Record<string, ToolRendererFn> = Object.fromEntries(
-  ["task_output", "task_list", "task_kill"].map((name) => [
-    name,
-    makeCheckRenderer(describers[name] as Describe),
-  ]),
-);
+// Waits running at once share a header; each shell gets a row with how long it has run.
+// A lone wait stays one row. Their output is in review and the shells panel.
+function renderWaits(infos: readonly ToolRenderInfo[], ctx: RenderContext): string[] {
+  const single = infos[0];
+  if (infos.length === 1 && single) return taskOutput(single, ctx);
+  const { depth } = ctx;
+  const width = Math.max(1, ctx.width - 4);
+  const labels = taskLabels(infos);
+  const waits = infos.map(waitMs).filter((ms): ms is number => ms !== undefined);
+  const longest = Math.max(0, ...infos.map((info) => info.elapsedMs ?? 0));
+  const head =
+    waits.length > 0
+      ? `waiting on ${plural(infos.length, "shell")}${sep}up to ${formatWait(Math.max(...waits))}${
+          longest >= 1000 ? `${sep}${waited(longest)}` : ""
+        }`
+      : `checking ${plural(infos.length, "shell")}`;
+  const rows = [MARGIN + INDENT + styleText(truncateToWidth(head, width), { dim: true }, depth)];
+  const now = Date.now();
+  const seen = new Set<string>();
+  for (const info of infos) {
+    const id = arg(info, "taskId");
+    const key = typeof id === "string" ? id : "task";
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const label = sanitizeUntrusted(targetOf(info, labels));
+    const started = info.task?.startedAt;
+    const state =
+      waitMs(info) === undefined
+        ? "checking"
+        : started !== undefined
+          ? `running ${formatDuration(now - started)}`
+          : "";
+    const lead = info.task ? `${styleText("$", { toolExec: true }, depth)} ` : "";
+    const text = truncateToWidth(
+      `${label}${state ? `${sep}${state}` : ""}`,
+      Math.max(1, width - INDENT.length - (lead ? 2 : 0)),
+    );
+    rows.push(MARGIN + INDENT + INDENT + lead + styleText(text, { dim: true }, depth));
+  }
+  return rows;
+}
+
+const taskOutput = makeCheckRenderer(describers.task_output as Describe);
+taskOutput.renderRunning = renderWaits;
+
+export const taskCheckRenderers: Record<string, ToolRendererFn> = {
+  task_output: taskOutput,
+  ...Object.fromEntries(
+    ["task_list", "task_kill"].map((name) => [
+      name,
+      makeCheckRenderer(describers[name] as Describe),
+    ]),
+  ),
+};
 
 export const subagentCheckRenderers: Record<string, ToolRendererFn> = {
   subagent_status: makeCheckRenderer(describers.subagent_status as Describe),

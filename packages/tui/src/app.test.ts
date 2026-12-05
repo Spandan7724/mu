@@ -6360,6 +6360,109 @@ describe("housekeeping rows", () => {
     expect(live).toContain("  › checking sa-1");
   });
 
+  const RELEASE = "gh run watch 47415700277 --exit-status --interval 20 --compact";
+  const CI = "gh run watch 47415694461 --exit-status --interval 20 --compact";
+  const shell = (app: App, taskId: string, command: string, startedAt?: number) =>
+    app.handleEvent({
+      type: "task_started",
+      taskId,
+      command,
+      background: true,
+      ...(startedAt !== undefined ? { startedAt } : {}),
+    });
+
+  test("a wait names the shell by its command, and so does the check it leaves", () => {
+    const { app } = harness();
+    app.setWidth(100);
+    shell(app, "task_2", RELEASE);
+    startCall(app, "o1", "task_output", { taskId: "task_2", timeoutMs: 115_000 });
+    expect(app.renderBottom().map(stripAnsi)).toContain(
+      "  › waiting on gh run watch 47415700277 … · up to 115s",
+    );
+    end(app, "o1", "task_output", "x\n\n[still running]", { taskId: "task_2", status: "running" });
+    expect(rows(app)).toContain("  › checked gh run watch 47415700277 … · running · 1 new line");
+  });
+
+  test("waits running at once share one block with a row per shell and no output", () => {
+    let now = 1_000_000;
+    const clock = spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const { app } = harness();
+      app.setWidth(100);
+      shell(app, "task_2", RELEASE, now - 4_000);
+      shell(app, "task_3", CI, now - 4_000);
+      startCall(app, "o1", "task_output", { taskId: "task_2", timeoutMs: 115_000 });
+      startCall(app, "o2", "task_output", { taskId: "task_3", timeoutMs: 105_000 });
+      for (const id of ["o1", "o2"]) {
+        app.handleEvent({
+          type: "tool_execution_update",
+          toolCallId: id,
+          partial: [{ type: "text", text: "JOBS\n* verify (ID 145330705830)\n" }],
+        });
+      }
+      now += 54_000;
+      const live = app.renderBottom().map(stripAnsi);
+      const head = live.indexOf("  › waiting on 2 shells · up to 115s · 54s");
+      expect(head).toBeGreaterThan(-1);
+      expect(live.slice(head + 1, head + 3)).toEqual([
+        "      $ gh run watch 47415700277 … · running 58s",
+        "      $ gh run watch 47415694461 … · running 58s",
+      ]);
+      expect(live.join("\n")).not.toContain("verify (ID");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test("shells whose short commands read alike are named in full", () => {
+    const { app } = harness();
+    app.setWidth(120);
+    shell(app, "task_1", "bun test --filter parser");
+    shell(app, "task_2", "bun test --filter session");
+    startCall(app, "o1", "task_output", { taskId: "task_1", timeoutMs: 60_000 });
+    startCall(app, "o2", "task_output", { taskId: "task_2", timeoutMs: 60_000 });
+    const live = app.renderBottom().map(stripAnsi).join("\n");
+    expect(live).toContain("$ bun test --filter parser");
+    expect(live).toContain("$ bun test --filter session");
+  });
+
+  test("a replayed session names checked shells by the command that started them", () => {
+    const { app } = harness();
+    app.setWidth(100);
+    const call = (id: string, name: string, args: unknown) => ({
+      role: "assistant" as const,
+      content: [{ type: "toolCall" as const, id, name, arguments: args }],
+      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      model: "fake/fake-1",
+      stopReason: "toolUse" as const,
+      timestamp: 1,
+    });
+    const result = (id: string, name: string, text: string, details: unknown) => ({
+      role: "toolResult" as const,
+      toolCallId: id,
+      toolName: name,
+      content: [{ type: "text" as const, text }],
+      details,
+      isError: false,
+      timestamp: 1,
+    });
+    app.replaceTranscript([
+      call("b1", "bash", { command: RELEASE, run_in_background: true }),
+      result("b1", "bash", "Started task_2 in the background.", {
+        taskId: "task_2",
+        command: RELEASE,
+        background: true,
+      }),
+      call("o1", "task_output", { taskId: "task_2" }),
+      result("o1", "task_output", "done\n\n[exited (exit 0)]", {
+        taskId: "task_2",
+        status: "exited",
+        exitCode: 0,
+      }),
+    ] as AgentMessage[]);
+    expect(rows(app)).toContain("  › checked gh run watch 47415700277 … · exited 0 · 1 new line");
+  });
+
   test("a group summary of checks is not bold", () => {
     const { app } = harness({}, { depth: "ansi16" });
     for (const id of ["o1", "o2"]) {
@@ -6626,6 +6729,14 @@ describe("subagents and shells panel", () => {
     const panel = bottom(app);
     expect(panel.some((line) => line.startsWith("  ── subagents ─"))).toBe(true);
     expect(panel.join("\n")).toContain("port the parser");
+  });
+
+  test("a styled shell command fills the panel's label column", () => {
+    const { app } = harness({}, { depth: "truecolor" });
+    app.setWidth(110);
+    startShell(app, "task_2", "gh run watch 47415700277 --exit-status --interval 20 --compact");
+    press(app, "down");
+    expect(bottom(app).join("\n")).toContain("$ gh run watch 47415700277 --exit-status --int…");
   });
 
   test("typing in the panel gives the composer back with the key", () => {

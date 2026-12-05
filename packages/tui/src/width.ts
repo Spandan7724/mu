@@ -84,19 +84,45 @@ export function graphemes(text: string): string[] {
   return Array.from(graphemeSegmenter.segment(text), ({ segment }) => segment);
 }
 
-// Truncates to a cell width, appending an ellipsis when it had to cut.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matches the sequences stripAnsi removes
+const ESCAPE = /\u001b(?:\[[0-9;]*[A-Za-z]|\]8;[^\u0007\u001b]*(?:\u0007|\u001b\\))/y;
+const LINK_END = "\u001b]8;;\u0007";
+
+// Truncates to a cell width, appending an ellipsis when it had to cut. Styling and
+// links take no cells; a cut inside them closes them after the ellipsis.
 export function truncateToWidth(text: string, maxWidth: number, ellipsis = "…"): string {
   if (stringWidth(text) <= maxWidth) return text;
-  const suffixWidth = stringWidth(ellipsis);
+  const limit = maxWidth - stringWidth(ellipsis);
   let width = 0;
   let out = "";
-  for (const cluster of graphemes(text)) {
-    const next = width + stringWidth(cluster);
-    if (next > maxWidth - suffixWidth) break;
-    out += cluster;
-    width = next;
+  let styled = false;
+  let linked = false;
+  let index = 0;
+  while (index < text.length) {
+    if (text[index] === "\u001b") {
+      ESCAPE.lastIndex = index;
+      const sequence = ESCAPE.exec(text)?.[0];
+      if (sequence) {
+        out += sequence;
+        if (sequence[1] === "[") styled = true;
+        else linked = sequence !== LINK_END && sequence !== "\u001b]8;;\u001b\\";
+        index += sequence.length;
+        continue;
+      }
+    }
+    const next = text.indexOf("\u001b", index + 1);
+    const run = text.slice(index, next === -1 ? text.length : next);
+    for (const cluster of graphemes(run)) {
+      const after = width + graphemeWidth(cluster);
+      if (after > limit) {
+        return `${out}${linked ? LINK_END : ""}${ellipsis}${styled ? "\u001b[0m" : ""}`;
+      }
+      out += cluster;
+      width = after;
+    }
+    index += run.length;
   }
-  return out + ellipsis;
+  return `${out}${linked ? LINK_END : ""}${ellipsis}${styled ? "\u001b[0m" : ""}`;
 }
 
 export function padToWidth(text: string, width: number): string {

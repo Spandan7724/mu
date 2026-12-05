@@ -52,6 +52,16 @@ describe("width measurement", () => {
     expect(truncateToWidth("hello world", 8)).toBe("hello w…");
     expect(truncateToWidth("short", 10)).toBe("short");
   });
+
+  test("truncate counts only visible cells of styled text and closes what it cut", () => {
+    const styled = `${styleText("$", { bold: true }, "ansi16")} ${styleText("gh run watch 47415700277 --exit-status", { dim: true }, "ansi16")}`;
+    const cut = truncateToWidth(styled, 20);
+    expect(stripAnsi(cut)).toBe("$ gh run watch 4741…");
+    expect(cut.endsWith("\u001b[0m")).toBe(true);
+    const linked = truncateToWidth(hyperlink("file:///tmp/a.log", "/tmp/a-long-file-name.log"), 10);
+    expect(stripAnsi(linked)).toBe("/tmp/a-lo…");
+    expect(linked).toContain("\u001b]8;;\u0007…");
+  });
 });
 
 describe("wrapping", () => {

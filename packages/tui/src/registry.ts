@@ -52,6 +52,8 @@ export interface ToolRenderInfo {
   superseded?: boolean;
   // Ephemeral renderer-owned state assembled from tool_execution_update details.
   progress?: unknown;
+  // The background task named by the call's `taskId`, as the user knows it.
+  task?: { command: string; startedAt?: number };
 }
 
 // The coding classes plus whatever a profile declares; the TUI only compares them.
@@ -108,6 +110,9 @@ export interface ToolRendererFn {
     rows: number,
     registry?: RendererRegistry,
   ) => string[];
+  // Calls of this tool running at the same time are drawn as one block, without
+  // their live output (it is reachable in review and the tasks panel).
+  renderRunning?: (infos: readonly ToolRenderInfo[], ctx: RenderContext) => string[];
 }
 
 function firstString(args: unknown, keys: string[]): string | undefined {
@@ -1344,6 +1349,21 @@ export class RendererRegistry {
 
   hasLiveBody(toolName: string): boolean {
     return this.renderers.get(toolName)?.liveBody !== undefined;
+  }
+
+  rendersRunningTogether(toolName: string): boolean {
+    return this.renderers.get(toolName)?.renderRunning !== undefined;
+  }
+
+  renderRunning(infos: readonly ToolRenderInfo[], ctx: RenderContext): string[] {
+    const first = infos[0];
+    const renderer = first && this.renderers.get(first.toolName);
+    if (!first || !renderer?.renderRunning) return [];
+    try {
+      return renderer.renderRunning(infos, ctx);
+    } catch {
+      return infos.flatMap((info) => this.render(info, ctx));
+    }
   }
 
   liveBody(info: ToolRenderInfo, ctx: RenderContext, rows: number): string[] {

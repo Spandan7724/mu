@@ -760,6 +760,9 @@ export class App {
     | "finished"
     | undefined;
   private backgroundTasks = new Map<string, LiveTask>();
+  // Every background command this transcript started, by task id, so checks on a task
+  // can name it after it exits and when a session is replayed.
+  private taskCommands = new Map<string, string>();
   private webSearches = 0;
   private backgroundSubagents = new Map<string, LiveSubagent>();
   // A first `x` on a running subagent or task arms its stop; the second sends it.
@@ -1535,6 +1538,7 @@ export class App {
         return [];
 
       case "task_started": {
+        this.taskCommands.set(event.taskId, event.command);
         const task: LiveTask = {
           taskId: event.taskId,
           command: event.command,
@@ -1697,6 +1701,7 @@ export class App {
     this.itemWindow = undefined;
     this.windowTask = undefined;
     if (this.mode === "tasks") this.mode = "composing";
+    this.taskCommands.clear();
     this.transcript = prefix.length > 0 ? [{ kind: "lines", lines: [...prefix] }] : [];
     this.transcriptVersion++;
     this.transcriptCache = undefined;
@@ -2068,23 +2073,25 @@ export class App {
       const rows = this.streamingRows();
       live.push({ lines: rows, spacing: { first: "speech", last: "speech", rows: rows.length } });
     }
+    const pendingInfo = (pending: PendingTool): ToolRenderInfo => {
+      const task = this.taskFor(pending.args);
+      return {
+        toolName: pending.toolName,
+        args: pending.args,
+        running: pending.running === true,
+        elapsedMs:
+          pending.startedAt === undefined ? 0 : Math.max(0, Date.now() - pending.startedAt),
+        argsStreaming: pending.argsStreaming === true,
+        expanded: false,
+        ...(pending.settled ? { result: pending.settled } : {}),
+        ...(pending.progress !== undefined && !pending.settled
+          ? { progress: pending.progress }
+          : {}),
+        ...(task ? { task } : {}),
+      };
+    };
     const renderPending = (pending: PendingTool): string[] => {
-      const rendered = this.registry.render(
-        {
-          toolName: pending.toolName,
-          args: pending.args,
-          running: pending.running === true,
-          elapsedMs:
-            pending.startedAt === undefined ? 0 : Math.max(0, Date.now() - pending.startedAt),
-          argsStreaming: pending.argsStreaming === true,
-          expanded: false,
-          ...(pending.settled ? { result: pending.settled } : {}),
-          ...(pending.progress !== undefined && !pending.settled
-            ? { progress: pending.progress }
-            : {}),
-        },
-        this.ctx,
-      );
+      const rendered = this.registry.render(pendingInfo(pending), this.ctx);
       // Only the outcome line: the full cell appears when the row is committed.
       if (pending.settled) return rendered.slice(0, 1);
       if (this.canMoveToBackground(pending) && rendered[0] !== undefined) {
@@ -2100,10 +2107,28 @@ export class App {
       if (tail) rendered.push(...fixedTailCell(tail, LIVE_TOOL_TAIL_LINES, this.ctx));
       return rendered;
     };
+    // Running calls of a tool that draws them together, as one block where the first stands.
+    const together = (pending: PendingTool) =>
+      !review &&
+      !pending.settled &&
+      pending.taskId === undefined &&
+      this.registry.rendersRunningTogether(pending.toolName);
+    const drawnTogether = new Set<string>();
     for (const pending of this.pendingTools.values()) {
+      if (drawnTogether.has(pending.toolName) && together(pending)) continue;
       let rows: string[];
       if (review && this.isPendingActivity(pending)) {
         rows = this.pendingActivityLines(pending, review);
+      } else if (together(pending)) {
+        drawnTogether.add(pending.toolName);
+        const group = [...this.pendingTools.values()].filter(
+          (other) => other.toolName === pending.toolName && together(other),
+        );
+        rows = this.disclosureLines(
+          this.registry.renderRunning(group.map(pendingInfo), this.ctx),
+          false,
+          false,
+        );
       } else {
         // Background work is listed in the panel, not the conversation.
         if (pending.taskId !== undefined || pending.subagentId !== undefined) continue;
@@ -2430,6 +2455,8 @@ export class App {
       ...(result !== undefined ? { result } : {}),
       ...(pending.progress !== undefined ? { progress: pending.progress } : {}),
     };
+    const target = this.taskFor(pending.args);
+    if (target) info.task = target;
     const lines = this.registry.render(info, this.ctx);
     if (pending.expanded && !result && this.registry.hasLiveBody(pending.toolName)) {
       lines.push(...this.registry.liveBody(info, this.ctx, review.bodyRows));
@@ -2458,6 +2485,8 @@ export class App {
       args: pending?.args ?? {},
       result,
     };
+    const task = this.taskFor(info.args);
+    if (task) info.task = { command: task.command };
     this.view.lastTool = info;
     const lines = this.registry.render(info, this.ctx);
     const expanded =
@@ -3268,12 +3297,30 @@ export class App {
     return lines;
   }
 
+  private taskFor(args: unknown): { command: string; startedAt?: number } | undefined {
+    const id =
+      typeof args === "object" && args !== null
+        ? (args as Record<string, unknown>).taskId
+        : undefined;
+    if (typeof id !== "string") return undefined;
+    const live = this.backgroundTasks.get(id);
+    if (live) return { command: live.command, startedAt: live.startedAt };
+    const command = this.taskCommands.get(id);
+    return command === undefined ? undefined : { command };
+  }
+
   private pushTool(
     id: string,
     info: ToolRenderInfo,
     renderedLines?: string[],
     expandedOverride?: boolean,
   ): void {
+    const started = info.result?.details as { taskId?: unknown; command?: unknown } | undefined;
+    if (typeof started?.taskId === "string" && typeof started.command === "string") {
+      this.taskCommands.set(started.taskId, started.command);
+    }
+    const task = this.taskFor(info.args);
+    if (task) info.task = { command: task.command };
     const location = info.result ? this.registry.location(info) : undefined;
     if (location) this.footerData = { ...this.footerData, cwd: location };
     const activityKind = this.registry.activityKind(info);
