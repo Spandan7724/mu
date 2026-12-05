@@ -279,20 +279,14 @@ console.log(result.text);
 
 ### Lower layers
 
-For a product built on Mu rather than as a Mu profile, the layers under the SDK are
-subpaths of this package: `@mu-agent/mu/core` (loop, events, sessions, permissions,
-process manager), `@mu-agent/mu/ai` (providers, model catalog) and `@mu-agent/mu/tui`
-(terminal UI library: renderer, input, wrapping, Markdown, editor, picker, spinner). They
-load the same modules as the root export. They follow the package version without a
-stability promise between minor releases.
+For a product built on Mu rather than as a Mu profile, the layers under the SDK are their
+own packages. This package depends on all four at its own version and re-exports
+`@mu-agent/agent`; keep every `@mu-agent/*` package you install on one version.
 
-```ts
-import { renderMarkdown, setPalette, styleText } from "@mu-agent/mu/tui";
-
-setPalette({ dark: { accent: { rgb: [244, 114, 182], ansi256: 211 } } });
-console.log(styleText("my agent", { accent: true, bold: true }, "truecolor"));
-console.log(renderMarkdown("# Notes\n\n- one\n- two", 60, "truecolor").join("\n"));
-```
+- [`@mu-agent/ai`](https://www.npmjs.com/package/@mu-agent/ai): provider clients, model catalog, retries, usage and cost.
+- [`@mu-agent/core`](https://www.npmjs.com/package/@mu-agent/core): the agent loop, events, tools, permissions, sessions and compaction.
+- [`@mu-agent/agent`](https://www.npmjs.com/package/@mu-agent/agent): `Agent` with session stores, budgets, structured output, MCP, skills and subagents.
+- [`@mu-agent/tui`](https://www.npmjs.com/package/@mu-agent/tui): the terminal UI library.
 
 SDK helpers that read or write files require the caller's locations and never default
 to `.mu`: `folder` on `loadMarkdownCommands`, `loadMcpConfig`, `skillRoots` and

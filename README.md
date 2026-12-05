@@ -407,12 +407,14 @@ permission callbacks, custom providers and models, pluggable session stores, ext
 and transcript serialization. See the
 [`@mu-agent/mu` package README](packages/cli/README.md) for a compact SDK example.
 
-The lower layers are published as subpaths of the same package, for products built on Mu
-rather than as a Mu profile: `@mu-agent/mu/core` (the loop, events, sessions, permissions,
-process manager), `@mu-agent/mu/ai` (providers and the model catalog) and
-`@mu-agent/mu/tui` (the terminal UI library). They share one bundle with the root, so
-classes and registries are the same objects everywhere. These subpaths follow the
-package version but promise no stability between minor releases.
+Mu's layers are published as their own packages, for agents built on them rather than as
+a Mu profile. `@mu-agent/mu` depends on all four at its own version and re-exports
+`@mu-agent/agent`; keep every `@mu-agent/*` package you install on one version.
+
+- [`@mu-agent/ai`](packages/ai/README.md): provider clients, model catalog, retries, usage and cost.
+- [`@mu-agent/core`](packages/core/README.md): the agent loop, events, tools, permissions, sessions and compaction.
+- [`@mu-agent/agent`](packages/agent/README.md): `Agent` with session stores, budgets, structured output, MCP, skills and subagents.
+- [`@mu-agent/tui`](packages/tui/README.md): the terminal UI library.
 
 ## Architecture
 
