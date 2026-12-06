@@ -6303,6 +6303,17 @@ describe("housekeeping rows", () => {
     expect(rows(app)).toEqual(["  › checked task_1 · running · 3 new lines"]);
   });
 
+  test("a check counts output lines without the trailing newline", () => {
+    const { app } = harness();
+    startCall(app, "o1", "task_output", { taskId: "task_1" });
+    end(app, "o1", "task_output", "tests done\n\n\n[exited (exit 0)]", {
+      taskId: "task_1",
+      status: "exited",
+      exitCode: 0,
+    });
+    expect(rows(app)).toEqual(["  › checked task_1 · exited 0 · 1 new line"]);
+  });
+
   test("consecutive checks fold into one row with each target's latest state", () => {
     const { app } = harness();
     for (const [id, status, body] of [

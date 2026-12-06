@@ -96,7 +96,9 @@ const describers: Record<string, Describe> = {
       details?.status === "exited"
         ? `exited ${details.exitCode ?? "?"}`
         : (details?.status ?? "running");
-    const body = text(info).replace(/\n\n\[[^\]]*\]$/, "");
+    const body = text(info)
+      .replace(/\n\n\[[^\]]*\]$/, "")
+      .replace(/\n+$/, "");
     const fresh = body === "(no new output)" ? 0 : body.split("\n").length;
     return {
       target,
