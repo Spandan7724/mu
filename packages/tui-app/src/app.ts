@@ -787,6 +787,7 @@ export class App {
   // Every background command this transcript started, by task id, so checks on a task
   // can name it after it exits and when a session is replayed.
   private taskCommands = new Map<string, string>();
+  private exitRowsShown = new Set<string>();
   private webSearches = 0;
   private backgroundSubagents = new Map<string, LiveSubagent>();
   // A first `x` on a running subagent or task arms its stop; the second sends it.
@@ -1726,6 +1727,7 @@ export class App {
     this.windowTask = undefined;
     if (this.mode === "tasks") this.mode = "composing";
     this.taskCommands.clear();
+    this.exitRowsShown.clear();
     this.transcript = prefix.length > 0 ? [{ kind: "lines", lines: [...prefix] }] : [];
     this.transcriptVersion++;
     this.transcriptCache = undefined;
@@ -2537,8 +2539,9 @@ export class App {
       result,
     };
     const task = this.taskFor(info.args);
-    if (task) info.task = { command: task.command };
+    if (task) info.task = { command: task.command, ...(task.exitShown ? { exitShown: true } : {}) };
     this.view.lastTool = info;
+    if (this.registry.omitted(info)) return [];
     const lines = this.registry.render(info, this.ctx);
     const expanded =
       pending &&
@@ -3341,6 +3344,7 @@ export class App {
     const owner = [...this.pendingTools.values()].find((candidate) => candidate.taskId === taskId);
     if (!task || !event || !owner?.result) return undefined;
     this.backgroundTasks.delete(taskId);
+    this.exitRowsShown.add(taskId);
     this.pendingTools.delete(owner.id);
     const info: ToolRenderInfo = {
       toolName: owner.toolName,
@@ -3364,7 +3368,9 @@ export class App {
     return lines;
   }
 
-  private taskFor(args: unknown): { command: string; startedAt?: number } | undefined {
+  private taskFor(
+    args: unknown,
+  ): { command: string; startedAt?: number; exitShown?: true } | undefined {
     const id =
       typeof args === "object" && args !== null
         ? (args as Record<string, unknown>).taskId
@@ -3373,7 +3379,8 @@ export class App {
     const live = this.backgroundTasks.get(id);
     if (live) return { command: live.command, startedAt: live.startedAt };
     const command = this.taskCommands.get(id);
-    return command === undefined ? undefined : { command };
+    if (command === undefined) return undefined;
+    return this.exitRowsShown.has(id) ? { command, exitShown: true } : { command };
   }
 
   private pushTool(

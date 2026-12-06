@@ -90,20 +90,14 @@ const describers: Record<string, Describe> = {
     }
     if (info.result.isError) return failure(info, target);
     const details = info.result.details as
-      | { status?: string; exitCode?: number | null }
+      | { status?: string; exitCode?: number | null; waitedMs?: number; waitCancelled?: boolean }
       | undefined;
-    const state =
-      details?.status === "exited"
-        ? `exited ${details.exitCode ?? "?"}`
-        : (details?.status ?? "running");
-    const body = text(info)
-      .replace(/\n\n\[[^\]]*\]$/, "")
-      .replace(/\n+$/, "");
-    const fresh = body === "(no new output)" ? 0 : body.split("\n").length;
-    return {
-      target,
-      state: `${state}${sep}${fresh === 0 ? "no new output" : `${plural(fresh, "new line")}`}`,
-    };
+    if (details?.status === "exited") return { target, state: `exited ${details.exitCode ?? "?"}` };
+    if (details?.status === "killed") return { target, state: "killed" };
+    if (details?.waitCancelled) return { target, state: `still running${sep}wait cancelled` };
+    if (details?.waitedMs !== undefined)
+      return { target, state: `still running after ${formatWait(details.waitedMs)}` };
+    return { target, state: "running" };
   },
   task_list: (info) => {
     if (!info.result) return { target: "listing tasks", state: "" };
@@ -235,6 +229,16 @@ function renderWaits(infos: readonly ToolRenderInfo[], ctx: RenderContext): stri
 
 const taskOutput = makeCheckRenderer(describers.task_output as Describe);
 taskOutput.renderRunning = renderWaits;
+// Finding the shell already ended repeats the exit row the transcript shows. A
+// replayed session has no exit rows, so there the check is the only record.
+taskOutput.omitted = (info) => {
+  const status = (info.result?.details as { status?: string } | undefined)?.status;
+  return (
+    info.task?.exitShown === true &&
+    !info.result?.isError &&
+    (status === "exited" || status === "killed")
+  );
+};
 
 export const taskCheckRenderers: Record<string, ToolRendererFn> = {
   task_output: taskOutput,

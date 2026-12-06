@@ -445,6 +445,7 @@ describe("waiting on background tasks", () => {
     const taskId = await start(tools, "sleep 5");
     const output = await run(tools.get("task_output"), { taskId, timeoutMs: 200 });
     expect(textOf(output)).toContain("[still running after waiting 200ms]");
+    expect(output.details).toMatchObject({ status: "running", waitedMs: 200 });
 
     const controller = new AbortController();
     setTimeout(() => controller.abort(), 100);
@@ -456,6 +457,7 @@ describe("waiting on background tasks", () => {
     );
     expect(Date.now() - began).toBeLessThan(2_000);
     expect(textOf(cancelled)).toContain("[still running; the wait was cancelled]");
+    expect(cancelled.details).toMatchObject({ status: "running", waitCancelled: true });
     await profile.processes.killAll();
   });
 

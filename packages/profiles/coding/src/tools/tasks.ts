@@ -164,7 +164,16 @@ export function taskTools(manager: ProcessManager, waiting = new Map<string, num
             text: `${withNotice(truncateOutput(body), "task output is large")}\n\n[${status}]`,
           },
         ],
-        details: { taskId, status: task.status, exitCode: task.exitCode },
+        details: {
+          taskId,
+          status: task.status,
+          exitCode: task.exitCode,
+          ...(task.status === "running" && waited
+            ? signal.aborted
+              ? { waitCancelled: true }
+              : { waitedMs: waitMs }
+            : {}),
+        },
       };
     },
   });

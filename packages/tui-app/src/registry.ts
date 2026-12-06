@@ -56,8 +56,9 @@ export interface ToolRenderInfo {
   superseded?: boolean;
   // Ephemeral renderer-owned state assembled from tool_execution_update details.
   progress?: unknown;
-  // The background task named by the call's `taskId`, as the user knows it.
-  task?: { command: string; startedAt?: number };
+  // The background task named by the call's `taskId`, as the user knows it;
+  // `exitShown` once its own exit row is in the transcript.
+  task?: { command: string; startedAt?: number; exitShown?: true };
 }
 
 // The coding classes plus whatever a profile declares; the TUI only compares them.
@@ -84,6 +85,8 @@ export interface ToolRendererFn {
   groupsAcrossThinking?: boolean;
   // Housekeeping rows: the group summary stays dim instead of bold.
   quiet?: boolean;
+  // A finished call whose row would only repeat another row commits nothing.
+  omitted?: (info: ToolRenderInfo) => boolean;
   // The collapsed header for a group of this renderer's calls, in at most
   // `width` columns. Without it the coding classes are summarised.
   summarizeActivity?: (
@@ -1406,6 +1409,10 @@ export class RendererRegistry {
 
   quiet(info: ToolRenderInfo): boolean {
     return this.renderers.get(info.toolName)?.quiet === true;
+  }
+
+  omitted(info: ToolRenderInfo): boolean {
+    return this.renderers.get(info.toolName)?.omitted?.(info) === true;
   }
 
   groupsAcrossThinking(info: ToolRenderInfo): boolean {

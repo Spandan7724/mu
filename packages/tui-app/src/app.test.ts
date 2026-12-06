@@ -6299,19 +6299,53 @@ describe("housekeeping rows", () => {
       taskId: "task_1",
       status: "running",
       exitCode: null,
+      waitedMs: 10_000,
     });
-    expect(rows(app)).toEqual(["  › checked task_1 · running · 3 new lines"]);
+    expect(rows(app)).toEqual(["  › checked task_1 · still running after 10s"]);
   });
 
-  test("a check counts output lines without the trailing newline", () => {
+  test("a check that only read says running, and a cancelled wait says so", () => {
     const { app } = harness();
-    startCall(app, "o1", "task_output", { taskId: "task_1" });
-    end(app, "o1", "task_output", "tests done\n\n\n[exited (exit 0)]", {
+    startCall(app, "o1", "task_output", { taskId: "task_1", timeoutMs: 0 });
+    end(app, "o1", "task_output", "a\n\n\n[still running]", {
       taskId: "task_1",
+      status: "running",
+      exitCode: null,
+    });
+    expect(rows(app)).toEqual(["  › checked task_1 · running"]);
+    const second = harness().app;
+    startCall(second, "o1", "task_output", { taskId: "task_1" });
+    end(second, "o1", "task_output", "(no new output)\n\n[still running; the wait was cancelled]", {
+      taskId: "task_1",
+      status: "running",
+      exitCode: null,
+      waitCancelled: true,
+    });
+    expect(rows(second)).toEqual(["  › checked task_1 · still running · wait cancelled"]);
+  });
+
+  test("a check that finds a shell ended leaves no row once its exit row is shown", () => {
+    const { app } = harness();
+    app.setWidth(100);
+    startCall(app, "b1", "bash", { command: "sleep 30", run_in_background: true });
+    app.handleEvent({
+      type: "task_started",
+      taskId: "task_2",
+      command: "sleep 30",
+      background: true,
+    });
+    end(app, "b1", "bash", "started", { taskId: "task_2", command: "sleep 30", background: true });
+    startCall(app, "o1", "task_output", { taskId: "task_2", timeoutMs: 60_000 });
+    app.handleEvent({ type: "task_output", taskId: "task_2", chunk: "tests done\n" });
+    app.handleEvent({ type: "task_exited", taskId: "task_2", exitCode: 0, status: "exited" });
+    end(app, "o1", "task_output", "tests done\n\n\n[exited (exit 0)]", {
+      taskId: "task_2",
       status: "exited",
       exitCode: 0,
     });
-    expect(rows(app)).toEqual(["  › checked task_1 · exited 0 · 1 new line"]);
+    const shown = rows(app).join("\n");
+    expect(shown).toContain("ran sleep 30");
+    expect(shown).not.toContain("checked");
   });
 
   test("consecutive checks fold into one row with each target's latest state", () => {
@@ -6335,10 +6369,10 @@ describe("housekeeping rows", () => {
     });
     startCall(app, "l1", "task_list", {});
     end(app, "l1", "task_list", "task_1 · exited (exit 0) · bun run ci");
-    expect(rows(app)).toEqual(["  › checked task_1 ×3 · exited 0 · 1 new line, sa-c9d014 · …"]);
+    expect(rows(app)).toEqual(["  › checked task_1 ×3 · exited 0, sa-c9d014 · done, tasks ·…"]);
     app.setWidth(120);
     expect(rows(app)).toEqual([
-      "  › checked task_1 ×3 · exited 0 · 1 new line, sa-c9d014 · done, tasks · 1 task, 0 running",
+      "  › checked task_1 ×3 · exited 0, sa-c9d014 · done, tasks · 1 task, 0 running",
     ]);
 
     const app2 = harness().app;
@@ -6395,7 +6429,7 @@ describe("housekeeping rows", () => {
       "  › waiting on gh run watch 47415700277 … · up to 115s",
     );
     end(app, "o1", "task_output", "x\n\n[still running]", { taskId: "task_2", status: "running" });
-    expect(rows(app)).toContain("  › checked gh run watch 47415700277 … · running · 1 new line");
+    expect(rows(app)).toContain("  › checked gh run watch 47415700277 … · running");
   });
 
   test("waits running at once share one block with a row per shell and no output", () => {
@@ -6516,7 +6550,7 @@ describe("housekeeping rows", () => {
     expect(rows(app)).toEqual([
       "  › Ran 2 commands",
       "",
-      "  › checked task_1 · exited 0 · 1 new line",
+      "  › checked task_1 · exited 0",
       "",
       "  › ran echo b3 · ✓ 5ms",
     ]);
@@ -6568,7 +6602,7 @@ describe("housekeeping rows", () => {
         exitCode: 0,
       }),
     ] as AgentMessage[]);
-    expect(rows(app)).toContain("  › checked gh run watch 47415700277 … · exited 0 · 1 new line");
+    expect(rows(app)).toContain("  › checked gh run watch 47415700277 … · exited 0");
   });
 
   test("a group summary of checks is not bold", () => {
