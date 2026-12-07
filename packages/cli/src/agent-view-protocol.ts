@@ -34,6 +34,7 @@ export const MANAGED_ENVIRONMENT_KEYS = [
     "CLOUDFLARE_GATEWAY_ID",
     "GCLOUD_PROJECT",
     "GOOGLE_CLOUD_LOCATION",
+    "GOOGLE_CLOUD_PROJECT",
     "LLAMA_CPP_BASE_URL",
     ...[...builtinProviderConfigs.values()].flatMap((provider) => provider.env),
   ]),

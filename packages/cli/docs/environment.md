@@ -36,4 +36,4 @@ Mu makes its requests with Bun, which reads the standard `HTTP_PROXY`, `HTTPS_PR
 |---|---|
 | `MU_HOME` | Folder where `mu agents` keeps its state. Defaults to `~/.mu`. |
 
-Sessions that `mu agents` starts don't inherit your whole environment. They receive `PATH`, the proxy variables, the provider credential and endpoint variables on this page, and variables whose names start with `MU_PROFILE_`, which are meant for custom profiles. `GOOGLE_CLOUD_PROJECT` isn't passed on yet; set `GCLOUD_PROJECT` instead.
+Sessions that `mu agents` starts don't inherit your whole environment. They receive `PATH`, the proxy variables, the provider credential and endpoint variables on this page, and variables whose names start with `MU_PROFILE_`, which are meant for custom profiles.

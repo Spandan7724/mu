@@ -10,7 +10,7 @@ export async function resolveCredential(
   if (resolved) return resolved;
   const apiKey = opts?.apiKey ?? (envVar ? process.env[envVar] : undefined);
   if (!apiKey) {
-    const setup = envVar ? `set ${envVar} or run /login` : "run /login";
+    const setup = envVar ? `set ${envVar} or pass an API key` : "pass an API key";
     throw new AiError("auth", `No credentials for provider "${provider}" (${setup})`);
   }
   return { type: "apiKey", apiKey };

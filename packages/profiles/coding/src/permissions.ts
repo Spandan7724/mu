@@ -97,7 +97,6 @@ export const CODING_PERMISSION_MODES: PermissionMode[] = codingPermissionModes()
 
 export interface ProjectConfig {
   permissions?: PermissionRule[];
-  model?: string;
   instructions?: InstructionSettings;
   checkpoints?: {
     enabled?: boolean | undefined;
@@ -128,7 +127,6 @@ export const checkpointSettingsSchema = z
 const projectConfigSchema = z
   .object({
     permissions: z.array(permissionRuleSchema).optional(),
-    model: z.string().min(1).optional(),
     instructions: instructionSettingsSchema.optional(),
     checkpoints: checkpointSettingsSchema.optional(),
   })
@@ -152,7 +150,7 @@ export async function loadProjectConfig(
         .join("; ");
       throw new Error(`Invalid project config at ${configPath(root)}: ${issues}`);
     }
-    const { permissions, model, instructions, checkpoints, ...rest } = result.data;
+    const { permissions, instructions, checkpoints, ...rest } = result.data;
     const normalizedInstructions: InstructionSettings | undefined = instructions
       ? {
           ...(instructions.enabled !== undefined ? { enabled: instructions.enabled } : {}),
@@ -171,7 +169,6 @@ export async function loadProjectConfig(
     return {
       ...rest,
       ...(permissions !== undefined ? { permissions } : {}),
-      ...(model !== undefined ? { model } : {}),
       ...(normalizedInstructions !== undefined ? { instructions: normalizedInstructions } : {}),
       ...(checkpoints !== undefined ? { checkpoints } : {}),
     };

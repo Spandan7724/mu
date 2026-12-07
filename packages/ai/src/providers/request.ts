@@ -32,7 +32,7 @@ export async function resolveProviderCredential(
   if (!apiKey) {
     const variables = providerEnvVars(model.provider);
     const setup =
-      variables.length > 0 ? `set ${variables.join(" or ")} or run /login` : "run /login";
+      variables.length > 0 ? `set ${variables.join(" or ")} or pass an API key` : "pass an API key";
     throw new AiError("auth", `No credentials for provider "${model.provider}" (${setup})`);
   }
   return { type: "apiKey", apiKey };

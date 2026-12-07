@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { builtinProviderConfigs } from "@mu-agent/agent";
 import { parseWorkerOutput } from "./agent-supervisor.ts";
 import {
@@ -69,6 +71,20 @@ describe("agent-view protocol", () => {
     const providerKeys = [...builtinProviderConfigs.values()].flatMap((provider) => provider.env);
     expect(providerKeys.length).toBeGreaterThan(0);
     expect(providerKeys.every((key) => MANAGED_ENVIRONMENT_KEYS.includes(key))).toBe(true);
+  });
+
+  test("hands workers every variable the provider clients read", () => {
+    const sources = join(import.meta.dir, "..", "..", "ai", "src");
+    const read = new Set<string>();
+    for (const file of readdirSync(sources, { recursive: true, encoding: "utf8" })) {
+      if (!file.endsWith(".ts") || file.endsWith(".test.ts")) continue;
+      const text = readFileSync(join(sources, file), "utf8");
+      for (const match of text.matchAll(/env(?:\.([A-Z][A-Z0-9_]+)|\["([A-Z][A-Z0-9_]+)"\])/g)) {
+        read.add((match[1] ?? match[2]) as string);
+      }
+    }
+    expect(read.size).toBeGreaterThan(5);
+    expect([...read].filter((key) => !MANAGED_ENVIRONMENT_KEYS.includes(key))).toEqual([]);
   });
 
   test("allows namespaced custom-profile environment without exposing process identity", () => {

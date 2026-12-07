@@ -43,7 +43,7 @@ The [documentation](packages/cli/docs/README.md) covers:
 - The [browser agent](packages/cli/docs/browser.md).
 - Configuration: [providers and models](packages/cli/docs/providers.md), [project instructions](packages/cli/docs/instructions.md), [Markdown commands](packages/cli/docs/commands.md), [skills](packages/cli/docs/skills.md), [MCP servers](packages/cli/docs/mcp.md) and [extensions](packages/cli/docs/extensions.md).
 - Automation: [headless runs](packages/cli/docs/headless.md), the [TypeScript SDK](packages/cli/docs/sdk.md) and [RPC mode](packages/cli/docs/rpc.md).
-- Reference: the [CLI](packages/cli/docs/cli.md), [slash commands](packages/cli/docs/slash-commands.md) and [keybindings](packages/cli/docs/keybindings.md).
+- Reference: the [CLI](packages/cli/docs/cli.md), [slash commands](packages/cli/docs/slash-commands.md), [keybindings](packages/cli/docs/keybindings.md), [configuration files](packages/cli/docs/configuration.md), [environment variables](packages/cli/docs/environment.md), [event types](packages/cli/docs/events.md) and the [session file format](packages/cli/docs/session-format.md).
 
 Mu's permission checks are rules inside Mu, not an operating system sandbox. Read [Permissions](packages/cli/docs/permissions.md) before you run Mu unattended.
 
