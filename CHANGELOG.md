@@ -27,6 +27,8 @@ API changes for code using `@mu-agent/mu` 0.3.4 or the layers:
 - `detectColorDepth` and `detectTerminalBackground` take overrides as arguments instead
   of reading `MU_FORCE_COLOR` and `MU_BACKGROUND`; `Terminal` takes a `fatalLabel`.
 - `isAiError(error)` recognises an `AiError` from any copy of `@mu-agent/ai`.
+- The missing-credentials error from `@mu-agent/ai` reads `set <VARIABLE> or pass an API
+  key` instead of naming mu's `/login`.
 - `@mu-agent/core/testing` exports `FakeProvider` and `fakeModel` for offline tests.
 - Helpers only mu uses moved to each package's `/internal` entry, which may change in any
   release.
