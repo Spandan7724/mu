@@ -154,6 +154,9 @@ export class InputDecoder {
 
     if (buffer.startsWith("\u001b[<")) return this.decodeMouse(buffer);
 
+    // Could still become a terminal reply; an idle flush makes it Alt+] instead.
+    if (/^\]\d*$/.test(buffer.slice(1))) return undefined;
+
     // A terminal's answer to a query (OSC 11 background) that arrived after the
     // asker stopped listening. `ESC ] digits ;` is never a key press.
     if (/^\]\d+;/.test(buffer.slice(1))) {
@@ -169,13 +172,28 @@ export class InputDecoder {
     if (buffer[1] === "[") {
       // The ESC prefix is already verified, so match the remainder — that
       // keeps the control character out of the pattern itself.
-      const match = /^\[([?>=]?)([0-9;:]*)([A-Za-z~])/.exec(buffer.slice(1));
-      if (!match) return undefined; // incomplete CSI
-      const [body, prefix, params = "", final = ""] = match;
+      // Linux console F1–F5.
+      if (buffer.slice(1) === "[[") return undefined;
+      const consoleKey = /^\[\[[A-E]/.exec(buffer.slice(1));
+      if (consoleKey) {
+        const raw = buffer.slice(0, 1 + consoleKey[0].length);
+        this.buffer = buffer.slice(raw.length);
+        return { type: "unknown", raw };
+      }
+      // ECMA-48: parameter bytes, then intermediate bytes, then one final byte. Any
+      // CSI is consumed whole, so one this decoder does not know cannot stall input.
+      const match = /^\[([<=>?]?)([0-9;:]*)([\x20-\x2f]*)([\x40-\x7e])/.exec(buffer.slice(1));
+      if (!match) {
+        if (/^\[[<=>?]?[0-9;:]*[\x20-\x2f]*$/.test(buffer.slice(1))) return undefined;
+        // Not a CSI after all (a control byte inside it): drop the introducer.
+        this.buffer = buffer.slice(2);
+        return { type: "unknown", raw: buffer.slice(0, 2) };
+      }
+      const [body, prefix, params = "", intermediates, final = ""] = match;
       const raw = buffer.slice(0, 1 + body.length);
       this.buffer = buffer.slice(raw.length);
       // Private-prefixed CSI is a terminal reply (DA1 `ESC [ ? … c`), not a key.
-      if (prefix) return { type: "unknown", raw };
+      if (prefix || intermediates) return { type: "unknown", raw };
       const parts = params.split(";");
       const modifiers = modifiersFrom(Number(parts[1]));
 
@@ -287,6 +305,27 @@ export class InputDecoder {
       return { type: "key", key: plainKey("escape") };
     }
     return undefined;
+  }
+
+  // Resolves whatever an idle timer finds still held: a lone ESC is Escape, ESC
+  // with one character is that Alt key (Alt+[ and Alt+O start sequences too), a
+  // held `ESC ] digits` was Alt+] and typing, and any other fragment is a
+  // sequence that never finished and is dropped.
+  flushPending(): InputEvent[] {
+    const held = this.buffer;
+    if (this.pasting || held.length === 0) return [];
+    this.buffer = "";
+    if (held === "\u001b") return [{ type: "key", key: plainKey("escape") }];
+    if (!held.startsWith("\u001b")) return this.push(held);
+    const rest = held.slice(2);
+    const alt: InputEvent = {
+      type: "key",
+      key: { name: held[1] as string, ctrl: false, alt: true, shift: false },
+    };
+    if (rest.length === 0 || (held[1] === "]" && /^\d+$/.test(rest))) {
+      return [alt, ...this.push(rest)];
+    }
+    return [{ type: "unknown", raw: held }];
   }
 
   get pending(): string {

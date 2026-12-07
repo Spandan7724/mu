@@ -1022,12 +1022,12 @@ export async function runAgentView(
       if (decoder.pending.length > 0) {
         if (escapeTimer) clearTimeout(escapeTimer);
         escapeTimer = setTimeout(() => {
-          const event = decoder.flushPendingEscape();
-          if (event) {
+          const events = decoder.flushPending();
+          for (const event of events) {
             if (active) active.app.handleInput(event);
             else app.handleInput(event);
-            paintInput();
           }
+          if (events.length > 0) paintInput();
         }, 30);
       }
       paintInput();

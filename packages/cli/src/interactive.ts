@@ -1990,18 +1990,16 @@ export async function runInteractive(
   const decoder = new InputDecoder();
   process.stdin.setEncoding("utf8");
 
-  // A lone ESC is held to disambiguate it from an escape sequence; without an
-  // idle flush it would never become an Escape key press, so Esc could not
-  // abort a running turn.
+  // A lone ESC (or ESC [, ESC O) is held to disambiguate it from an escape
+  // sequence; without an idle flush it would never become a key press, so Esc
+  // could not abort a running turn.
   let escapeTimer: ReturnType<typeof setTimeout> | undefined;
   const scheduleEscapeFlush = () => {
     if (escapeTimer) clearTimeout(escapeTimer);
     escapeTimer = setTimeout(() => {
-      const event = decoder.flushPendingEscape();
-      if (event) {
-        app.handleInput(event);
-        paintInput();
-      }
+      const events = decoder.flushPending();
+      for (const event of events) app.handleInput(event);
+      if (events.length > 0) paintInput();
     }, 30);
   };
 
