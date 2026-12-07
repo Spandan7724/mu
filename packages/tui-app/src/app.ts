@@ -1584,7 +1584,8 @@ export class App {
         return [];
 
       case "provider_retry": {
-        const text = `retrying · ${sanitizeUntrusted(event.errorMessage)}; next attempt in ${formatDuration(event.delayMs)} (${event.attempt} of ${event.maxAttempts})`;
+        const what = event.scope === "request" ? "retrying request" : "retrying";
+        const text = `${what} · ${sanitizeUntrusted(event.errorMessage)}; next attempt in ${formatDuration(event.delayMs)} (${event.attempt} of ${event.maxAttempts})`;
         const lines = wrapText(text, Math.max(20, this.ctx.width - MARGIN.length)).map(
           (line) => MARGIN + styleText(line, { dim: true }, this.ctx.depth),
         );

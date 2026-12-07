@@ -510,10 +510,15 @@ async function streamAssistant(
     ...(context.hostedTools ? { hostedTools: context.hostedTools } : {}),
   };
 
+  const callerRetry = config.streamOpts?.onRetry;
   const stream = config.provider.stream(config.model, llmContext, {
     ...config.streamOpts,
     ...(config.thinkingLevel !== undefined ? { thinkingLevel: config.thinkingLevel } : {}),
     signal,
+    onRetry: (retry) => {
+      callerRetry?.(retry);
+      void emit({ type: "provider_retry", ...retry, scope: "request" });
+    },
   });
 
   let started = false;

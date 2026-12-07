@@ -87,6 +87,8 @@ export type {
   Spawner,
   SpawnRequest,
   TaskInfo,
+  TaskOutputLog,
+  TaskOutputLogs,
   TaskStatus,
 } from "./process.ts";
 export { exitNotification, OutputBuffer, ProcessManager } from "./process.ts";

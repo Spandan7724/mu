@@ -252,6 +252,27 @@ describe("agent loop", () => {
     expect(provider.callCount).toBe(1);
   });
 
+  test("a request the provider retries is reported as a request-level retry", async () => {
+    const provider = new FakeProvider([{ content: [{ type: "text", text: "done" }] }]);
+    const stream = provider.stream.bind(provider);
+    provider.stream = (model, context, opts) => {
+      opts?.onRetry?.({ attempt: 1, maxAttempts: 2, delayMs: 8000, errorMessage: "429" });
+      return stream(model, context, opts);
+    };
+    const { events, emit } = collector();
+    await runLoop([userMessage("hi")], ctx(), baseConfig(provider), emit);
+    expect(events.filter((event) => event.type === "provider_retry")).toEqual([
+      {
+        type: "provider_retry",
+        attempt: 1,
+        maxAttempts: 2,
+        delayMs: 8000,
+        errorMessage: "429",
+        scope: "request",
+      },
+    ]);
+  });
+
   test("follow-up queue continues the loop after it would stop", async () => {
     const provider = new FakeProvider([
       { content: [{ type: "text", text: "first" }] },

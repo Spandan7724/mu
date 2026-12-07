@@ -1,4 +1,5 @@
 import { type AiError, isAiError, isRetryableErrorKind } from "./errors.ts";
+import type { RequestRetry } from "./types.ts";
 
 const DEFAULT_MAX_RETRY_DELAY_MS = 60_000;
 
@@ -41,6 +42,7 @@ export interface RetryOpts {
   maxRetries?: number;
   maxRetryDelayMs?: number;
   signal?: AbortSignal;
+  onRetry?: (retry: RequestRetry) => void;
 }
 
 // Retries the initial request on retryable AiErrors (rate limit / overload /
@@ -60,7 +62,14 @@ export async function withRetries<T>(request: () => Promise<T>, opts: RetryOpts 
       if (error.retryAfterMs !== undefined && error.retryAfterMs > maxDelayMs) throw error;
       const retryIndex = maxRetries - remaining;
       remaining--;
-      await sleep(retryDelayMs(error, retryIndex, maxDelayMs), opts.signal);
+      const delayMs = retryDelayMs(error, retryIndex, maxDelayMs);
+      opts.onRetry?.({
+        attempt: retryIndex + 1,
+        maxAttempts: maxRetries,
+        delayMs,
+        errorMessage: error.message,
+      });
+      await sleep(delayMs, opts.signal);
     }
   }
 }

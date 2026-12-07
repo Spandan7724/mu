@@ -325,3 +325,77 @@ describe("incremental reads survive tail rollover", () => {
     expect(later?.text).toContain("line 99");
   });
 });
+
+describe("task output logs", () => {
+  test("the injected log receives every chunk and is closed before the exit is announced", async () => {
+    const fake = fakeSpawner();
+    const chunks: string[] = [];
+    const order: string[] = [];
+    let opened = false;
+    const manager = new ProcessManager(
+      fake.spawner,
+      { onExited: (task) => order.push(`exited ${task.outputLog}`) },
+      ({ id }) => ({
+        append: (chunk) => {
+          opened = true;
+          chunks.push(chunk);
+        },
+        location: () => (opened ? `log:${id}` : undefined),
+        close: async () => {
+          await Promise.resolve();
+          order.push("closed");
+        },
+      }),
+    );
+    const task = manager.start("chatty");
+    expect(task.outputLog).toBeUndefined();
+    for (let i = 0; i < 100; i++) fake.emit(`line ${i} ${"z".repeat(300)}\n`);
+    expect(manager.get(task.id)?.outputLog).toBe(`log:${task.id}`);
+    expect(manager.output(task.id, "start")?.gap).toBe(true);
+    expect(chunks.join("")).toContain("line 50 ");
+
+    fake.finish(0);
+    const done = await manager.wait(task.id);
+    expect(order).toEqual(["closed", `exited log:${task.id}`]);
+    expect(done?.status).toBe("exited");
+    expect(exitNotification(done as TaskInfo)).toContain(`full output is saved at log:${task.id}`);
+  });
+
+  test("an adopted process keeps the log it brings, which already holds its earlier output", () => {
+    const fake = fakeSpawner();
+    const created: string[] = [];
+    const manager = new ProcessManager(fake.spawner, {}, ({ id }) => {
+      created.push(id);
+      return undefined;
+    });
+    const brought: string[] = [];
+    let resolveExit: ((code: number | null) => void) | undefined;
+    const { task, onOutput } = manager.adopt(
+      "moved",
+      {
+        write: () => {},
+        resize: () => {},
+        detach: () => {},
+        kill: () => {},
+        exited: new Promise((resolve) => {
+          resolveExit = resolve;
+        }),
+      },
+      {
+        startedAt: Date.now(),
+        output: "before\n",
+        log: {
+          append: (chunk) => brought.push(chunk),
+          location: () => "brought",
+          close: async () => {},
+        },
+      },
+    );
+    onOutput("after\n");
+    expect(created).toEqual([]);
+    expect(brought).toEqual(["after\n"]);
+    expect(task.outputLog).toBe("brought");
+    expect(manager.output(task.id, "start")?.text).toBe("before\nafter\n");
+    resolveExit?.(0);
+  });
+});

@@ -202,6 +202,14 @@ export interface ProviderModelDiscoveryOptions {
   catalogModels?: () => Promise<readonly ModelInfo[]>;
 }
 
+export interface RequestRetry {
+  // 1-based retry number, out of `maxAttempts` retries.
+  attempt: number;
+  maxAttempts: number;
+  delayMs: number;
+  errorMessage: string;
+}
+
 export interface StreamOpts {
   apiKey?: string;
   getCredentials?: CredentialResolver;
@@ -212,6 +220,8 @@ export interface StreamOpts {
   thinkingLevel?: ThinkingLevel;
   signal?: AbortSignal;
   maxRetries?: number;
+  // Called before each request-level retry sleeps.
+  onRetry?: (retry: RequestRetry) => void;
   // Longest silence tolerated mid-stream before it counts as dropped; 0 disables.
   idleTimeoutMs?: number;
   headers?: Record<string, string>;

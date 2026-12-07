@@ -127,13 +127,16 @@ export type AgentEvent =
       status?: "exited" | "killed";
     }
   // A turn failed on a transient provider error (overload, rate limit, dropped
-  // or stalled stream); the turn runs again after `delayMs`.
+  // or stalled stream); the turn runs again after `delayMs`. With `scope`
+  // "request", the provider's request failed before streaming and only that
+  // request is sent again; those retries count separately, inside one turn.
   | {
       type: "provider_retry";
       attempt: number;
       maxAttempts: number;
       delayMs: number;
       errorMessage: string;
+      scope?: "request";
     }
   // Background results waiting for the user's next message after they stopped a run.
   | { type: "notices_held"; count: number }

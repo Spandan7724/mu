@@ -8,7 +8,7 @@ import {
 } from "@mu-agent/core";
 import { z } from "zod";
 import { type ChangedFile, type CommandChanges, changedFilesNote } from "../command-changes.ts";
-import { type OutputFiles, OutputSpill } from "../output-file.ts";
+import { type OutputFiles, OutputSpill, taskOutputLog } from "../output-file.ts";
 import { shellCommand, shellEnv, terminateProcessTree } from "../shell.ts";
 import { isInspectionShellCommand, isSingleRipgrepCommand } from "../shell-inspection.ts";
 import { shellPermissionTargets } from "../shell-permissions.ts";
@@ -288,6 +288,7 @@ export function bashTool(deps: BashDeps) {
                   const adopted = processes.adopt(command, handle, {
                     startedAt,
                     output: printed.read(),
+                    ...(spill ? { log: taskOutputLog(spill) } : {}),
                   });
                   movedTo = adopted.task.id;
                   return adopted.onOutput;
@@ -304,7 +305,6 @@ export function bashTool(deps: BashDeps) {
       const durationMs = Date.now() - startedAt;
 
       if (result.backgrounded && movedTo) {
-        await spill?.finish(false);
         const sofar = plainTerminalText(printed.read()).trimEnd();
         const body = sofar
           ? `\n\nOutput so far:\n${withNotice(truncateOutput(sofar), "command produced a lot of output")}`

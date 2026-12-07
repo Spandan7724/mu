@@ -119,7 +119,7 @@ export async function runHeadless(
     if (event.type === "provider_retry" && !args.json) {
       const seconds = Math.round(event.delayMs / 1000);
       io.stderr(
-        `mu: ${event.errorMessage}; retrying in ${seconds}s (${event.attempt} of ${event.maxAttempts})\n`,
+        `mu: ${event.errorMessage}; retrying${event.scope === "request" ? " the request" : ""} in ${seconds}s (${event.attempt} of ${event.maxAttempts})\n`,
       );
     }
     if (event.type === "thinking_adjusted" && !args.json) {

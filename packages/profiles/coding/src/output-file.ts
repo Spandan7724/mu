@@ -1,5 +1,6 @@
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+import type { TaskOutputLog } from "@mu-agent/core";
 import type { FileSink } from "bun";
 import { plainTerminalText } from "./terminal-text.ts";
 import { MAX_OUTPUT_LINES } from "./truncate.ts";
@@ -27,7 +28,7 @@ export class OutputFiles {
     return location ? [location.read] : [];
   }
 
-  async create(): Promise<string | undefined> {
+  async create(prefix = "bash"): Promise<string | undefined> {
     const location = this.locate();
     if (!location) return undefined;
     try {
@@ -36,7 +37,7 @@ export class OutputFiles {
       return undefined;
     }
     const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
-    return join(location.write, `bash-${stamp}-${crypto.randomUUID().slice(0, 8)}.log`);
+    return join(location.write, `${prefix}-${stamp}-${crypto.randomUUID().slice(0, 8)}.log`);
   }
 }
 
@@ -54,7 +55,26 @@ export class OutputSpill {
   private opening: Promise<void> | undefined;
   private path: string | undefined;
 
-  constructor(private readonly files: OutputFiles) {}
+  constructor(
+    private readonly files: OutputFiles,
+    private readonly prefix?: string,
+  ) {}
+
+  // The file being written, once it is open.
+  get file(): string | undefined {
+    return this.path;
+  }
+
+  // Writes to a file from now on, whatever the size.
+  keep(): void {
+    if (!this.opening) this.open();
+  }
+
+  flush(): void {
+    try {
+      void this.sink?.flush();
+    } catch {}
+  }
 
   get totalLines(): number {
     return this.lines + (this.carry ? 1 : 0);
@@ -125,7 +145,7 @@ export class OutputSpill {
   }
 
   private open(): void {
-    this.opening = this.files.create().then((path) => {
+    this.opening = this.files.create(this.prefix).then((path) => {
       const pending = this.pending;
       this.pending = [];
       if (!path) {
@@ -154,4 +174,19 @@ export class OutputSpill {
     this.written += size;
     sink.write(text);
   }
+}
+
+// A background task's complete output, kept beside the session from its first byte.
+export function taskOutputLog(spill: OutputSpill): TaskOutputLog {
+  spill.keep();
+  return {
+    append: (chunk) => spill.append(chunk),
+    location: () => {
+      spill.flush();
+      return spill.file;
+    },
+    close: async () => {
+      await spill.finish(true);
+    },
+  };
 }

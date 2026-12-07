@@ -19,7 +19,7 @@ import {
   type InstructionSettings,
   SNAPSHOT_TYPE_PREFIX,
 } from "./context.ts";
-import { OutputFiles, type OutputLocation } from "./output-file.ts";
+import { OutputFiles, type OutputLocation, OutputSpill, taskOutputLog } from "./output-file.ts";
 import {
   CODING_PERMISSION_DEFAULTS,
   checkpointSettingsSchema,
@@ -230,16 +230,17 @@ export async function codingProfile(options: CodingProfileOptions = {}): Promise
   };
   // Tasks a task_output call is waiting on; that call reports the exit itself.
   const waitingOn = new Map<string, number>();
-  const processes = new ProcessManager(
-    options.spawner ?? shellSpawner(root),
-    options.processEvents ?? {},
-  );
-
   const outputFolder = options.outputFolder;
   const outputs = new OutputFiles(
     typeof outputFolder === "string"
       ? () => ({ write: resolve(outputFolder), read: resolve(outputFolder) })
       : outputFolder,
+  );
+  const processes = new ProcessManager(
+    options.spawner ?? shellSpawner(root),
+    options.processEvents ?? {},
+    ({ id }) =>
+      outputs.readable().length > 0 ? taskOutputLog(new OutputSpill(outputs, id)) : undefined,
   );
   const toolset: AnyTool[] = [
     // read reaches saved command output; the other file tools do not.

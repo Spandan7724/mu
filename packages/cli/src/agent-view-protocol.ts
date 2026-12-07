@@ -371,6 +371,7 @@ export const agentEventSchema = z.discriminatedUnion("type", [
       maxAttempts: z.number().int().positive(),
       delayMs: z.number().nonnegative(),
       errorMessage: eventString,
+      scope: z.literal("request").optional(),
     })
     .strict(),
   z

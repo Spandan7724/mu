@@ -22,6 +22,23 @@ describe("withRetries", () => {
     expect(attempts).toBe(3);
   });
 
+  test("reports each retry, numbered, with the wait before it", async () => {
+    const seen: unknown[] = [];
+    let attempts = 0;
+    await withRetries(
+      async () => {
+        attempts++;
+        if (attempts < 3) throw new AiError("overloaded", "529 overloaded", { retryAfterMs: 5 });
+        return "ok";
+      },
+      { maxRetries: 2, onRetry: (retry) => seen.push(retry) },
+    );
+    expect(seen).toEqual([
+      { attempt: 1, maxAttempts: 2, delayMs: 5, errorMessage: "529 overloaded" },
+      { attempt: 2, maxAttempts: 2, delayMs: 5, errorMessage: "529 overloaded" },
+    ]);
+  });
+
   test("does not retry non-retryable errors", async () => {
     let attempts = 0;
     await expect(

@@ -157,17 +157,19 @@ export function taskTools(manager: ProcessManager, waiting = new Map<string, num
           : `${task.status}${task.exitCode !== null ? ` (exit ${task.exitCode})` : ""}`;
       const text = plainTerminalText(output?.text ?? "");
       const body = text.trim().length ? text : "(no new output)";
+      const shown = truncateOutput(body);
+      const incomplete = shown.truncated || output?.gap === true;
+      const saved =
+        incomplete && task.outputLog
+          ? `${shown.text}\n\n[output truncated. The full output is saved at ${task.outputLog}${task.status === "running" ? " and grows as the task runs" : ""}; search it with rg -n or read the line ranges you need.]`
+          : withNotice(shown, "task output is large");
       return {
-        content: [
-          {
-            type: "text",
-            text: `${withNotice(truncateOutput(body), "task output is large")}\n\n[${status}]`,
-          },
-        ],
+        content: [{ type: "text", text: `${saved}\n\n[${status}]` }],
         details: {
           taskId,
           status: task.status,
           exitCode: task.exitCode,
+          ...(task.outputLog ? { outputFile: task.outputLog } : {}),
           ...(task.status === "running" && waited
             ? signal.aborted
               ? { waitCancelled: true }

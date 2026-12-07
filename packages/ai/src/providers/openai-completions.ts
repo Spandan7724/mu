@@ -219,6 +219,7 @@ export function streamOpenAICompletions(
       {
         ...(opts?.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
         ...(opts?.signal ? { signal: opts.signal } : {}),
+        ...(opts?.onRetry ? { onRetry: opts.onRetry } : {}),
       },
     );
 

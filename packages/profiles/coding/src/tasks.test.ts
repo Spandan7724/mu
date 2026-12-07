@@ -572,3 +572,90 @@ describe("waiting on background tasks", () => {
     await profile.processes.killAll();
   });
 });
+
+describe("a background task's full output is saved beside the session", () => {
+  const start = async (tools: Map<string, AnyTool>, command: string) => {
+    const started = await run(tools.get("bash"), { command, run_in_background: true });
+    return (started.details as { taskId: string }).taskId;
+  };
+
+  test("output past the in-memory buffer is all in the file task_output points to", async () => {
+    const output = await scratch();
+    const notices: string[] = [];
+    const profile = await codingProfile({ root: await scratch(), outputFolder: output });
+    profile.processes.setEvents({
+      onExited: (task) => notices.push(exitNotification(task)),
+    });
+    const tools = toolsOf(profile);
+    const taskId = await start(tools, "seq 1 20000");
+
+    const result = await run(tools.get("task_output"), { taskId, timeoutMs: 30_000 });
+    const text = textOf(result);
+    expect(text).toContain("[exited (exit 0)]");
+    const file = (result.details as { outputFile?: string }).outputFile as string;
+    expect(file.startsWith(output)).toBe(true);
+    expect(text).toContain(`The full output is saved at ${file};`);
+    expect(text).not.toContain("grows as the task runs");
+    const lines = (await readFile(file, "utf8")).trimEnd().split(/\r?\n/);
+    expect(lines.length).toBe(20000);
+    expect(lines[9999]).toBe("10000");
+    expect(notices[0]).toContain(`full output is saved at ${file}`);
+  }, 60_000);
+
+  test("a running task's file is readable while it runs", async () => {
+    const profile = await codingProfile({ root: await scratch(), outputFolder: await scratch() });
+    const tools = toolsOf(profile);
+    const taskId = await start(tools, "seq 1 5000; sleep 5");
+    let text = "";
+    for (let i = 0; i < 50 && !text.includes("saved at"); i++) {
+      text = textOf(await run(tools.get("task_output"), { taskId, full: true, timeoutMs: 200 }));
+    }
+    expect(text).toContain("grows as the task runs");
+    const file = profile.processes.get(taskId)?.outputLog as string;
+    expect((await readFile(file, "utf8")).split(/\r?\n/)).toContain("5000");
+    await profile.processes.killAll();
+  }, 60_000);
+
+  test("short output needs no pointer, and no folder means no file", async () => {
+    const profile = await codingProfile({ root: await scratch() });
+    const tools = toolsOf(profile);
+    const taskId = await start(tools, "seq 1 20000");
+    const result = await run(tools.get("task_output"), { taskId, timeoutMs: 30_000 });
+    expect(profile.processes.get(taskId)?.outputLog).toBeUndefined();
+    expect(textOf(result)).not.toContain("saved at");
+
+    const kept = await codingProfile({ root: await scratch(), outputFolder: await scratch() });
+    const keptTools = toolsOf(kept);
+    const short = await start(keptTools, "echo hi");
+    const read = await run(keptTools.get("task_output"), { taskId: short, timeoutMs: 10_000 });
+    expect(textOf(read)).toContain("hi");
+    expect(textOf(read)).not.toContain("saved at");
+  }, 60_000);
+
+  test("a command moved to the background keeps what it printed before the move", async () => {
+    const profile = await codingProfile({
+      root: await scratch(),
+      home: await scratch(),
+      outputFolder: await scratch(),
+    });
+    const bash = toolsOf(profile).get("bash") as AnyTool;
+    const background = new AbortController();
+    let printed = "";
+    const result = await bash.execute(
+      "t1",
+      { command: "seq 1 8000; sleep 1; seq 8001 16000" },
+      signal,
+      (partial) => {
+        printed += partial.map((block) => (block.type === "text" ? block.text : "")).join("");
+        if (printed.includes("8000")) background.abort();
+      },
+      background.signal,
+    );
+    const taskId = (result.details as { taskId: string }).taskId;
+    const task = await profile.processes.wait(taskId);
+    const lines = (await readFile(task?.outputLog as string, "utf8")).trimEnd().split(/\r?\n/);
+    expect(lines.length).toBe(16000);
+    expect(lines[0]).toBe("1");
+    expect(lines.at(-1)).toBe("16000");
+  }, 60_000);
+});

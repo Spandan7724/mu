@@ -37,7 +37,21 @@ export interface TaskInfo {
   truncated: boolean;
   detached: boolean;
   acceptsInput?: false;
+  // Where the task's complete output is kept, when the host keeps a copy.
+  outputLog?: string;
 }
+
+// A complete copy of a task's output, kept by the host outside the kernel. The
+// kernel buffers only a head and a tail, so this is what a reader is pointed at
+// once output was dropped.
+export interface TaskOutputLog {
+  append: (chunk: string) => void;
+  // Undefined until the copy exists. Asking brings it up to date for a reader.
+  location: () => string | undefined;
+  close: () => Promise<void>;
+}
+
+export type TaskOutputLogs = (task: { id: string; command: string }) => TaskOutputLog | undefined;
 
 const HEAD_BYTES = 8_000;
 const TAIL_BYTES = 8_000;
@@ -159,9 +173,12 @@ export class OutputBuffer {
 interface Task {
   info: TaskInfo;
   buffer: OutputBuffer;
+  log: TaskOutputLog | undefined;
   handle: ManagedProcessHandle;
   readOffset: number;
   killRequested: boolean;
+  // Resolves once the exit is recorded and the log closed.
+  settled: Promise<void>;
 }
 
 export interface ProcessEvents {
@@ -177,6 +194,7 @@ export class ProcessManager {
   constructor(
     private spawn: Spawner,
     private events: ProcessEvents = {},
+    private logs?: TaskOutputLogs,
   ) {}
 
   setEvents(events: ProcessEvents): void {
@@ -196,21 +214,28 @@ export class ProcessManager {
 
   // Takes over a process that is already running, such as a foreground command the
   // user moved to the background. `output` is what it printed so far; the returned
-  // sink receives everything it prints from now on.
+  // sink receives everything it prints from now on. A `log` given here already
+  // holds `output`, and replaces the one the manager would create.
   adopt(
     command: string,
     handle: ManagedProcessHandle,
-    options: { startedAt: number; output?: string },
+    options: { startedAt: number; output?: string; log?: TaskOutputLog },
   ): { task: TaskInfo; onOutput: (chunk: string) => void } {
-    const prepared = this.prepare(command, options.startedAt);
+    const prepared = this.prepare(command, options.startedAt, options.log);
+    if (options.output) {
+      prepared.buffer.append(options.output);
+      if (!options.log) prepared.log?.append(options.output);
+      prepared.info.outputBytes = prepared.buffer.bytes;
+      prepared.info.truncated = prepared.buffer.truncated;
+    }
     const task = this.register(prepared, handle);
-    if (options.output) prepared.onOutput(options.output);
     return { task, onOutput: prepared.onOutput };
   }
 
-  private prepare(command: string, startedAt: number) {
+  private prepare(command: string, startedAt: number, adoptedLog?: TaskOutputLog) {
     const id = `task_${++this.counter}`;
     const buffer = new OutputBuffer();
+    const log = adoptedLog ?? this.logs?.({ id, command });
     const info: TaskInfo = {
       id,
       command,
@@ -223,41 +248,58 @@ export class ProcessManager {
     };
     const onOutput = (chunk: string) => {
       buffer.append(chunk);
+      log?.append(chunk);
       info.outputBytes = buffer.bytes;
       info.truncated = buffer.truncated;
       this.events.onOutput?.(id, chunk);
     };
-    return { info, buffer, onOutput };
+    return { info, buffer, log, onOutput };
   }
 
   private register(
-    { info, buffer }: { info: TaskInfo; buffer: OutputBuffer },
+    { info, buffer, log }: { info: TaskInfo; buffer: OutputBuffer; log: TaskOutputLog | undefined },
     handle: ManagedProcessHandle,
   ): TaskInfo {
     if (handle.acceptsInput === false) info.acceptsInput = false;
-    const task: Task = { info, buffer, handle, readOffset: 0, killRequested: false };
+    const task: Task = {
+      info,
+      buffer,
+      log,
+      handle,
+      readOffset: 0,
+      killRequested: false,
+      settled: Promise.resolve(),
+    };
     this.tasks.set(info.id, task);
-    this.events.onStarted?.({ ...info });
+    this.events.onStarted?.(this.snapshot(task));
 
-    void handle.exited.then((code) => {
+    // The log is closed before the exit is announced, so whoever reads it then
+    // finds all of it.
+    task.settled = handle.exited.then(async (code) => {
       if (info.status === "running") {
         info.status = task.killRequested || code === null ? "killed" : "exited";
       }
       info.exitCode = code;
       info.endedAt = Date.now();
-      this.events.onExited?.({ ...info });
+      await log?.close().catch(() => {});
+      this.events.onExited?.(this.snapshot(task));
     });
 
-    return { ...info };
+    return this.snapshot(task);
+  }
+
+  private snapshot(task: Task): TaskInfo {
+    const outputLog = task.log?.location();
+    return { ...task.info, ...(outputLog ? { outputLog } : {}) };
   }
 
   get(id: string): TaskInfo | undefined {
     const task = this.tasks.get(id);
-    return task ? { ...task.info } : undefined;
+    return task ? this.snapshot(task) : undefined;
   }
 
   list(): TaskInfo[] {
-    return [...this.tasks.values()].map((task) => ({ ...task.info }));
+    return [...this.tasks.values()].map((task) => this.snapshot(task));
   }
 
   get runningCount(): number {
@@ -269,22 +311,21 @@ export class ProcessManager {
   output(
     id: string,
     since?: "start" | "new" | "peek",
-  ): { text: string; truncated: boolean } | undefined {
+  ): { text: string; truncated: boolean; gap: boolean } | undefined {
     const task = this.tasks.get(id);
     if (!task) return undefined;
+    const truncated = task.buffer.truncated;
     if (since === "peek") {
-      return {
-        text: task.buffer.readSince(task.readOffset).text,
-        truncated: task.buffer.truncated,
-      };
+      const { text, gap } = task.buffer.readSince(task.readOffset);
+      return { text, truncated, gap };
     }
     if (since === "new") {
-      const { text, offset } = task.buffer.readSince(task.readOffset);
+      const { text, offset, gap } = task.buffer.readSince(task.readOffset);
       task.readOffset = offset;
-      return { text, truncated: task.buffer.truncated };
+      return { text, truncated, gap };
     }
     task.readOffset = task.buffer.bytes;
-    return { text: task.buffer.read(), truncated: task.buffer.truncated };
+    return { text: task.buffer.read(), truncated, gap: truncated };
   }
 
   writeStdin(id: string, data: string): boolean {
@@ -334,11 +375,11 @@ export class ProcessManager {
     await Promise.allSettled(exits);
   }
 
-  private requestStops(): Promise<number | null>[] {
-    const exits: Promise<number | null>[] = [];
+  private requestStops(): Promise<unknown>[] {
+    const exits: Promise<unknown>[] = [];
     for (const task of this.tasks.values()) {
       if (task.info.status === "running" && !task.info.detached) {
-        exits.push(task.handle.exited);
+        exits.push(task.settled);
         if (!task.killRequested) {
           task.killRequested = true;
           task.handle.kill();
@@ -351,7 +392,7 @@ export class ProcessManager {
   async wait(id: string): Promise<TaskInfo | undefined> {
     const task = this.tasks.get(id);
     if (!task) return undefined;
-    await task.handle.exited;
+    await task.settled;
     return this.get(id);
   }
 }
@@ -370,5 +411,7 @@ export function exitNotification(task: TaskInfo, stoppedByUser = false): string 
         ? "finished successfully"
         : `failed with exit code ${task.exitCode}`;
   const duration = task.endedAt ? `${task.endedAt - task.startedAt}ms` : "unknown duration";
-  return `Background task ${task.id} (${task.command}) ${outcome} after ${duration}. Use task_output to read its output.`;
+  const saved =
+    task.truncated && task.outputLog ? ` Its full output is saved at ${task.outputLog}.` : "";
+  return `Background task ${task.id} (${task.command}) ${outcome} after ${duration}. Use task_output to read its output.${saved}`;
 }
