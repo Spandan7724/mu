@@ -10,6 +10,7 @@ export {
   defaultModelRef,
   discoverModels,
   findModel,
+  inModelFamily,
   listModels,
   modelRef,
   providerHasCredentials,

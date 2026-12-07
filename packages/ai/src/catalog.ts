@@ -50,6 +50,7 @@ const planModels: ModelInfo[] = [
     provider: "github-copilot",
     id: "gpt-5.3-codex",
     name: "GPT-5.3 Codex",
+    family: "gpt-codex",
     api: "openai-responses",
     contextWindow: 128_000,
     maxOutput: 32_000,
@@ -83,6 +84,7 @@ const planModels: ModelInfo[] = [
     provider: "xai",
     id: "grok-4.3",
     name: "Grok 4.3",
+    family: "grok",
     api: "openai-completions",
     contextWindow: 256_000,
     maxOutput: 64_000,
@@ -94,6 +96,7 @@ const planModels: ModelInfo[] = [
     provider: "zai",
     id: "glm-5.1",
     name: "GLM-5.1",
+    family: "glm",
     api: "openai-completions",
     contextWindow: 202_752,
     maxOutput: 65_536,
@@ -105,6 +108,7 @@ const planModels: ModelInfo[] = [
     provider: "qwen-token-plan",
     id: "qwen3.7-max",
     name: "Qwen3.7 Max",
+    family: "qwen-max",
     api: "openai-completions",
     contextWindow: 1_000_000,
     maxOutput: 65_536,
@@ -279,6 +283,9 @@ function toModelInfo(provider: string, model: JsonObject): ModelInfo | undefined
     provider,
     id: route.id,
     ...(typeof model.name === "string" ? { name: model.name } : {}),
+    ...(typeof model.family === "string" && model.family.length > 0
+      ? { family: model.family }
+      : {}),
     api: route.api,
     ...(route.baseUrl ? { baseUrl: route.baseUrl } : {}),
     contextWindow,
@@ -597,6 +604,24 @@ export function findModel(ref: string): ModelInfo | undefined {
     };
   }
   return models.find((m) => m.id === ref);
+}
+
+// Providers that serve only their maker's own models stand in for a family the
+// catalog does not give (discovered or inferred models).
+const FIRST_PARTY_FAMILIES: Readonly<Record<string, string>> = {
+  openai: "gpt",
+  "openai-codex": "gpt",
+  "azure-openai-responses": "gpt",
+  google: "gemini",
+};
+
+// Whether the model belongs to one of `families` or their lines ("gpt" covers
+// "gpt-codex" and "gpt-mini"; "gemini" does not cover "gemma").
+export function inModelFamily(model: ModelInfo, ...families: string[]): boolean {
+  const own = model.family ?? FIRST_PARTY_FAMILIES[model.provider];
+  return (
+    own !== undefined && families.some((family) => own === family || own.startsWith(`${family}-`))
+  );
 }
 
 export function modelRef(model: ModelInfo): string {

@@ -240,9 +240,13 @@ export function readTool(deps: ToolDeps) {
   });
 }
 
+const READ_BEFORE_CHANGING = "Read a file before editing or overwriting it.";
+const PREFER_EDIT = "Prefer edit over write for existing files; write replaces the whole file.";
+
 export function writeTool(deps: ToolDeps) {
   return tool({
     name: "write",
+    promptGuidelines: [READ_BEFORE_CHANGING, PREFER_EDIT],
     changesState: true,
     changedResources: ({ path }) => checkpointResources(deps, path),
     permissionPattern: ({ path }) => permissionPath(deps.root, path),
@@ -631,6 +635,11 @@ export function coerceEditInput(raw: unknown): unknown {
 export function editTool(deps: ToolDeps) {
   return tool({
     name: "edit",
+    promptGuidelines: [
+      READ_BEFORE_CHANGING,
+      PREFER_EDIT,
+      "Change several places in one file with a single edit call carrying multiple edits, rather than one call per change.",
+    ],
     changesState: true,
     changedResources: ({ path }) => checkpointResources(deps, path),
     permissionPattern: ({ path }) => permissionPath(deps.root, path),

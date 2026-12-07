@@ -283,3 +283,102 @@ describe("custom system prompts in subagents", () => {
     expect(promptOf(replaced.requests[1])).not.toContain("REPLACED");
   });
 });
+
+describe("tool guidelines", () => {
+  const ruled = (name: string, ...promptGuidelines: string[]) =>
+    tool({
+      name,
+      description: name,
+      inputSchema: z.object({}),
+      promptGuidelines,
+      execute: () => name,
+    });
+
+  test("only offered tools add their rules, once each, after the default prompt", async () => {
+    const provider = new FakeProvider([text("1"), text("2")]);
+    const agent = new Agent({
+      provider,
+      model: fakeModel,
+      promptFor: variants,
+      tools: [ruled("a", "RULE-A", "SHARED"), ruled("b", "RULE-B", "SHARED"), ruled("c")],
+    });
+    await agent.run("all");
+    await agent.run("only a", { allowedTools: ["a"] });
+    expect(promptOf(provider.requests[0])).toBe(
+      "PROFILE-DEFAULT\nTool guidelines:\n- RULE-A\n- SHARED\n- RULE-B",
+    );
+    expect(promptOf(provider.requests[1])).toBe(
+      "PROFILE-DEFAULT\nTool guidelines:\n- RULE-A\n- SHARED",
+    );
+  });
+
+  test("a tool left out by toolNames brings no rules", async () => {
+    const provider = new FakeProvider([text("ok")]);
+    await new Agent({
+      provider,
+      model: fakeModel,
+      promptFor: variants,
+      tools: [ruled("a", "RULE-A"), ruled("b", "RULE-B")],
+      toolNames: ["b"],
+    }).run("hi");
+    expect(promptOf(provider.requests[0])).toBe("PROFILE-DEFAULT\nTool guidelines:\n- RULE-B");
+  });
+
+  test("a replacement prompt is sent as given; a function sees the rules in its defaults", async () => {
+    const replaced = new FakeProvider([text("ok")]);
+    await new Agent({
+      provider: replaced,
+      model: fakeModel,
+      systemPrompt: "CUSTOM ONLY",
+      tools: [ruled("a", "RULE-A")],
+    }).run("hi");
+    expect(replaced.requests[0]?.systemPrompt).toEqual([{ text: "CUSTOM ONLY" }]);
+
+    const built = new FakeProvider([text("ok")]);
+    await new Agent({
+      provider: built,
+      model: fakeModel,
+      promptFor: variants,
+      tools: [ruled("a", "RULE-A")],
+      systemPrompt: (defaults) => [...defaults, { text: "MINE" }],
+    }).run("hi");
+    expect(promptOf(built.requests[0])).toBe("PROFILE-DEFAULT\nTool guidelines:\n- RULE-A\nMINE");
+  });
+
+  test("promptFor receives the catalog model", async () => {
+    const seen: string[] = [];
+    await new Agent({
+      provider: new FakeProvider([text("ok")]),
+      model: { ...fakeModel, family: "fake-line" },
+      promptFor: (ref, model) => {
+        seen.push(`${ref} ${model.family}`);
+        return [{ text: "P" }];
+      },
+    }).run("hi");
+    expect(seen).toEqual(["fake/fake-1 fake-line"]);
+  });
+
+  test("subagents get their own tools' rules, not the parent's delegation rules", async () => {
+    const provider = new FakeProvider([
+      call("task", { description: "look", prompt: "look it up" }),
+      text("child done"),
+      text("parent done"),
+    ]);
+    const agent = await withSubagents({
+      provider,
+      model: fakeModel,
+      promptFor: variants,
+      tools: [ruled("lookup", "RULE-LOOKUP")],
+    });
+    await agent.run("delegate");
+    const parent = promptOf(provider.requests[0]);
+    expect(parent).toContain("- RULE-LOOKUP");
+    expect(parent).toContain("Use task only when");
+    expect(parent).toContain("Call recall only when");
+    expect(parent).toContain("Use counsel selectively");
+    const child = promptOf(provider.requests[1]);
+    expect(child).toContain("- RULE-LOOKUP");
+    expect(child).not.toContain("Use task only when");
+    expect(child).not.toContain("Call recall only when");
+  });
+});

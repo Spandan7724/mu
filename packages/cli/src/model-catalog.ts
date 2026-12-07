@@ -11,7 +11,7 @@ import {
   registerModels,
 } from "@mu-agent/agent";
 
-const CACHE_VERSION = 7;
+const CACHE_VERSION = 8;
 // A backstop for the whole refresh; models.dev and each provider bound their own stalls.
 const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_ATTEMPTS = 2;
@@ -98,6 +98,7 @@ function isModel(value: unknown): value is ModelInfo {
     return false;
   }
   if (value.name !== undefined && typeof value.name !== "string") return false;
+  if (value.family !== undefined && typeof value.family !== "string") return false;
   if (
     value.api !== undefined &&
     ![

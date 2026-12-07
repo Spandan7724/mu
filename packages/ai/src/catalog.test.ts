@@ -4,6 +4,7 @@ import {
   defaultModelRef,
   discoverModels,
   findModel,
+  inModelFamily,
   listModels,
   modelRef,
   providerHasCredentials,
@@ -224,6 +225,54 @@ describe("catalog", () => {
     });
 
     expect(discovered[0]?.thinkingLevels).toEqual(["none", "minimal", "low", "xhigh"]);
+  });
+
+  test("keeps each model's family from public metadata", async () => {
+    const entry = (id: string, family?: string) => ({
+      id,
+      ...(family === undefined ? {} : { family }),
+      tool_call: true,
+      limit: { context: 200_000, output: 32_000 },
+    });
+    const discovered = await discoverModels({
+      fetch: async () =>
+        Response.json({
+          "google-vertex": {
+            models: {
+              a: entry("claude-opus-5@default", "claude-opus"),
+              b: entry("unnamed"),
+              c: entry("blank", ""),
+            },
+          },
+        }),
+    });
+    expect(discovered.map((model) => model.family)).toEqual(["claude-opus", undefined, undefined]);
+  });
+
+  test("a family covers its own lines, and first-party providers stand in for a missing one", () => {
+    const model = (provider: string, family?: string): ModelInfo => ({
+      provider,
+      id: "m",
+      ...(family ? { family } : {}),
+      contextWindow: 1,
+      maxOutput: 1,
+      modalities: ["text"],
+      pricing: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    });
+    expect(inModelFamily(model("openrouter", "gpt-codex"), "gpt")).toBe(true);
+    expect(inModelFamily(model("github-copilot", "o-mini"), "gpt", "o")).toBe(true);
+    expect(inModelFamily(model("google", "gemma"), "gemini")).toBe(false);
+    expect(inModelFamily(model("google-vertex", "claude-opus"), "gemini")).toBe(false);
+    expect(inModelFamily(model("openai-codex"), "gpt")).toBe(true);
+    expect(inModelFamily(model("google"), "gemini")).toBe(true);
+    expect(inModelFamily(model("google-vertex"), "gemini")).toBe(false);
+    expect(inModelFamily(model("openrouter"), "gpt")).toBe(false);
+  });
+
+  test("bundled models carry their family", () => {
+    expect(findModel("openai/gpt-5.1")?.family).toBe("gpt");
+    expect(findModel("google/gemini-2.5-pro")?.family).toBe("gemini-pro");
+    expect(findModel("anthropic/claude-opus-5")?.family).toBe("claude-opus");
   });
 });
 

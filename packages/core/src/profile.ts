@@ -1,4 +1,4 @@
-import type { PromptSection } from "@mu-agent/ai";
+import type { ModelInfo, PromptSection } from "@mu-agent/ai";
 import type { CheckpointProvider } from "./checkpoint.ts";
 import type { Command } from "./commands.ts";
 import type { AgentEvent } from "./events.ts";
@@ -84,7 +84,7 @@ export interface Profile {
   name: string;
   toolset: AnyTool[];
   // Per-model prompt variants: one prompt does not fit every model family.
-  promptFor: (modelRef: string) => PromptSection[];
+  promptFor: (modelRef: string, model: ModelInfo) => PromptSection[];
   permissionDefaults: PermissionRule[];
   permissionModes?: PermissionMode[];
   defaultPermissionMode?: string;

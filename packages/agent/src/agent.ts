@@ -117,7 +117,7 @@ export interface AgentOptions {
   // for the main agent and every subagent.
   systemPrompt?: string | PromptSection[] | SystemPromptBuilder;
   // The default prompt for a model (a profile's per-model variants).
-  promptFor?: (modelRef: string) => PromptSection[];
+  promptFor?: (modelRef: string, model: ModelInfo) => PromptSection[];
   promptAgent?: PromptAgent;
   tools?: AnyTool[];
   permissions?: PermissionRule[];
@@ -297,17 +297,45 @@ function resolveModel(model: AgentOptions["model"], extensions?: ExtensionHost):
   return found;
 }
 
-// The prompt before a builder applies: a fixed replacement, else the model's default.
-function basePrompt(options: AgentOptions, modelRef: string): PromptSection[] {
+function replacesPrompt(options: AgentOptions): boolean {
+  return typeof options.systemPrompt === "string" || Array.isArray(options.systemPrompt);
+}
+
+// The prompt before tool rules and a builder apply: a fixed replacement, else the
+// model's default.
+function profilePrompt(options: AgentOptions, model: ModelInfo): PromptSection[] {
   const custom = options.systemPrompt;
   if (typeof custom === "string") return [{ text: custom }];
   if (Array.isArray(custom)) return [...custom];
-  return options.promptFor?.(modelRef) ?? [{ text: DEFAULT_SYSTEM_PROMPT }];
+  return (
+    options.promptFor?.(`${model.provider}/${model.id}`, model) ?? [{ text: DEFAULT_SYSTEM_PROMPT }]
+  );
 }
 
-function buildSystemPrompt(options: AgentOptions, modelRef: string): PromptSection[] {
-  const base = basePrompt(options, modelRef);
+function toolGuidelines(tools: readonly AnyTool[]): string | undefined {
+  const rules = new Set<string>();
+  for (const tool of tools)
+    for (const rule of tool.promptGuidelines ?? []) if (rule.trim()) rules.add(rule.trim());
+  if (rules.size === 0) return undefined;
+  return `Tool guidelines:\n${[...rules].map((rule) => `- ${rule}`).join("\n")}`;
+}
+
+// A replacement is the caller's whole prompt; otherwise the offered tools' rules follow
+// the default, so a tool that is not offered brings none.
+function basePrompt(options: AgentOptions, model: ModelInfo, guidelines: string | undefined) {
+  const sections = profilePrompt(options, model);
+  if (guidelines && !replacesPrompt(options)) sections.push({ text: guidelines });
+  return sections;
+}
+
+function buildSystemPrompt(
+  options: AgentOptions,
+  model: ModelInfo,
+  guidelines: string | undefined,
+): PromptSection[] {
+  const base = basePrompt(options, model, guidelines);
   if (typeof options.systemPrompt !== "function") return base;
+  const modelRef = `${model.provider}/${model.id}`;
   const built = options.systemPrompt(base, { modelRef, agent: options.promptAgent ?? "main" });
   if (!Array.isArray(built)) throw new Error("systemPrompt function must return PromptSection[]");
   return built;
@@ -489,13 +517,17 @@ export class Agent {
     return `${this.model.provider}/${this.model.id}`;
   }
 
-  // The system prompt sent with this model, after any custom prompt applies.
-  systemPromptFor(model: ModelInfo = this.model): PromptSection[] {
-    const ref = `${model.provider}/${model.id}`;
-    let sections = this.systemPrompts.get(ref);
+  // The system prompt sent with this model and these tools, after any custom prompt applies.
+  systemPromptFor(
+    model: ModelInfo = this.model,
+    tools: readonly AnyTool[] = this.tools,
+  ): PromptSection[] {
+    const guidelines = toolGuidelines(tools);
+    const key = `${model.provider}/${model.id}\n${guidelines ?? ""}`;
+    let sections = this.systemPrompts.get(key);
     if (!sections) {
-      sections = buildSystemPrompt(this.options, ref);
-      this.systemPrompts.set(ref, sections);
+      sections = buildSystemPrompt(this.options, model, guidelines);
+      this.systemPrompts.set(key, sections);
     }
     return sections.map((section) => ({ ...section }));
   }
@@ -579,10 +611,16 @@ export class Agent {
     const child = new Agent({
       model,
       provider: this.providerFor(model),
-      promptFor: (modelRef) => [
-        ...(options.inheritContext === false ? [] : basePrompt(parentOptions, modelRef)),
-        { text: options.systemPrompt },
-      ],
+      // The parent's default without its tool rules: the child's own tools bring theirs.
+      // Under a parent replacement the child's prompt is a replacement too.
+      ...(options.inheritContext !== false && replacesPrompt(parentOptions)
+        ? { systemPrompt: [...profilePrompt(parentOptions, model), { text: options.systemPrompt }] }
+        : {
+            promptFor: (_modelRef: string, childModel: ModelInfo) => [
+              ...(options.inheritContext === false ? [] : profilePrompt(parentOptions, childModel)),
+              { text: options.systemPrompt },
+            ],
+          }),
       ...(typeof parentOptions.systemPrompt === "function"
         ? { systemPrompt: parentOptions.systemPrompt }
         : {}),
@@ -2218,7 +2256,7 @@ export class Agent {
         : undefined;
     if (thinkingNotice) this.thinkingNotices.add(noticeKey);
     if (opts?.model) this.lastContextUsage = undefined;
-    const systemPrompt = this.systemPromptFor(runModel);
+    const systemPrompt = this.systemPromptFor(runModel, tools);
 
     if (opts?.output) {
       tools.push(
@@ -2812,7 +2850,7 @@ export class Agent {
   ): number {
     const overhead =
       requestOverhead ??
-      estimateTextTokens(JSON.stringify(this.systemPromptFor(this.model))) +
+      estimateTextTokens(JSON.stringify(this.systemPromptFor(this.model, tools))) +
         estimateTextTokens(
           JSON.stringify(
             tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),

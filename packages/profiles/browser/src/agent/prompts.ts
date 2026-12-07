@@ -1,4 +1,4 @@
-import type { PromptSection } from "@mu-agent/ai";
+import { inModelFamily, type ModelInfo, type PromptSection } from "@mu-agent/ai";
 
 // Static sections only (prompt-cache prefix). Session facts arrive as the
 // environment message; page content only ever arrives inside tool results.
@@ -79,12 +79,9 @@ Finishing:
 
 const GPT_ADDENDUM = `Be literal and decisive with tools. Batch independent calls in one turn, keep your text between tool calls to a brief statement of intent, and do not ask for confirmation for steps that follow directly from the request — except the consequential actions described above.`;
 
-export function browserPrompt(modelRef: string): PromptSection[] {
+export function browserPrompt(_modelRef: string, model: ModelInfo): PromptSection[] {
   const sections: PromptSection[] = [{ text: BASE }];
-  const ref = modelRef.toLowerCase();
-  if (ref.includes("gpt") || ref.includes("openai") || ref.includes("codex")) {
-    sections.push({ text: GPT_ADDENDUM });
-  }
+  if (inModelFamily(model, "gpt", "o")) sections.push({ text: GPT_ADDENDUM });
   return sections;
 }
 

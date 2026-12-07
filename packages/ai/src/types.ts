@@ -144,6 +144,9 @@ export interface ModelInfo {
   provider: string; // "anthropic" | "openai" | "google" | custom
   id: string;
   name?: string;
+  // The maker's model line as the catalog names it ("gpt-codex", "gemini-flash",
+  // "claude-opus"), the same wherever the model is served.
+  family?: string;
   api?: LlmApi;
   baseUrl?: string;
   headers?: Record<string, string>;

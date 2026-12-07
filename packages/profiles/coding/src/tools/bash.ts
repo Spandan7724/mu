@@ -198,10 +198,18 @@ function streamingUpdates(update: (text: string) => void) {
   };
 }
 
+const BASH_GUIDELINES = [
+  "Use rg for content search and rg --files for file discovery; if rg is unavailable, use the platform's native search commands. Run search, builds, tests, and other inspection through bash, which uses the shell named in the environment (PowerShell on Windows).",
+  "Keep searches shell-simple and inspection-safe: do not add printf/echo headings, pipe to sort, or redirect stderr. Use rg --sort path, --no-messages, and repeated -e arguments.",
+  "Keep each shell pattern simply quoted; never splice quote characters inside a shell regex.",
+  "During repository exploration, batch read-only bash inspection, search and narrow first, then read only the relevant line ranges instead of whole files unless full context is needed.",
+];
+
 export function bashTool(deps: BashDeps) {
   const spawn = deps.spawn ?? defaultSpawn;
   return tool({
     name: "bash",
+    promptGuidelines: BASH_GUIDELINES,
     changesState: ({ command, run_in_background }) =>
       run_in_background === true || !isInspectionShellCommand(command),
     isConcurrencySafe: ({ command, run_in_background }) =>

@@ -30,6 +30,9 @@ export interface Tool<Args = Record<string, unknown>> {
   name: string;
   description: string; // model-facing
   inputSchema: Record<string, unknown>; // JSON Schema for the wire
+  // System-prompt rules sent only while the tool is offered: how to use it
+  // alongside other tools, which a per-tool description cannot say as well.
+  promptGuidelines?: string[];
   // Concurrency predicate over parsed args. A throw is treated as unsafe.
   isConcurrencySafe?: (args: Args) => boolean;
   executionMode?: "sequential"; // hard override: never parallel with anything

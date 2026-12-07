@@ -14,6 +14,7 @@ export interface ToolDefinition<Schema extends z.ZodType> {
   name: string;
   description: string;
   inputSchema: Schema;
+  promptGuidelines?: string[];
   // Normalizes raw provider arguments before validation, for input shapes models
   // emit that the schema deliberately does not advertise. Never rejects: anything
   // it does not recognize is passed through for the schema to judge.
@@ -80,6 +81,7 @@ export function tool<Schema extends z.ZodType>(
     name: definition.name,
     description: definition.description,
     inputSchema: jsonSchema,
+    ...(definition.promptGuidelines ? { promptGuidelines: definition.promptGuidelines } : {}),
     ...(concurrencyCheck
       ? {
           isConcurrencySafe: (rawArgs: unknown) => {

@@ -1,8 +1,23 @@
 import { expect, test } from "bun:test";
+import type { ModelInfo } from "@mu-agent/ai";
 import { browserPrompt } from "./prompts.ts";
 
+const promptFor = (ref: string, family?: string) => {
+  const slash = ref.indexOf("/");
+  const model: ModelInfo = {
+    provider: ref.slice(0, slash),
+    id: ref.slice(slash + 1),
+    ...(family ? { family } : {}),
+    contextWindow: 1,
+    maxOutput: 1,
+    modalities: ["text"],
+    pricing: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  };
+  return browserPrompt(ref, model);
+};
+
 test("the prompt is static and covers the loop, refs, commits, untrusted content and hand-off", () => {
-  const sections = browserPrompt("anthropic/claude-x");
+  const sections = promptFor("anthropic/claude-x", "claude-sonnet");
   expect(sections).toHaveLength(1);
   expect(sections.every((section) => !section.dynamic)).toBe(true);
   const text = sections.map((section) => section.text).join("\n");
@@ -24,8 +39,11 @@ test("the prompt is static and covers the loop, refs, commits, untrusted content
   }
 });
 
-test("GPT and Codex-plan models get the GPT addendum", () => {
-  expect(browserPrompt("openai-codex/gpt-5.6-luna")).toHaveLength(2);
-  expect(browserPrompt("openai/gpt-5.5")).toHaveLength(2);
-  expect(browserPrompt("google/gemini-3")).toHaveLength(1);
+test("GPT-family models get the GPT addendum, chosen by catalog family", () => {
+  expect(promptFor("openai-codex/gpt-5.6-luna")).toHaveLength(2);
+  expect(promptFor("openai/gpt-5.5", "gpt")).toHaveLength(2);
+  expect(promptFor("openrouter/openai/gpt-6-sol", "gpt-sol")).toHaveLength(2);
+  expect(promptFor("github-copilot/o4-mini", "o-mini")).toHaveLength(2);
+  expect(promptFor("google/gemini-3", "gemini")).toHaveLength(1);
+  expect(promptFor("openrouter/openai-compatible-llama", "llama")).toHaveLength(1);
 });
