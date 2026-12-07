@@ -60,6 +60,31 @@ describe("terminal background", () => {
     expect(probe).toEqual({ background: [250, 250, 250], leftover: "abc" });
   });
 
+  test("the probe stops reading only after the data handler that saw the reply returns", async () => {
+    let handler: ((chunk: string) => void) | undefined;
+    let stoppedInsideHandler = false;
+    let inHandler = false;
+    const io: BackgroundProbeIo = {
+      write: () =>
+        queueMicrotask(() => {
+          inHandler = true;
+          handler?.(DA1);
+          inHandler = false;
+          handler?.("x");
+        }),
+      onData: (next) => {
+        handler = next;
+        return () => {
+          if (inHandler) stoppedInsideHandler = true;
+          handler = undefined;
+        };
+      },
+    };
+    const probe = await probeTerminalBackground(io, 5_000);
+    expect(stoppedInsideHandler).toBe(false);
+    expect(probe.leftover).toBe("x");
+  });
+
   test("a terminal without OSC 11 answers only the device query and is not waited on", async () => {
     const started = performance.now();
     const probe = await probeTerminalBackground(fakeTerminal([DA1]), 5_000);
