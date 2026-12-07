@@ -49,7 +49,7 @@ Mu's permission checks are rules inside Mu, not an operating system sandbox. Rea
 
 ## Packages
 
-Mu is built from layers that are being prepared for release as separate packages, for agents built on Mu rather than as a Mu profile. They aren't on npm yet.
+Mu is built from layers that are being prepared for release as separate packages, for agents built on Mu rather than as a Mu profile.
 
 - [`@mu-agent/ai`](packages/ai/README.md): provider clients, the model catalog, retries, and usage and cost.
 - [`@mu-agent/core`](packages/core/README.md): the agent loop, events, tools, permissions, sessions and compaction.
