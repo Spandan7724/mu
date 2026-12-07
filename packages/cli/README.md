@@ -94,7 +94,8 @@ user's repository.
 | `/cost` | Show spend by source and model, and what fills the context |
 | `/keybindings` | Show Mu-specific keyboard controls |
 
-During a run, Enter steers the current turn and Tab queues a follow-up. `Ctrl+O` opens
+During a run, Enter queues your message for after the run and Tab sends it into the
+current run; with an empty draft, Tab sends the newest queued message. `Ctrl+O` opens
 transcript review, where Enter opens a tool row or a `›` thinking row to its full text;
 `Alt+T` collapses everything opened, `Shift+Tab` cycles permission modes, and a leading `!`
 runs a command directly without a model call. Direct shell commands are still recorded as

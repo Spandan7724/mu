@@ -1,0 +1,77 @@
+# Extensions
+
+An extension is a TypeScript or JavaScript file that adds tools, slash commands, model providers and hooks to Mu. Mu loads extensions when it starts, with no build step.
+
+> [!CAUTION]
+> Extensions run inside Mu with your user's permissions, and Mu loads the ones in a project's `.mu/extensions/` folder without asking. Check that folder before you run Mu in a repository you don't trust.
+
+## Where to put extensions
+
+| Folder | Loaded for |
+|---|---|
+| `~/.mu/extensions/` | Every project |
+| `.mu/extensions/` | This project |
+
+Mu loads every `.ts` and `.js` file in these folders, in alphabetical order. If an extension fails to load, Mu reports it and loads the rest.
+
+## Write an extension
+
+An extension's default export has a `name` and an `activate` function. `activate` receives the extension API, which it uses to register what it adds. This extension adds a tool, a slash command and a hook that blocks force pushes:
+
+```ts
+import type { Extension } from "@mu-agent/mu";
+
+const extension: Extension = {
+  name: "guard",
+  activate(api) {
+    api.onToolCall(({ toolName, args }) => {
+      const command = typeof args.command === "string" ? args.command : "";
+      if (toolName === "bash" && /\bgit\s+push\b.*--force/.test(command)) {
+        return { block: true, reason: "Force pushes are blocked by the guard extension." };
+      }
+      return undefined;
+    });
+
+    api.registerTool({
+      name: "utc_now",
+      description: "Return the current time in UTC as an ISO 8601 string.",
+      inputSchema: { type: "object", properties: {} },
+      isConcurrencySafe: () => true,
+      execute: async () => ({ content: [{ type: "text", text: new Date().toISOString() }] }),
+    });
+
+    api.registerCommand({
+      name: "utc",
+      description: "Print the current UTC time",
+      run: ({ print }) => print(new Date().toISOString()),
+    });
+  },
+};
+
+export default extension;
+```
+
+Save it as `.mu/extensions/guard.ts` and restart Mu. `/utc` appears in the command menu, and the model can call `utc_now`.
+
+The `import type` line gives you type checking in an editor where `@mu-agent/mu` is installed. Mu doesn't need it at runtime. Don't import a runtime copy of `@mu-agent/mu` or another `@mu-agent/*` package in an extension. A second copy shares no classes or registries with the one running Mu, and Mu prints a warning that names both versions.
+
+## The extension API
+
+| Method | Use |
+|---|---|
+| `registerTool(tool)` | Add a tool the model can call. `inputSchema` is a JSON Schema object. |
+| `registerCommand(command)` | Add a slash command. |
+| `registerProvider(provider)` | Add a model provider. |
+| `registerModels(models)` | Add models to the model list. |
+| `registerRenderer(toolName, renderer)` | Control how a tool's calls appear in the app. |
+| `registerContextProvider(provider)` | Add context to the conversation before each request. |
+| `on(eventType, handler)` | Run code on an agent event, such as `tool_execution_end` or `agent_end`. |
+| `onToolCall(handler)` | Inspect a tool call before it runs. Return `{ block: true, reason }` to stop it, or `{ args }` to change its arguments. |
+| `onToolResult(handler)` | Inspect or change a tool's result before the model sees it. |
+| `onInput(handler)` | Inspect or change what the user typed before it's sent. |
+| `onContext(handler)` | Change the messages sent to the model for a request. |
+| `log(message)` | Write to Mu's extension log. |
+
+Hooks run in the order the extensions loaded, before the permission check. A blocked tool call isn't run, and the model receives your `reason`, or `Blocked by an extension` if you didn't give one.
+
+`onToolCall` runs for tools that exist. A call to a tool name that no extension or profile registered fails before hooks see it.

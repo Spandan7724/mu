@@ -1,0 +1,50 @@
+# Slash commands
+
+Type `/` at the start of an empty composer to open the command menu. `/help` lists the commands available in the current session.
+
+## Every session
+
+| Command | Effect |
+|---|---|
+| `/help` | List the commands in this session. |
+| `/model [ref]` | Show or change the model, then its reasoning level. During a run, change only the level. |
+| `/thinking [level]` | Change the reasoning level. Without a level, list the levels the model offers. |
+| `/show-thinking [on\|off]` | Show or hide the model's thinking. What the model receives doesn't change. |
+| `/login` | Connect a provider account or API key. |
+| `/logout` | Remove a credential that Mu saved. |
+| `/permissions` | Choose the permission mode, and list or delete saved rules. |
+| `/compact [focus]` | Summarize older context now. |
+| `/fork` | Start a new session from an earlier prompt or from here. |
+| `/resume` | Continue a saved session. |
+| `/rename` | Name the current session. |
+| `/new` | Start a new session. |
+| `/btw [question]` | Open a side conversation that isn't saved. |
+| `/add-dir [path]` | Let the file tools reach another folder for this session, or list the folders. |
+| `/export [path]` | Save the conversation as Markdown. |
+| `/cost` | Show cost by source and model, and what fills the context. |
+| `/skills` | List skills and turn each one on, to manual or off. |
+| `/mcp` | List MCP servers. `/mcp approve`, `enable`, `disable` and `reconnect` take a server name. |
+| `/keybindings` | List every key binding. |
+
+## Coding agent
+
+| Command | Effect |
+|---|---|
+| `/undo [n]` | Revert the last `n` prompts: files and conversation together. |
+| `/redo` | Re-apply the most recent undo. |
+| `/diff` | Show everything this session changed in the workspace. |
+| `/instructions [reload]` | Show the loaded instruction files, or reload them. |
+| `/reload` | Reload instruction files. |
+| `/subagents` | List subagents and the models they run on, and change a subagent's model or level. |
+
+## Browser agent
+
+| Command | Effect |
+|---|---|
+| `/browser` | Show the browser's status, the active tab and the consequential actions taken. |
+| `/tabs` | List the browser's open tabs. |
+| `/signin [url]` | Open a site in the browser window so you can sign in. |
+
+## Your own commands
+
+Each [Markdown command](commands.md) in `~/.mu/commands/` or `.mu/commands/`, and each [skill](skills.md), adds a command named after it.
