@@ -392,7 +392,7 @@ Files:
                            cdpUrl, executable, channel, headless, vision, viewport, keepOpen,
                            downloadsDir, allowedHosts, blockedHosts, workspace)
   ~/.mu/auth.json          provider credentials (/login)
-  ~/.mu/models.json        custom and local models
+  ~/.mu/models.json        model catalog cache, rewritten by mu (add models with an extension)
   ~/.mu/sessions/          saved conversations (per profile and project)
   ~/.mu/checkpoints/       coding checkpoints for /undo
   ~/.mu/AGENTS.md          global instructions; AGENTS.md in the project adds to it

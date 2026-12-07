@@ -401,6 +401,9 @@ export class Agent {
   private model: ModelInfo;
   private provider: Provider;
   private readonly store: SessionStore;
+  // Ids a caller chose for a session started here, until the store is known not
+  // to hold another conversation under them.
+  private readonly unverifiedIds = new Set<string>();
   private tree: SessionTree;
   private _sessionId: string;
   private controller = new AbortController();
@@ -468,6 +471,7 @@ export class Agent {
     this.provider = this.providerFor(this.model);
     this.store = options.session ?? new MemorySessionStore();
     this._sessionId = options.sessionId ?? createSessionId();
+    if (options.sessionId) this.unverifiedIds.add(options.sessionId);
     this.tree = new SessionTree({
       type: "session",
       version: SESSION_VERSION,
@@ -511,6 +515,21 @@ export class Agent {
 
   get sessionStore(): SessionStore {
     return this.store;
+  }
+
+  // A session started here under a caller's id must not replace one the store
+  // already holds under that id: the stored conversation would be lost.
+  private async persist(sessionId: string, tree: SessionTree): Promise<void> {
+    if (this.unverifiedIds.has(sessionId)) {
+      const stored = await this.store.load(sessionId);
+      if (stored?.all().some((entry) => entry.type !== "session" && !tree.get(entry.id))) {
+        throw new Error(
+          `Session ${sessionId} already exists in this store. To continue it, load it with store.load(id) and pass it to agent.resume(tree); to start a new session, use another id.`,
+        );
+      }
+      this.unverifiedIds.delete(sessionId);
+    }
+    await this.store.save(sessionId, tree);
   }
 
   get modelRef(): string {
@@ -753,7 +772,7 @@ export class Agent {
   async recordMessage(message: CustomMessage): Promise<void> {
     while (this.activeExecution) await this.activeExecution.catch(() => {});
     this.tree.appendMessage(message);
-    await this.store.save(this._sessionId, this.tree);
+    await this.persist(this._sessionId, this.tree);
   }
 
   // Spend made for this session by an agent that keeps no transcript of its own
@@ -768,13 +787,13 @@ export class Agent {
     if (this._sessionId === sessionId) {
       this.tree.append(entry);
       // A session with no conversation yet is saved with its first run, not as an empty file.
-      if (this.tree.messagesAt().length > 0) await this.store.save(sessionId, this.tree);
+      if (this.tree.messagesAt().length > 0) await this.persist(sessionId, this.tree);
       return;
     }
     const tree = await this.store.load(sessionId);
     if (!tree) return;
     tree.append(entry);
-    await this.store.save(sessionId, tree);
+    await this.persist(sessionId, tree);
   }
 
   costReport(): CostReport {
@@ -878,6 +897,7 @@ export class Agent {
     }
     this.tree = candidate;
     this._sessionId = header.id;
+    this.unverifiedIds.delete(header.id);
     // Rebuild cumulative usage from the whole tree rather than starting over
     // at zero — every assistant turn and past compaction call, on any branch
     // (including abandoned forks), was real spend whether or not the current
@@ -991,9 +1011,11 @@ export class Agent {
 
   // Starts an independent conversation while keeping this Agent's configured
   // tools, permissions, model, thinking level, runtime, and subscribers.
-  newSession(sessionId = createSessionId()): void {
+  newSession(requestedId?: string): void {
     if (this.running) throw new Error("Cannot start a new session while a run is active.");
     this.stopBackground();
+    const sessionId = requestedId ?? createSessionId();
+    if (requestedId) this.unverifiedIds.add(requestedId);
     this._sessionId = sessionId;
     this.tree = new SessionTree({
       type: "session",
@@ -1390,7 +1412,7 @@ export class Agent {
       const visible = candidateTree.messagesAt();
       const tokensAfter = estimateTokens(visible);
       const tokensFreed = Math.max(0, tokensBefore - tokensAfter);
-      await this.store.save(this._sessionId, candidateTree);
+      await this.persist(this._sessionId, candidateTree);
       this.tree = candidateTree;
       this.totals = addUsage(this.totals, result.usage);
       this.ledger.add({
@@ -1437,7 +1459,7 @@ export class Agent {
         compactionUsage ?? (error instanceof CompactionError ? error.usage : undefined);
       if (failedUsage && !usageRecorded) {
         this.appendCompactionAttempt("manual", this.model, compactor.model, failedUsage);
-        await this.store.save(this._sessionId, this.tree).catch(() => {});
+        await this.persist(this._sessionId, this.tree).catch(() => {});
         this.totals = addUsage(this.totals, failedUsage);
         this.ledger.add({
           source: "compaction",
@@ -1605,10 +1627,10 @@ export class Agent {
     this.appendCheckpointCursor(candidate, nextDone, nextUndone);
 
     try {
-      await this.store.save(this._sessionId, candidate);
+      await this.persist(this._sessionId, candidate);
     } catch (error) {
       await this.restoreCheckpointResources(provider, rollbackRef, files).catch(() => {});
-      await this.store.save(this._sessionId, current).catch(() => {});
+      await this.persist(this._sessionId, current).catch(() => {});
       return {
         ok: false,
         message: `Could not undo: ${error instanceof Error ? error.message : String(error)}`,
@@ -1706,10 +1728,10 @@ export class Agent {
     this.appendCheckpointCursor(candidate, nextDone, nextUndone);
 
     try {
-      await this.store.save(this._sessionId, candidate);
+      await this.persist(this._sessionId, candidate);
     } catch (error) {
       await this.restoreCheckpointResources(provider, rollbackRef, files).catch(() => {});
-      await this.store.save(this._sessionId, current).catch(() => {});
+      await this.persist(this._sessionId, current).catch(() => {});
       return {
         ok: false,
         message: `Could not redo: ${error instanceof Error ? error.message : String(error)}`,
@@ -1828,8 +1850,8 @@ export class Agent {
       thinkingLevel: this.currentThinking,
     });
     try {
-      await this.store.save(this._sessionId, this.tree);
-      await this.store.save(sessionId, fork);
+      await this.persist(this._sessionId, this.tree);
+      await this.persist(sessionId, fork);
     } catch (error) {
       return {
         ok: false,
@@ -2426,7 +2448,7 @@ export class Agent {
               (event.type === "message_end" && event.message === promptMessage) ||
               event.type === "turn_end"
             ) {
-              await this.store.save(this._sessionId, this.tree);
+              await this.persist(this._sessionId, this.tree);
             }
           },
           this.controller.signal,
@@ -2437,7 +2459,7 @@ export class Agent {
       }
     })();
 
-    await this.store.save(this._sessionId, this.tree);
+    await this.persist(this._sessionId, this.tree);
 
     const reason: HaltReason =
       run.budgetHalt ?? (result.reason === "budget" ? "maxCostUsd" : (result.reason as HaltReason));

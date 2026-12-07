@@ -21,6 +21,7 @@ import { browserFlags } from "./profiles.ts";
 import { linesFrom, runRpc } from "./rpc.ts";
 import { runSelfUninstall, runSelfUpdate } from "./self-update.ts";
 import { SessionLeases, sessionOwnerState } from "./session-lease.ts";
+import { sessionRpcDeps } from "./session-rpc.ts";
 import { createCliSessionRuntime } from "./session-runtime.ts";
 
 const VERSION = cliPackage.version;
@@ -202,27 +203,14 @@ async function main(): Promise<number> {
           }
         };
 
+        const session = await sessionRpcDeps(runtime, io.stderr);
         try {
           await runRpc(
             { write: io.stdout, lines: linesFrom(process.stdin) },
-            {
-              agent,
-              runCommand: async (text) => {
-                const result = await runtime.commands.execute(text, {
-                  inject: () => {},
-                  print: () => {},
-                  getModel: () => agent.modelRef,
-                  setModel: (ref) => agent.setModel(ref),
-                  isRunning: () => agent.isRunning,
-                });
-                return result;
-              },
-              resolvePermission: runtime.resolvePermission,
-              cancelPermissions: runtime.cancelPermissions,
-              resumeSession,
-            },
+            { ...session.deps, resumeSession },
           );
         } finally {
+          session.dispose();
           runtime.cancelPermissions();
           await agent.shutdown();
           await leases.releaseAll();

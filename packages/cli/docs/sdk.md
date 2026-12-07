@@ -149,6 +149,8 @@ const { text } = await later.run("Which city is my favorite?");
 
 `session.list()` returns the IDs of the saved sessions.
 
+Passing a saved session's ID as `sessionId` to `new Agent` doesn't load it. The agent starts empty, and its first run fails with an error rather than replace the saved conversation. Use `sessionId` only to choose the ID of a new session.
+
 ## Set budgets
 
 `budget` stops a run when it reaches a limit:

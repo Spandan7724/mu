@@ -60,7 +60,10 @@ export function probeTerminalBackground(
 ): Promise<BackgroundProbe> {
   return new Promise((resolve) => {
     let buffer = "";
+    let settled = false;
     const finish = () => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       stop();
       const background = parseBackgroundReply(buffer);
@@ -71,9 +74,14 @@ export function probeTerminalBackground(
     };
     const stop = io.onData((chunk) => {
       buffer += chunk;
-      if (DEVICE_REPLY.test(buffer)) finish();
+      // Not from inside the data handler: under Bun, stdin paused there and read
+      // straight after by the caller delivers nothing more, so the app gets no keys.
+      if (DEVICE_REPLY.test(buffer)) {
+        clearTimeout(timer);
+        timer = setTimeout(finish, 0);
+      }
     });
-    const timer = setTimeout(finish, timeoutMs);
+    let timer = setTimeout(finish, timeoutMs);
     io.write(QUERY);
   });
 }

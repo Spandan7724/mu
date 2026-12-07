@@ -1757,3 +1757,56 @@ describe("runtime model and thinking changes", () => {
     ]);
   });
 });
+
+describe("a caller's session id never replaces a stored conversation", () => {
+  const answer = (text: string) => new FakeProvider([{ content: [{ type: "text", text }] }]);
+
+  test("an Agent started under a stored id refuses to save before calling the model", async () => {
+    const store = new MemorySessionStore();
+    const first = new Agent({ model: fakeModel, provider: answer("one"), session: store });
+    await first.run("first question");
+    const id = first.sessionId;
+
+    const provider = answer("two");
+    const second = new Agent({ model: fakeModel, provider, session: store, sessionId: id });
+    await expect(second.run("second question")).rejects.toThrow(
+      `Session ${id} already exists in this store`,
+    );
+    expect(provider.requests).toHaveLength(0);
+    const kept = await store.load(id);
+    expect(kept?.messagesAt().map((message) => message.content[0])).toEqual([
+      { type: "text", text: "first question" },
+      { type: "text", text: "one" },
+    ]);
+
+    second.resume(kept as NonNullable<typeof kept>);
+    await second.run("second question");
+    expect((await store.load(id))?.messagesAt()).toHaveLength(4);
+  });
+
+  test("a new id of the caller's choosing saves and keeps saving", async () => {
+    const store = new MemorySessionStore();
+    const agent = new Agent({
+      model: fakeModel,
+      provider: new FakeProvider([
+        { content: [{ type: "text", text: "a" }] },
+        { content: [{ type: "text", text: "b" }] },
+      ]),
+      session: store,
+      sessionId: "chosen-id",
+    });
+    await agent.run("one");
+    await agent.run("two");
+    expect((await store.load("chosen-id"))?.messagesAt()).toHaveLength(4);
+  });
+
+  test("newSession under a stored id is refused the same way", async () => {
+    const store = new MemorySessionStore();
+    const first = new Agent({ model: fakeModel, provider: answer("one"), session: store });
+    await first.run("kept");
+    const other = new Agent({ model: fakeModel, provider: answer("two"), session: store });
+    other.newSession(first.sessionId);
+    await expect(other.run("lost?")).rejects.toThrow("already exists in this store");
+    expect((await store.load(first.sessionId))?.messagesAt()).toHaveLength(2);
+  });
+});
