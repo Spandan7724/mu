@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { WIDE_RANGES } from "./east-asian-width.ts";
 import { renderMarkdown } from "./markdown.ts";
 import {
   defineStyleRoles,
@@ -20,6 +21,28 @@ describe("width measurement", () => {
   test("CJK characters take two cells", () => {
     expect(stringWidth("你好")).toBe(4);
     expect(charWidth("好".codePointAt(0) ?? 0)).toBe(2);
+  });
+
+  test("wide and fullwidth characters follow Unicode's East Asian Width table", () => {
+    // Missed by the old hand-written ranges: angle brackets, trigrams, hexagrams,
+    // vertical forms, Hangul Jamo Extended-A, kana and Tangut supplements, enclosed ideographs.
+    for (const char of ["〈", "〉", "☰", "䷀", "︐", "ꥠ", "𛀀", "𗀀", "🈐", "　", "Ａ"]) {
+      expect([char, stringWidth(char)]).toEqual([char, 2]);
+    }
+    // Unassigned code points in the ideograph planes are wide by default (UAX #11).
+    expect(charWidth(0x2fff0)).toBe(2);
+    for (const char of ["a", "é", "→", "─", "│", "€", "ｱ"]) {
+      expect([char, stringWidth(char)]).toEqual([char, 1]);
+    }
+  });
+
+  test("the wide table is sorted, inclusive pairs", () => {
+    for (let index = 0; index < WIDE_RANGES.length; index += 2) {
+      const start = WIDE_RANGES[index] as number;
+      const end = WIDE_RANGES[index + 1] as number;
+      expect(end).toBeGreaterThanOrEqual(start);
+      if (index > 0) expect(start).toBeGreaterThan((WIDE_RANGES[index - 1] as number) + 1);
+    }
   });
 
   test("emoji take two cells", () => {

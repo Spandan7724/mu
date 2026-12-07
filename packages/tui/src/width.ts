@@ -1,3 +1,4 @@
+import { WIDE_RANGES } from "./east-asian-width.ts";
 import { stripAnsi } from "./style.ts";
 
 const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -27,21 +28,18 @@ function isCombining(code: number): boolean {
   );
 }
 
+// East Asian Wide and Fullwidth characters, from Unicode's own table.
 function isWide(code: number): boolean {
-  return (
-    (code >= 0x1100 && code <= 0x115f) || // Hangul Jamo
-    (code >= 0x2e80 && code <= 0x303e) || // CJK radicals, Kangxi
-    (code >= 0x3041 && code <= 0x33ff) || // Hiragana … CJK compatibility
-    (code >= 0x3400 && code <= 0x4dbf) ||
-    (code >= 0x4e00 && code <= 0x9fff) || // CJK Unified Ideographs
-    (code >= 0xa000 && code <= 0xa4cf) ||
-    (code >= 0xac00 && code <= 0xd7a3) || // Hangul syllables
-    (code >= 0xf900 && code <= 0xfaff) ||
-    (code >= 0xfe30 && code <= 0xfe6f) ||
-    (code >= 0xff00 && code <= 0xff60) || // fullwidth forms
-    (code >= 0xffe0 && code <= 0xffe6) ||
-    (code >= 0x20000 && code <= 0x3fffd)
-  );
+  if (code < 0x1100) return false;
+  let low = 0;
+  let high = WIDE_RANGES.length / 2 - 1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    if (code < (WIDE_RANGES[middle * 2] as number)) high = middle - 1;
+    else if (code > (WIDE_RANGES[middle * 2 + 1] as number)) low = middle + 1;
+    else return true;
+  }
+  return false;
 }
 
 export function charWidth(codePoint: number): number {
