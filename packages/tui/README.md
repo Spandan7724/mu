@@ -58,11 +58,102 @@ process.stdin.on("data", (chunk) => {
 });
 ```
 
-`setPalette` replaces the base colours (`setPalette({ dark: { accent: { rgb: [244, 114,
-182], ansi256: 211 } } })`), `renderMarkdown(text, width, depth)` returns styled lines, and
-`Terminal` with `FullScreenRenderer` draws whole frames, writing only the rows that
-changed. `detectColorDepth` honours `NO_COLOR`; pass your own override as its third
-argument.
+`SelectList.render` and the other components return an array of styled lines for a given
+width and colour depth, and leave writing them to you. `detectColorDepth` honours
+`NO_COLOR`; pass your own override as its third argument.
+
+## Markdown and text width
+
+```ts
+import { detectColorDepth, renderMarkdown, stringWidth, truncateToWidth, wrapText } from "@mu-agent/tui";
+
+const depth = detectColorDepth();
+const width = Math.min(process.stdout.columns ?? 80, 80);
+
+const notes = "## Release\n\n- Ship **0.4**\n- Update `CHANGELOG.md`\n\n```ts\nconst done = true;\n```";
+for (const line of renderMarkdown(notes, width, depth)) console.log(line);
+
+console.log(stringWidth("日本語")); // 6: each character takes two columns
+console.log(truncateToWidth("a very long file name.ts", 12)); // "a very long…"
+console.log(wrapText("one two three four five", 9)); // ["one two", "three", "four five"]
+```
+
+`renderMarkdown` handles headings, lists, quotes, tables, links and fenced code with
+syntax highlighting, and strips control sequences from the text it is given, so it is safe
+for model output. Widths follow Unicode's East Asian Width table and count emoji and
+combining marks the way terminals draw them.
+
+## Colours and styles
+
+`styleText(text, style, depth)` applies a `Style` such as `{ accent: true, bold: true }`
+in the current palette. `setPalette` replaces the base colours
+(`setPalette({ dark: { accent: { rgb: [244, 114, 182], ansi256: 211 } } })`), and
+`setTerminalBackground` picks the light or dark variant. To add a colour of your own,
+declare it on `Style` and give it values:
+
+```ts
+import { defineStyleRoles, detectColorDepth, styleText } from "@mu-agent/tui";
+
+declare module "@mu-agent/tui" {
+  interface Style {
+    warning?: boolean;
+  }
+}
+
+defineStyleRoles({
+  warning: {
+    dark: { rgb: [250, 204, 21], ansi256: 220 },
+    light: { rgb: [161, 98, 7], ansi256: 136 },
+  },
+});
+console.log(styleText("disk almost full", { warning: true, bold: true }, detectColorDepth()));
+```
+
+## A live display
+
+`Terminal` sets the terminal up, hides the cursor and turns on raw mode, and restores
+everything on `restore()`, on exit, on Ctrl+C and on a crash. `FullScreenRenderer` draws
+frames on it. A frame has `transcript` rows, which scroll into the terminal's scrollback
+like normal output, and `managed` rows below them, which are redrawn in place. Only rows
+that changed are written:
+
+```ts
+import { detectColorDepth, FullScreenRenderer, Spinner, Terminal } from "@mu-agent/tui";
+
+const depth = detectColorDepth();
+const terminal = new Terminal();
+const renderer = new FullScreenRenderer(terminal);
+const spinner = new Spinner();
+let log: readonly string[] = [];
+
+const frame = () => ({
+  transcript: log,
+  managed: [spinner.render(depth, `building, ${log.length} steps done`)],
+  dirtyFrom: 0,
+});
+
+terminal.start();
+const timer = setInterval(() => {
+  spinner.tick();
+  renderer.requestRender(frame);
+}, 80);
+for (const step of ["install", "compile", "test"]) {
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  log = [...log, `✓ ${step}`]; // a new array, so the renderer sees the change
+}
+clearInterval(timer);
+renderer.renderNow({ ...frame(), managed: ["done"] });
+terminal.restore();
+```
+
+`requestRender` limits repaints to one every 24 ms by default. Give `transcript` a new
+array whenever its rows change: the renderer treats the array it drew last time as
+unchanged. Set `alternate: true` on a frame to draw a full-screen view on the terminal's
+alternate screen.
+
+`Editor` is a multi-line text input with a cursor and history: feed it
+keys from `InputDecoder` (`insert`, `move`, `backspace`, `newline`), call `render` for its
+lines, and `submit` to take the text.
 
 ## Stability
 

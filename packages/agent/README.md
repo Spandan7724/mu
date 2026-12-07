@@ -56,9 +56,77 @@ const result = await notesAgent().run("Remember that the wifi password is hunter
 console.log(result.text, result.sessionId);
 ```
 
-`agent.stream(prompt)` yields the same typed events as it runs. `run(prompt, { output })`
-returns a Zod-validated `output`. Without `onPermission`, every tool you register is
-allowed and a rule that asks is denied.
+`run` resolves when the agent is done, with the final `text`, every message, the `usage`
+and cost, why it stopped, and the `sessionId`. A run that breaks the budget stops with
+`reason` set to the limit it hit.
+
+## Stream events
+
+`agent.stream(prompt)` runs the same way and yields typed events as they happen: text as
+it arrives, tool calls starting and finishing, permission requests and usage. mu's
+[event reference](https://github.com/Spandan7724/mu/blob/main/packages/cli/docs/events.md)
+lists every type.
+
+```ts
+for await (const event of agent.stream("Delete the wifi note.")) {
+  if (event.type === "message_update" && event.delta.kind === "text_delta") {
+    process.stdout.write(event.delta.text);
+  }
+  if (event.type === "permission_asked") console.log(`\n[asked: ${event.request.description}]`);
+}
+```
+
+`agent.subscribe(listener)` receives the same events for every run, and `agent.abort()`
+stops the current one.
+
+## Ask before a tool runs
+
+`permissions` holds allow, ask and deny rules for tool calls, where `*` matches any
+characters and the last matching rule wins. A call that a rule sets to ask goes to
+`onPermission`, which answers allow or deny, with an optional message to the model:
+
+```ts
+const agent = new Agent({
+  model: "anthropic/claude-sonnet-5",
+  tools: [deleteNote],
+  permissions: [{ permission: "delete_note", pattern: "*", action: "ask" }],
+  onPermission: async (request) =>
+    request.toolName === "delete_note"
+      ? { outcome: "deny", message: "Notes are never deleted." }
+      : "allow",
+});
+```
+
+Without `onPermission`, every tool you register is allowed and a rule that asks is denied.
+
+## Structured output
+
+Pass a Zod schema as `output`, and `run` returns a validated `output` along with the text:
+
+```ts
+const Summary = z.object({ title: z.string(), tags: z.array(z.string()) });
+const { output } = await agent.run("Summarize the note we discussed.", { output: Summary });
+console.log(output.title, output.tags);
+```
+
+The model answers by calling a `structured_output` tool. If it never returns a valid value,
+`run` throws a `StructuredOutputError`, whose `result` holds the run's result.
+
+## Resume a session
+
+With a session store, every run is saved under the agent's `sessionId`. Load the saved
+tree and pass it to `resume` to continue the conversation in a new `Agent`:
+
+```ts
+const store = new FileSessionStore({ root: join(homedir(), ".notes-agent", "sessions") });
+const saved = await store.load(sessionId);
+const agent = new Agent({ model: "anthropic/claude-sonnet-5", session: store, sessionId });
+if (saved) agent.resume(saved);
+await agent.run("What did I ask about earlier?");
+```
+
+`store.list()` returns the saved session IDs. The files use mu's
+[session file format](https://github.com/Spandan7724/mu/blob/main/packages/cli/docs/session-format.md).
 
 ## An offline test
 
@@ -88,6 +156,26 @@ application's folder name, such as `.notes-agent`) on `skillRoots`, `loadMarkdow
 sent to the provider; `mcpExtension` takes the `client` name it gives MCP servers.
 
 ## Extensions
+
+Subagents, MCP servers, skills and the rest come as extensions. Register them on an
+`ExtensionHost` and pass the host to the agent:
+
+```ts
+import { Agent, ExtensionHost, skillRoots, skillsExtension } from "@mu-agent/agent";
+
+const extensions = new ExtensionHost();
+await extensions.register(skillsExtension({ roots: skillRoots({ folder: ".notes-agent" }) }));
+const agent = new Agent({ model: "anthropic/claude-sonnet-5", extensions });
+```
+
+| Export | Adds |
+|---|---|
+| `subagentsExtension` | Tools that hand a task to a child agent, in the foreground or the background. |
+| `mcpExtension`, `loadMcpConfig` | Tools from MCP servers, configured in JSON files. |
+| `skillsExtension`, `discoverSkills`, `skillRoots` | Skills: folders with a `SKILL.md` that the model loads when a task needs them. |
+| `loadMarkdownCommands` | Slash commands written as Markdown prompt files. |
+| `shellHooksExtension` | Shell commands that run before or after tool calls, when a prompt is sent, and when a run stops. |
+| `loadExtensions` | Your own extensions, loaded from TypeScript or JavaScript files. |
 
 An extension receives everything it needs in the API passed to its `activate` function:
 register tools, commands and providers there. Do not import your own copy of
