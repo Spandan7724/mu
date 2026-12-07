@@ -27,6 +27,7 @@ jobs:
       - run: bun test --path-ignore-patterns='packages/profiles/browser/**' --path-ignore-patterns='**/browser-*.test.ts'
       - run: bun run purity
       - run: bun run identity
+      - run: bun run docs:links
       - run: bun scripts/sync-version.ts --check
       - run: bun run build
       - run: bun scripts/agent-view-smoke.ts ./dist/mu
