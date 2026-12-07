@@ -4,6 +4,8 @@ import { describe, expect, spyOn, test } from "bun:test";
 import type { AgentEvent, AgentMessage, ToolResultMessage } from "@mu-agent/core";
 import { interruptionMessage, userMessage } from "@mu-agent/core";
 import {
+  BLOCK_CURSOR_OFF,
+  BLOCK_CURSOR_ON,
   FullScreenRenderer,
   InputDecoder,
   type RenderFrame,
@@ -3879,6 +3881,8 @@ describe("full-screen renderer", () => {
         this.row = Math.max(0, this.row - count);
       } else if (command === "B") {
         this.row = Math.min(this.height - 1, this.row + count);
+      } else if (command === "G") {
+        this.column = count - 1;
       } else if (command === "H") {
         const [row = 1, column = 1] = params.split(";").map((part) => Number(part) || 1);
         this.row = row - 1;
@@ -3917,7 +3921,75 @@ describe("full-screen renderer", () => {
     get alternate(): boolean {
       return this.main !== undefined;
     }
+
+    get cursor(): { row: number; column: number } {
+      return { row: this.row, column: this.column };
+    }
   }
+
+  test("the hidden cursor waits at the composer caret, and every paint starts from the bottom", () => {
+    const screen = new VirtualScreen(8);
+    const terminal = new Terminal({
+      write: (data) => screen.write(data),
+      columns: 40,
+      rows: 8,
+      isTty: true,
+    });
+    const renderer = new FullScreenRenderer(terminal, 0);
+    const caret = (text: string) => `  > ${text}${BLOCK_CURSOR_ON} ${BLOCK_CURSOR_OFF}`;
+    const frames: RenderFrame[] = [
+      { transcript: ["one"], managed: [caret("日本"), "footer"], dirtyFrom: 1 },
+      { transcript: ["one"], managed: [caret("日本語"), "footer"], dirtyFrom: 1 },
+      { transcript: ["one", "two"], managed: [caret("x"), "footer"], dirtyFrom: 1 },
+      { transcript: ["one", "two"], managed: [caret("x"), "line", "footer"], dirtyFrom: 2 },
+      { transcript: ["one", "two"], managed: ["working", "footer"], dirtyFrom: 2 },
+      { transcript: ["one", "two", "three"], managed: [caret(""), "footer"], dirtyFrom: 2 },
+    ];
+    for (const frame of frames) {
+      renderer.renderNow(frame);
+      const rows = [...frame.transcript, ...frame.managed].map((row) => stripAnsi(row).trimEnd());
+      expect(screen.lines.slice(0, rows.length).map((row) => row.trimEnd())).toEqual(rows);
+      const caretRow = frame.managed.findIndex((row) => row.includes(BLOCK_CURSOR_ON));
+      const bottom = rows.length - 1;
+      expect(screen.cursor).toEqual(
+        caretRow < 0
+          ? { row: bottom, column: rows[bottom]?.length ?? 0 }
+          : {
+              row: frame.transcript.length + caretRow,
+              column: stringWidth(
+                (frame.managed[caretRow] as string).split(BLOCK_CURSOR_ON)[0] as string,
+              ),
+            },
+      );
+    }
+    renderer.renderNow({ transcript: ["one"], managed: [caret("ab"), "footer"], dirtyFrom: 0 });
+    terminal.write("\r\nafter");
+    expect(screen.lines.slice(0, 3).map((row) => row.trimEnd())).toEqual([
+      "one",
+      "  > ab",
+      "footer",
+    ]);
+    expect(screen.lines[3]).toBe("after");
+  });
+
+  test("leaving the terminal moves the parked cursor back to the end of the frame", () => {
+    const screen = new VirtualScreen(8);
+    const terminal = new Terminal({
+      write: (data) => screen.write(data),
+      columns: 40,
+      rows: 8,
+      isTty: true,
+    });
+    terminal.start();
+    new FullScreenRenderer(terminal, 0).renderNow({
+      transcript: [],
+      managed: [`> a${BLOCK_CURSOR_ON} ${BLOCK_CURSOR_OFF}`, "status"],
+      dirtyFrom: 0,
+    });
+    expect(screen.cursor).toEqual({ row: 0, column: 3 });
+    terminal.restore();
+    expect(screen.cursor).toEqual({ row: 1, column: 6 });
+  });
 
   function setup() {
     const written: string[] = [];

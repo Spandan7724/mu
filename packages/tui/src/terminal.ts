@@ -71,6 +71,13 @@ export class Terminal {
   // Prefix of the error report written when the process dies with the terminal active.
   fatalLabel = "Fatal error";
 
+  // Rows the hidden cursor sits above the main screen's last painted row (at the
+  // composer caret, for input methods). Anything written after a frame must first
+  // move down by this much.
+  parkedRows = 0;
+  // Width of that last row, so leaving the caret returns to where painting ended.
+  parkedReturnColumn = 0;
+
   constructor(private io: TerminalIo = nodeTerminalIo()) {}
 
   get columns(): number {
@@ -134,7 +141,7 @@ export class Terminal {
     this.setAlternateScreen(false);
     // Disable the keyboard protocols before restoring the cursor so a late key
     // release cannot leak an escape sequence onto the restored screen.
-    this.io.write(KEYBOARD_PROTOCOL_OFF + BRACKETED_PASTE_OFF + SHOW_CURSOR);
+    this.io.write(KEYBOARD_PROTOCOL_OFF + BRACKETED_PASTE_OFF + this.unpark() + SHOW_CURSOR);
     this.io.setRawMode?.(false);
     for (const cleanup of this.cleanupHandlers.splice(0)) cleanup();
   }
@@ -155,8 +162,19 @@ export class Terminal {
     this.io.write(BEGIN_SYNC + body + END_SYNC);
   }
 
+  // Raw writes land below the frame, where they always did.
   write(data: string): void {
-    this.io.write(data);
+    this.io.write(this.unpark() + data);
+  }
+
+  private unpark(): string {
+    if (this.parkedRows === 0 || this.alternate) return "";
+    const rows = this.parkedRows;
+    this.parkedRows = 0;
+    // A full last row leaves the cursor waiting to wrap; a new line is the same place.
+    return this.parkedReturnColumn >= this.columns
+      ? `${CURSOR.down(rows)}\r\n`
+      : `${CURSOR.down(rows)}${CURSOR.toColumn(this.parkedReturnColumn + 1)}`;
   }
 
   // OSC 0 updates both the terminal window and tab title. Strip control

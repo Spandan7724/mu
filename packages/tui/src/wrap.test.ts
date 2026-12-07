@@ -13,6 +13,45 @@ import {
 import { charWidth, graphemes, stringWidth, truncateToWidth } from "./width.ts";
 import { terminalRows, wrapLine, wrapText } from "./wrap.ts";
 
+describe("wrapped rows never exceed the width", () => {
+  test("random mixed text, styling and links", () => {
+    const pieces = [
+      "a",
+      "word ",
+      "日本語",
+      "🎉",
+      "👨‍👩‍👧",
+      "é",
+      "\u0301",
+      " ",
+      "〈",
+      "x".repeat(30),
+      "🇯🇵",
+      "\u001b[1m",
+      "\u001b[0m",
+      "\u001b]8;;https://x.y\u0007link\u001b]8;;\u0007",
+    ];
+    let seed = 7;
+    const random = (n: number) => {
+      seed = (seed * 1103515245 + 12345) % 2 ** 31;
+      return seed % n;
+    };
+    for (let sample = 0; sample < 5_000; sample++) {
+      let text = "";
+      for (let index = random(40); index >= 0; index--) text += pieces[random(pieces.length)];
+      const width = 2 + random(40);
+      for (const row of terminalRows([text], width)) {
+        expect([text, width, row, stringWidth(row) <= width]).toEqual([text, width, row, true]);
+      }
+    }
+  });
+
+  test("a word carried after zero-width text still breaks at the width", () => {
+    const rows = wrapText("\u0301 〈a👨‍👩‍👧", 4);
+    expect(rows.map(stringWidth).every((width) => width <= 4)).toBe(true);
+  });
+});
+
 describe("width measurement", () => {
   test("ascii is one cell per character", () => {
     expect(stringWidth("hello")).toBe(5);

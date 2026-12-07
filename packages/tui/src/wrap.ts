@@ -219,6 +219,8 @@ function wrapPlain(line: string, width: number, indent: string): string[] {
         current = carried;
         currentWidth = carried.reduce((sum, t) => sum + graphemeWidth(t.text), 0);
         wordStart = 0;
+        // Text of no width before the space lets the carried word fill the row.
+        if (currentWidth + w > usable) flush();
       } else {
         flush();
       }

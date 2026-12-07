@@ -1,4 +1,6 @@
+import { BLOCK_CURSOR_ON } from "./components.ts";
 import { CURSOR, type Terminal } from "./terminal.ts";
+import { stringWidth } from "./width.ts";
 
 const CLEAR_SCREEN_AND_SCROLLBACK = "\u001b[2J\u001b[H\u001b[3J";
 
@@ -98,10 +100,11 @@ export class FullScreenRenderer {
       return;
     }
 
-    let body: string;
+    // Differential paints start from the frame's last row.
+    let body = CURSOR.down(this.terminal.parkedRows);
     if (previousCount === rowCount) {
       // Same height: nothing moved, so only the rows that differ are rewritten.
-      body = `\r${CURSOR.up(rowCount - 1 - firstChanged)}`;
+      body += `\r${CURSOR.up(rowCount - 1 - firstChanged)}`;
       let at = firstChanged;
       for (let index = firstChanged; index < rowCount; index++) {
         const row = frameRow(frame, index);
@@ -111,16 +114,32 @@ export class FullScreenRenderer {
       }
       body += CURSOR.down(rowCount - 1 - at);
     } else if (firstChanged === previousCount) {
-      body = `\r\n${drawFrom(frame, firstChanged)}`;
+      body += `\r\n${drawFrom(frame, firstChanged)}`;
     } else {
       const moveUp = previousCount - 1 - firstChanged;
-      body = `\r${CURSOR.up(moveUp)}${CURSOR.clearBelow}${drawFrom(frame, firstChanged)}`;
+      body += `\r${CURSOR.up(moveUp)}${CURSOR.clearBelow}${drawFrom(frame, firstChanged)}`;
     }
     this.previous = frame;
     // A shrink leaves blank screen rows below the frame rather than scrolling
     // history back down, so the top only moves once the frame outgrows them.
     this.viewportTop = Math.max(this.viewportTop, rowCount - this.terminal.rows);
-    this.terminal.frame(body);
+    this.terminal.frame(body + this.park(frame));
+  }
+
+  // Input methods open their candidate window at the real cursor, so the hidden
+  // cursor waits at the caret the software cursor draws. Returns the move there.
+  private park(frame: RenderFrame): string {
+    const index = frame.managed.findIndex((row) => row.includes(BLOCK_CURSOR_ON));
+    const up = index < 0 ? 0 : frame.managed.length - 1 - index;
+    if (index < 0 || up >= this.terminal.rows) {
+      this.terminal.parkedRows = 0;
+      return "";
+    }
+    const row = frame.managed[index] as string;
+    const column = stringWidth(row.slice(0, row.indexOf(BLOCK_CURSOR_ON)));
+    this.terminal.parkedRows = up;
+    this.terminal.parkedReturnColumn = stringWidth(frame.managed.at(-1) as string);
+    return `\r${CURSOR.up(up)}${CURSOR.toColumn(column + 1)}`;
   }
 
   // Repaints only changed rows, each at an absolute position: this screen has no
@@ -132,9 +151,14 @@ export class FullScreenRenderer {
     const previous = this.alternateRows;
     this.terminal.setAlternateScreen(true);
     this.alternateRows = rows;
+    const caret = rows.findLastIndex((row) => row.includes(BLOCK_CURSOR_ON));
+    const park =
+      caret < 0
+        ? ""
+        : `\u001b[${caret + 1};${stringWidth((rows[caret] as string).slice(0, (rows[caret] as string).indexOf(BLOCK_CURSOR_ON))) + 1}H`;
     if (!previous || size !== this.alternateSize) {
       this.alternateSize = size;
-      this.terminal.frame(`\u001b[H\u001b[2J${rows.join("\r\n")}`);
+      this.terminal.frame(`\u001b[H\u001b[2J${rows.join("\r\n")}${park}`);
       return;
     }
     let body = "";
@@ -143,7 +167,7 @@ export class FullScreenRenderer {
       if (row === previous[index]) continue;
       body += `\u001b[${index + 1};1H${CURSOR.clearLine}${row ?? ""}`;
     }
-    if (body) this.terminal.frame(body);
+    if (body) this.terminal.frame(body + park);
   }
 
   private leaveAlternate(): void {
@@ -154,7 +178,7 @@ export class FullScreenRenderer {
   private fullRender(frame: RenderFrame): void {
     this.previous = frame;
     this.viewportTop = Math.max(0, frameRowCount(frame) - this.terminal.rows);
-    this.terminal.frame(CLEAR_SCREEN_AND_SCROLLBACK + drawFrom(frame, 0));
+    this.terminal.frame(CLEAR_SCREEN_AND_SCROLLBACK + drawFrom(frame, 0) + this.park(frame));
   }
 
   private cancelPending(): void {
@@ -170,6 +194,7 @@ export class FullScreenRenderer {
     if (this.terminal.isAlternateScreen) this.leaveAlternate();
     this.previous = undefined;
     this.viewportTop = 0;
+    this.terminal.parkedRows = 0;
     this.terminal.frame(CLEAR_SCREEN_AND_SCROLLBACK);
   }
 
