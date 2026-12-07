@@ -19,6 +19,7 @@
     "dist/mu.js",
     "dist/sdk",
     "dist/types",
+    "docs",
     "README.md",
     "LICENSE",
     "NOTICE",

@@ -234,6 +234,59 @@ describe("permission defaults", () => {
     expect(JSON.stringify(reread?.content)).toContain("line 2000");
   });
 
+  test("read and ls reach the documentation folder, write and edit do not, and the prompt names it", async () => {
+    const root = await scratch();
+    const docs = await scratch();
+    await writeFile(join(docs, "README.md"), "# Index\n");
+    await writeFile(join(docs, "mcp.md"), "# MCP servers\n\nAdd servers under mcpServers.\n");
+    const profile = await codingProfile({
+      root,
+      home: root,
+      checkpoints: false,
+      documentation: docs,
+    });
+    const tool = (name: string) => {
+      const found = profile.toolset.find((candidate) => candidate.name === name);
+      if (!found) throw new Error(name);
+      return found;
+    };
+    const signal = new AbortController().signal;
+    const page = join(docs, "mcp.md");
+
+    const read = await tool("read").execute("t1", { path: page }, signal);
+    expect(JSON.stringify(read.content)).toContain("mcpServers");
+    const listed = await tool("ls").execute("t2", { path: docs }, signal);
+    expect(JSON.stringify(listed.content)).toContain("mcp.md");
+    await expect(
+      Promise.resolve(tool("write").execute("t3", { path: page, content: "x" }, signal)),
+    ).rejects.toThrow("outside the folders");
+    await expect(
+      Promise.resolve(
+        tool("edit").execute(
+          "t4",
+          { path: page, edits: [{ oldString: "MCP", newString: "x" }] },
+          signal,
+        ),
+      ),
+    ).rejects.toThrow("outside the folders");
+
+    const prompt = profile
+      .promptFor("anthropic/claude-opus-5", claude)
+      .map((section) => section.text)
+      .join("\n");
+    expect(prompt).toContain(`documentation is in ${docs}`);
+    expect(prompt).toContain("The pages are mcp.md.");
+
+    const plain = await codingProfile({ root, home: root, checkpoints: false });
+    const plainPrompt = plain
+      .promptFor("anthropic/claude-opus-5", claude)
+      .map((section) => section.text)
+      .join("\n");
+    expect(plainPrompt).not.toContain("documentation is in");
+    await profile.runtime?.shutdown?.();
+    await plain.runtime?.shutdown?.();
+  });
+
   test("project config is read from .mu/config.json", async () => {
     const root = await scratch();
     await mkdir(join(root, ".mu"), { recursive: true });

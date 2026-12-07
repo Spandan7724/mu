@@ -89,6 +89,7 @@ For `mu -p`:
 | `~/.mu/skills/` | Your [skills](skills.md) |
 | `~/.mu/extensions/` | Your [extensions](extensions.md) |
 | `~/.mu/browser/` | Browser profiles and downloads |
+| `~/.mu/docs/<version>/` | A copy of these docs, written by native installs so the agent can read them |
 | `.mu/config.json` | Project settings: permission rules, model, instructions, checkpoints, MCP servers |
 | `.mu/config.local.json` | Rules saved by **always allow** in this project |
 

@@ -69,9 +69,9 @@ Put rules in a `permissions` array. Mu reads three files, in this order:
 2. `.mu/config.json`: rules for the project, which you can commit for everyone who works on it.
 3. `.mu/config.local.json`: rules saved by **always allow**. Mu adds this file to `.mu/.gitignore`.
 
-When several rules match a call, the last one wins. A rule in `.mu/config.local.json` therefore overrides the same rule in `.mu/config.json`, and both override `~/.mu/config.json`. A call that no rule or mode allows is asked.
+When several `allow` and `ask` rules match a call, the last one wins, so a rule in `.mu/config.local.json` overrides the same rule in `.mu/config.json`, and both override `~/.mu/config.json`. A call that no rule or mode allows is asked.
 
-A `deny` rule you write applies in every mode, including `yolo`. Use one for commands that must never run without you:
+A `deny` rule you write in any of the three files wins over every `allow`, in every mode, including `yolo`. An **always allow** answer or an `allow` rule in another file can't override it. Use a `deny` rule for commands that must never run:
 
 ```json
 {

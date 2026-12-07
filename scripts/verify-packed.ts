@@ -127,6 +127,13 @@ async function verifyConsumers(dir: string): Promise<void> {
   await run(["bun", tsc, "-p", "tsconfig.bundler.json"], dir);
   console.log("declarations typecheck under nodenext and bundler resolution");
 
+  const docs = join(dir, "node_modules", "@mu-agent", "mu", "docs");
+  check(
+    existsSync(join(docs, "README.md")) && existsSync(join(docs, "permissions.md")),
+    "@mu-agent/mu does not ship its docs folder",
+  );
+  console.log("@mu-agent/mu ships its docs");
+
   const env = { HOME: home, USERPROFILE: home };
   for (const name of layerConsumers) {
     for (const [runtime, cmd] of [

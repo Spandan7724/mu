@@ -35,7 +35,12 @@ import {
   rememberAllow,
   savedPermissions,
 } from "./permissions.ts";
-import { CODING_COUNSEL_PROMPT, CODING_SIDE_BOUNDARY, codingPrompt } from "./prompts.ts";
+import {
+  CODING_COUNSEL_PROMPT,
+  CODING_SIDE_BOUNDARY,
+  codingPrompt,
+  documentationPrompt,
+} from "./prompts.ts";
 import { FileState } from "./state.ts";
 import { bashTool } from "./tools/bash.ts";
 import { editTool, lsTool, readTool, writeTool } from "./tools/files.ts";
@@ -59,6 +64,9 @@ export interface CodingProfileOptions {
   // Where bash saves output too long for a result: a folder used for writing and
   // reading, or the current session's location. Without it bash keeps no file.
   outputFolder?: string | (() => OutputLocation | undefined);
+  // A folder of documentation about the agent itself. read and ls reach it, never the
+  // writing tools, and the prompt says when to consult it.
+  documentation?: string;
 }
 
 export interface CodingProfile extends Profile {
@@ -230,6 +238,9 @@ export async function codingProfile(options: CodingProfileOptions = {}): Promise
   };
   // Tasks a task_output call is waiting on; that call reports the exit itself.
   const waitingOn = new Map<string, number>();
+  const docsFolder = options.documentation ? resolve(options.documentation) : undefined;
+  const documentation = docsFolder ? [docsFolder] : [];
+  const docsSection = docsFolder ? { text: documentationPrompt(docsFolder) } : undefined;
   const outputFolder = options.outputFolder;
   const outputs = new OutputFiles(
     typeof outputFolder === "string"
@@ -244,10 +255,13 @@ export async function codingProfile(options: CodingProfileOptions = {}): Promise
   );
   const toolset: AnyTool[] = [
     // read reaches saved command output; the other file tools do not.
-    readTool({ ...deps, folders: () => [...(options.folders?.() ?? []), ...outputs.readable()] }),
+    readTool({
+      ...deps,
+      folders: () => [...(options.folders?.() ?? []), ...outputs.readable(), ...documentation],
+    }),
     writeTool(deps),
     editTool(deps),
-    lsTool(deps),
+    lsTool({ ...deps, folders: () => [...(options.folders?.() ?? []), ...documentation] }),
     bashTool({
       root,
       processes,
@@ -318,7 +332,9 @@ export async function codingProfile(options: CodingProfileOptions = {}): Promise
   return {
     name: "coding",
     toolset,
-    promptFor: codingPrompt,
+    promptFor: docsSection
+      ? (modelRef, model) => [...codingPrompt(modelRef, model), docsSection]
+      : codingPrompt,
     permissionDefaults: layerPermissions(CODING_PERMISSION_DEFAULTS, configuredPermissions),
     permissionModes: codingPermissionModes(configuredPermissions),
     defaultPermissionMode: "default",

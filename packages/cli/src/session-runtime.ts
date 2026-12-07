@@ -25,6 +25,7 @@ import {
   savedThinkingRequest,
   thinkingCommandChoice,
 } from "./config.ts";
+import { muDocsFolder } from "./docs.ts";
 import { loadBuiltInExtensions } from "./extensions.ts";
 import { resolveFolder, type SessionFolders, sessionFolders } from "./folders.ts";
 import { MU_FOLDER, MU_SUBAGENTS_HEADING } from "./identity.ts";
@@ -123,6 +124,11 @@ async function promptFile(cwd: string, flag: string, file: string): Promise<stri
 // The replacement stands in for the profile's default prompt, so subagents still add
 // their role to it; the addition follows every prompt except recall's, which reads
 // only session history.
+async function documentationOption(): Promise<{ documentation?: string }> {
+  const folder = await muDocsFolder();
+  return folder ? { documentation: folder } : {};
+}
+
 export async function promptOptionsFromFiles(
   cwd: string,
   files: { replace?: string | undefined; append?: string | undefined },
@@ -186,6 +192,7 @@ export async function createCliSessionRuntime(
       ),
       folders: () => folders?.reach() ?? flaggedFolders,
       outputFolder: () => outputFolder?.(),
+      ...(profileName === "coding" ? await documentationOption() : {}),
       ...(options.profileOptions ?? {}),
     });
     for (const diagnostic of profile.diagnostics ?? [])

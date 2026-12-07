@@ -1,3 +1,4 @@
+import { readdirSync } from "node:fs";
 import { inModelFamily, type ModelInfo, type PromptSection } from "@mu-agent/ai";
 
 // Kept small: the profile prompt is the static, cached prefix. Tools bring their own
@@ -41,4 +42,17 @@ export function codingPrompt(_modelRef: string, model: ModelInfo): PromptSection
   if (inModelFamily(model, "gpt", "o")) sections.push({ text: GPT_ADDENDUM.trim() });
   else if (inModelFamily(model, "gemini")) sections.push({ text: GEMINI_ADDENDUM.trim() });
   return sections;
+}
+
+// Fixed for the process, so it stays inside the cached prompt prefix.
+export function documentationPrompt(folder: string): string {
+  let pages: string[] = [];
+  try {
+    pages = readdirSync(folder).filter((name) => name.endsWith(".md") && name !== "README.md");
+  } catch {}
+  const listing = pages.length > 0 ? ` The pages are ${pages.sort().join(", ")}.` : "";
+  return `Mu documentation:
+- mu's own documentation is in ${folder}. Read it only when the user asks about mu itself: installing or updating it, its commands, keys, settings and config files, permissions, providers and models, sessions, checkpoints, subagents, instructions, skills, MCP servers, extensions, headless runs, the SDK or RPC. Don't read it for work on the user's project.
+- README.md in that folder describes each page.${listing}
+- Answer questions about mu from these pages rather than from memory or from how other agents work, and name the page you used. If the pages don't cover the question, say so.`;
 }
