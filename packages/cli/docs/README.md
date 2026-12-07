@@ -37,6 +37,10 @@ New to Mu? Start with the [quickstart](quickstart.md). It installs Mu, connects 
 - [CLI](cli.md): commands, flags, permission modes and exit codes.
 - [Slash commands](slash-commands.md): every command you can type in the app.
 - [Keybindings](keybindings.md): every key in the app.
+- [Configuration files](configuration.md): every key in Mu's config files.
+- [Environment variables](environment.md): the variables Mu reads.
+- [Event types](events.md): the events in `--json` output, RPC mode and the SDK.
+- [Session file format](session-format.md): how sessions are saved on disk.
 
 ## Background
 

@@ -18,9 +18,21 @@ To go back further without losing the later conversation, use `/fork` instead. I
 
 ## What a checkpoint includes
 
-A checkpoint covers files in the workspace whether Git tracks them, ignores them or doesn't know about them yet. It leaves out the repository's `.git` metadata and Mu's own `.mu` folder.
+In a Git repository, a checkpoint includes:
+
+- every file Git tracks
+- untracked files that Git doesn't ignore, up to 2 MiB each
+- files and folders you add with `/track`, even if Git ignores them or they're larger than 2 MiB
+
+It never includes the repository's `.git` folder or Mu's own `.mu` folder. `/undo` neither restores nor deletes files a checkpoint doesn't include, such as a gitignored build folder.
+
+`/track <path>` adds a path to the project's checkpoints from the next prompt, and `/track` alone lists the paths you added. `/untrack <path>` removes one. Mu saves the list as `checkpoints.include` in `.mu/config.json`.
 
 The first checkpoint in a large repository can take a while, because Mu reads every file once. Later checkpoints skip files that haven't changed since the previous one.
+
+### Outside a Git repository
+
+Outside a Git repository, in your home directory, and at the filesystem root, Mu doesn't snapshot the whole folder. It records only the files that its edit and write tools change, so `/undo` can't revert changes made by shell commands or subagents there. Mu shows a notice when this applies. Run `git init` to make every change undoable.
 
 ## Turn checkpoints off
 

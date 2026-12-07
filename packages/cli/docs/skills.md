@@ -51,6 +51,6 @@ Your message shows only what you typed. The skill's instructions go to the model
 | `manual` | Only you can run it. The model doesn't see it. |
 | `off` | Mu ignores it. |
 
-Mu saves these choices by skill name in `~/.mu/config.json`.
+Mu saves these choices by skill name in `~/.mu/config.json`. A skill you haven't set is `on`, unless its frontmatter has `disable-model-invocation: true`, which makes it `manual`.
 
 A skill's `allowed-tools` frontmatter is shown in `/skills`, but it doesn't grant any permission. The skill's commands go through the normal [permission checks](permissions.md).

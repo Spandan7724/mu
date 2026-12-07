@@ -84,13 +84,15 @@ Put a `browser` object in `~/.mu/config.json` to change the defaults. Command-li
 | `cdpUrl` | DevTools endpoint to connect to. |
 | `channel` | Which installed browser to launch: `"chrome"`, `"chromium"`, `"brave"` or `"edge"`. |
 | `executable` | Path to the browser binary, if Mu doesn't find it. |
+| `args` | Extra command-line flags for a browser Mu launches, such as `["--proxy-server=host:port"]`. |
 | `headless` | `true` to run without a window. |
 | `keepOpen` | Keep the browser open after Mu exits. Defaults to `true` for a visible window and `false` for a headless one. |
 | `vision` | `"auto"`, `"on"` or `"off"`. Whether the agent sends screenshots to the model. `"auto"` sends them only to models that accept images. |
-| `viewport` | Page size, such as `{ "width": 1280, "height": 800 }`. |
+| `viewport` | Page size. Defaults to `{ "width": 1280, "height": 800 }`. |
 | `downloadsDir` | Where downloads go. Defaults to `~/.mu/browser/downloads`. |
 | `allowedHosts` | If set, the agent can open only these hosts. |
 | `blockedHosts` | Hosts the agent can't open. |
+| `workspace` | The folder the coding agent works in when the browser agent hands it a task. Defaults to the folder you started Mu in. |
 
 `allowedHosts` and `blockedHosts` apply in every permission mode, including `autonomous`.
 

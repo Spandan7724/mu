@@ -33,6 +33,8 @@ Type `/` at the start of an empty composer to open the command menu. `/help` lis
 | `/undo [n]` | Revert the last `n` prompts: files and conversation together. |
 | `/redo` | Re-apply the most recent undo. |
 | `/diff` | Show everything this session changed in the workspace. |
+| `/track [path]` | Include an ignored or large file or folder in checkpoints, or list the paths you added. |
+| `/untrack <path>` | Stop including a path added with `/track`. |
 | `/instructions [reload]` | Show the loaded instruction files, or reload them. |
 | `/reload` | Reload instruction files. |
 | `/subagents` | List subagents and the models they run on, and change a subagent's model or level. |
