@@ -312,7 +312,12 @@ jobs:
           prefix="$RUNNER_TEMP/layer-registry-smoke"
           mkdir -p "$prefix"
           echo '{"type":"module","private":true}' > "$prefix/package.json"
-          npm install --prefix "$prefix" "${{ matrix.package }}@${{ steps.registry.outputs.version }}" --prefer-online
+          # The tarball can 404 for minutes after the metadata is visible.
+          for attempt in $(seq 1 30); do
+            npm install --prefix "$prefix" "${{ matrix.package }}@${{ steps.registry.outputs.version }}" --prefer-online && break
+            [ "$attempt" -eq 30 ] && exit 1
+            sleep 20
+          done
           cd "$prefix" && node --input-type=module -e "await import('${{ matrix.package }}')"
 
   publish-npm:
@@ -389,5 +394,10 @@ jobs:
         shell: bash
         run: |
           prefix="$RUNNER_TEMP/mu-registry-smoke"
-          npm install --prefix "$prefix" "@mu-agent/mu@${{ steps.registry.outputs.version }}" --prefer-online
+          # The tarball can 404 for minutes after the metadata is visible.
+          for attempt in $(seq 1 30); do
+            npm install --prefix "$prefix" "@mu-agent/mu@${{ steps.registry.outputs.version }}" --prefer-online && break
+            [ "$attempt" -eq 30 ] && exit 1
+            sleep 20
+          done
           "$prefix/node_modules/.bin/mu" --version
