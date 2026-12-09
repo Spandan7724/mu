@@ -94,6 +94,15 @@ export function startFixtureSite(): FixtureSite {
         { status: 403, headers: { "content-type": "text/html; charset=utf-8" } },
       );
     }
+    if (path === "/recaptcha/demo") {
+      // A CAPTCHA demo that submits to its own address, like Google's reCAPTCHA demo.
+      if (request.method === "POST") {
+        return html("<title>reCAPTCHA demo</title><p>Verification Success... Hooray!</p>");
+      }
+      return html(
+        `<title>reCAPTCHA demo</title><form method="post"><iframe title="reCAPTCHA" src="${crossOrigin}/captcha-widget" width="304" height="78"></iframe><button>Submit</button></form>`,
+      );
+    }
     if (path === "/redirect") {
       return Response.redirect(url.searchParams.get("to") ?? "/", 302);
     }

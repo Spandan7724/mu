@@ -24,13 +24,17 @@ function stillHandingOff(url: string): boolean {
   }
 }
 
-// What stands in the user's way on the page itself (a sign-in pop-up),
+// What stands in the user's way on the page itself (a sign-in pop-up, a CAPTCHA),
 // for checks that never change the address. `present` resolves undefined when the
-// page cannot be asked.
+// page cannot be asked. `challenge` marks a CAPTCHA-style check, which is finished in
+// place even on an address that names a check.
 export interface Blocker {
   what: string;
   present: () => Promise<boolean | undefined>;
+  challenge?: boolean;
 }
+
+const CHECK_FRAME = "/captcha|challenge|turnstile|arkose|verif/i";
 
 // Visible dialogs, password fields and CAPTCHA/challenge frames.
 const BLOCKERS = `(() => {
@@ -42,7 +46,7 @@ const BLOCKERS = `(() => {
     return Array.prototype.filter.call(document.querySelectorAll(selector), shown).length;
   };
   var frames = Array.prototype.filter.call(document.querySelectorAll("iframe"), function (frame) {
-    return shown(frame) && /captcha|challenge|turnstile|arkose|verif/i.test((frame.src || "") + " " + (frame.title || ""));
+    return shown(frame) && ${CHECK_FRAME}.test((frame.src || "") + " " + (frame.title || ""));
   }).length;
   return {
     dialogs: count("dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true]"),
@@ -56,6 +60,13 @@ interface BlockerCounts {
   passwords: number;
   frames: number;
 }
+
+// The element is a check frame, holds one, or sits inside one.
+const IN_CHECK = `function () {
+  var re = ${CHECK_FRAME};
+  var check = function (f) { return f.tagName === "IFRAME" && re.test((f.src || "") + " " + (f.title || "")); };
+  return (window !== window.top && re.test(location.href)) || check(this) || Array.prototype.some.call(this.querySelectorAll("iframe"), check);
+}`;
 
 const PROBE_MS = 2_000;
 
@@ -79,27 +90,38 @@ export async function pageBlocker(
 ): Promise<Blocker | undefined> {
   if (ref) {
     const label = tab.refs.label(ref);
-    const present = async () => {
+    const ask = async (functionDeclaration: string) => {
       // A reload or a new document takes the element with it.
       const target = await resolveRef(tab, ref).catch(() => undefined);
       if (!target) return false;
       const reply = await target.session
         .send(
           "Runtime.callFunctionOn",
-          {
-            objectId: target.objectId,
-            functionDeclaration:
-              "function () { var r = this.getBoundingClientRect(); return this.isConnected && r.width > 0 && r.height > 0 && this.checkVisibility({ visibilityProperty: true, opacityProperty: true }); }",
-            returnByValue: true,
-          },
+          { objectId: target.objectId, functionDeclaration, returnByValue: true },
           { timeoutMs: PROBE_MS },
         )
         .catch((error: unknown) => (isCdpError(error, "stale-node") ? null : undefined));
       if (reply === null) return false;
       return reply === undefined ? undefined : reply.result.value === true;
     };
+    const present = () =>
+      ask(
+        "function () { var r = this.getBoundingClientRect(); return this.isConnected && r.width > 0 && r.height > 0 && this.checkVisibility({ visibilityProperty: true, opacityProperty: true }); }",
+      );
     // Not shown yet (still fading in): what the page shows instead is watched.
-    if (await present()) return { what: label, present };
+    if (await present()) {
+      if (!(await ask(IN_CHECK))) return { what: label, present };
+      // A failed check reloads with a new widget, which the old ref does not reach.
+      return {
+        what: label,
+        challenge: true,
+        present: async () => {
+          const [own, now] = await Promise.all([present(), countBlockers(tab)]);
+          if (own || (now && now.frames > 0)) return true;
+          return own === false && now ? false : undefined;
+        },
+      };
+    }
   }
   const start = await countBlockers(tab, signal);
   if (!start) return undefined;
@@ -108,6 +130,7 @@ export async function pageBlocker(
   const names = { dialogs: "dialog", passwords: "password field", frames: "check frame" };
   return {
     what: `the ${kinds.map((kind) => names[kind]).join(" and ")} on the page`,
+    challenge: kinds.length === 1 && kinds[0] === "frames",
     present: async () => {
       const now = await countBlockers(tab);
       return now ? kinds.some((kind) => now[kind] > 0) : undefined;
@@ -166,8 +189,9 @@ export class Handoffs {
       }
       stable = 0;
       // A multi-step sign-in drops its password field at the code step: while the
-      // address still says sign-in or check, only leaving it counts.
-      if (!blocker || probing || stillHandingOff(url)) return;
+      // address still says sign-in or check, only leaving it counts. A CAPTCHA is
+      // done once it is gone, whatever the address says.
+      if (!blocker || probing || (stillHandingOff(url) && !blocker.challenge)) return;
       probing = true;
       void blocker
         .present()
