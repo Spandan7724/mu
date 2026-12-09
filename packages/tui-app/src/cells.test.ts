@@ -1042,6 +1042,21 @@ describe("components", () => {
     expect(rendered[5]).toContain("\u001b[38;2;165;200;240mbun test\u001b[0m");
   });
 
+  test("markdown puts a table cell's closing citations on their own line in the cell", () => {
+    const rows = visible(
+      renderMarkdown(
+        "| Package | Owns |\n| --- | --- |\n| core | The loop. `core/loop.ts:350`, `core/loop.ts:400` |",
+        60,
+        "none",
+      ),
+    );
+
+    expect(rows.slice(3, 5)).toEqual([
+      "│ core    │ The loop.                │",
+      "│         │ ↳ core/loop.ts:350, :400 │",
+    ]);
+  });
+
   test("markdown leaves code that only ends a paragraph alone", () => {
     expect(visible(renderMarkdown("Install it with `bun add zod`", 80, "none"))).toEqual([
       "Install it with bun add zod",

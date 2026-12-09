@@ -97,11 +97,7 @@ export function userCell(
 export function agentCell(text: string, ctx: RenderContext): string[] {
   const label = `${accent(AGENT_LABEL, ctx.depth)}  `;
   // One margin short of the edge: a row reaching the last column copies joined to the next.
-  const rendered = renderMarkdown(
-    text,
-    body(ctx) - AGENT_INDENT.length - MARGIN.length,
-    ctx.depth,
-  );
+  const rendered = renderMarkdown(text, body(ctx) - AGENT_INDENT.length - MARGIN.length, ctx.depth);
   return rendered.map((line, i) =>
     i === 0 ? MARGIN + label + line : line.length === 0 ? "" : MARGIN + AGENT_INDENT + line,
   );
