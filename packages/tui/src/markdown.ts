@@ -53,11 +53,10 @@ function splitCitations(text: string): { body: string; citations?: string } {
 }
 
 function citationRows(citations: string, width: number, indent: string, depth: ColorDepth) {
-  return wrapLine(
-    styleText(`↳ ${citations}`, { dim: true }, depth),
-    Math.max(1, width - indent.length),
-    "  ",
-  ).map((row) => indent + row);
+  return wrapLine(citations, Math.max(1, width - indent.length - 2)).map(
+    (row, index) =>
+      `${indent}${styleText(`${index === 0 ? "↳" : " "} ${row}`, { dim: true }, depth)}`,
+  );
 }
 
 function mergeStyle(base: Style, addition: Style): Style {
@@ -240,6 +239,10 @@ function stackedTable(rows: TableRow[], columns: number, width: number, depth: C
 // A rounded box with a rule between rows: once cells wrap, the rules are what tell
 // one row from the next.
 function renderTable(rows: TableRow[], width: number, depth: ColorDepth): string[] {
+  // Body cells end their text and put closing citations on a `↳` line, as paragraphs do.
+  const split = rows.map((row, rowIndex) =>
+    row.cells.map((cell) => (rowIndex === 0 ? { body: cell } : splitCitations(cell))),
+  );
   const columns = Math.max(...rows.map((row) => row.cells.length));
   // Each column costs a border and a space either side of its text, plus the closing border.
   const chrome = columns * 3 + 1;
@@ -247,7 +250,13 @@ function renderTable(rows: TableRow[], width: number, depth: ColorDepth): string
   const widths = Array.from({ length: columns }, (_, column) =>
     Math.max(
       minimumCellWidth,
-      ...rows.map((row) => stringWidth(visibleInlineText(row.cells[column] ?? ""))),
+      ...split.map((cells) => {
+        const cell = cells[column];
+        return Math.max(
+          stringWidth(visibleInlineText(cell?.body ?? "")),
+          cell?.citations ? stringWidth(`↳ ${cell.citations}`) : 0,
+        );
+      }),
     ),
   );
   const floor = widths.reduce(
@@ -290,12 +299,16 @@ function renderTable(rows: TableRow[], width: number, depth: ColorDepth): string
     );
   const bar = styleText("│", { dim: true }, depth);
   const out = [rule("╭", "┬", "╮")];
-  rows.forEach((row, rowIndex) => {
+  split.forEach((cellsOfRow, rowIndex) => {
     if (rowIndex > 0) out.push(rule("├", "┼", "┤"));
     const base: Style = rowIndex === 0 ? { bold: true, heading: true } : {};
-    const cells = Array.from({ length: columns }, (_, column) =>
-      wrapLine(renderInline(row.cells[column] ?? "", depth, base), widths[column] ?? 1),
-    );
+    const cells = Array.from({ length: columns }, (_, column) => {
+      const cell = cellsOfRow[column];
+      const lines = wrapLine(renderInline(cell?.body ?? "", depth, base), widths[column] ?? 1);
+      return cell?.citations
+        ? [...lines, ...citationRows(cell.citations, widths[column] ?? 1, "", depth)]
+        : lines;
+    });
     const height = Math.max(...cells.map((lines) => lines.length));
     for (let line = 0; line < height; line++) {
       const text = cells.map((lines, column) => {
