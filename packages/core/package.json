@@ -1,6 +1,6 @@
 {
   "name": "@mu-agent/core",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "The agent loop, events, tools, permissions, sessions and compaction",
   "type": "module",
   "license": "Apache-2.0",

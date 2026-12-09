@@ -1,11 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 — 2026-12-09
+
+### CLI and terminal UI
+
+- `/copy` copies the last answer as Markdown.
+- Markdown tables wrap long cells and stack rows in narrow terminals. Boxed tables
+  retain their row breaks when copied from Ghostty. Inline code and file citations
+  are easier to distinguish.
+- Live thinking takes one row; completed thinking remains available in Ctrl+O review.
+- Browser hand-off can resume after you solve a CAPTCHA without leaving the page.
+- On Windows, shell commands prefer `pwsh` when available, preserve native exit codes,
+  and use UTF-8. Shell hooks run in PowerShell.
+- `/resume` and opening a fork show the session's context use again instead of 0.0%.
+
+### `@mu-agent/agent`
 
 - `@mu-agent/agent` takes `zod` as a peer dependency (`^4.4.3`) and uses your project's
   copy. With 0.4.0, `npm install @mu-agent/agent zod` installed a second zod, and tools
   defined with it failed to typecheck.
-- `/resume` and opening a fork show the session's context use again instead of 0.0%.
 
 ## 0.4.0 — 2026-12-09
 
