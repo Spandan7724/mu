@@ -86,6 +86,7 @@ user's repository.
 | `/resume`, `/new`, `/rename` | Open, create, or name conversations |
 | `/compact [focus]` | Compact the active model context |
 | `/undo`, `/redo`, `/fork`, `/diff` | Navigate the session and workspace history |
+| `/copy` | Copy the last answer to the clipboard as Markdown |
 | `/export [path.md]` | Export the complete active branch |
 | `/btw [question]` | Open an ephemeral read-only side conversation |
 | `/skills` | List skills and set each on, manual or off |

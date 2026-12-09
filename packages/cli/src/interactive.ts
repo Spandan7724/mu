@@ -70,6 +70,7 @@ import {
 import cliPackage from "../package.json";
 import { SessionBusyError } from "./agent-view-store.ts";
 import type { ParsedArgs } from "./args.ts";
+import { copyToClipboard, runWithInput } from "./clipboard.ts";
 import {
   applySavedThinking,
   loadUserConfig,
@@ -86,6 +87,7 @@ import {
   thinkingCommandChoice,
   userConfigPath,
 } from "./config.ts";
+import { copyCommand } from "./copy-command.ts";
 import { isCostReport, renderCostCommand } from "./cost-command.ts";
 import { transcriptExportCommand } from "./export-command.ts";
 import { FileMentions } from "./file-mentions.ts";
@@ -1137,6 +1139,18 @@ export async function runInteractive(
             now,
           })
         ).displayPath,
+    }),
+  );
+  commands.register(
+    copyCommand({
+      getSession: () => activeAgent().session,
+      copy: (text) =>
+        copyToClipboard(text, {
+          env: process.env,
+          platform: process.platform,
+          run: runWithInput,
+          writeTerminal: (data) => terminal.write(data),
+        }),
     }),
   );
   const sideAccess = profile?.sideAccess;

@@ -20,6 +20,7 @@ Type `/` at the start of an empty composer to open the command menu. `/help` lis
 | `/new` | Start a new session. |
 | `/btw [question]` | Open a side conversation that isn't saved. |
 | `/add-dir [path]` | Let the file tools reach another folder for this session, or list the folders. |
+| `/copy` | Copy the last answer to the clipboard as Markdown, so tables paste as real tables. |
 | `/export [path]` | Save the conversation as Markdown. |
 | `/cost` | Show cost by source and model, and what fills the context. |
 | `/skills` | List skills and turn each one on, to manual or off. |
