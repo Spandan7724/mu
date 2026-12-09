@@ -80,7 +80,8 @@ console.log(wrapText("one two three four five", 9)); // ["one two", "three", "fo
 
 `renderMarkdown` handles headings, lists, quotes, tables, links and fenced code with
 syntax highlighting, and strips control sequences from the text it is given, so it is safe
-for model output. Widths follow Unicode's East Asian Width table and count emoji and
+for model output. Tables are drawn boxed and wrap long cells. Inline `path:line` code spans
+are dimmed, and a run of them ending a paragraph moves to a dim `↳` line beneath it. Widths follow Unicode's East Asian Width table and count emoji and
 combining marks the way terminals draw them.
 
 ## Colours and styles

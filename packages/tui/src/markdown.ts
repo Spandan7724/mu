@@ -26,6 +26,40 @@ const INLINE_PATTERNS = [
   /<(https?:\/\/[^>\s]+)>/,
 ] as const;
 
+// A `path:line` code span is evidence for a claim, not part of it.
+const CITATION = /^[\w@.~/-]*[\w-]\.\w+:\d+(?:[-–]\d+)?(?::\d+)?$/;
+const CITATION_SPAN = /`([^`\s]+)`/g;
+const TRAILING_CITATIONS = /\s*\(?((?:`[^`\s]+`\s*,?\s*)+)\)?(\.?)\s*$/;
+
+// Splits the citations ending a paragraph or item from its text, grouped per file in
+// first-cited order: `a.ts:1, :9 · b.ts:4`.
+function splitCitations(text: string): { body: string; citations?: string } {
+  const run = TRAILING_CITATIONS.exec(text);
+  if (!run || run.index === 0) return { body: text };
+  const spans = [...(run[1] ?? "").matchAll(CITATION_SPAN)].map((match) => match[1] ?? "");
+  if (spans.length === 0 || !spans.every((span) => CITATION.test(span))) return { body: text };
+  const files = new Map<string, string[]>();
+  for (const span of spans) {
+    const at = span.search(/:\d/);
+    const file = span.slice(0, at);
+    files.set(file, [...(files.get(file) ?? []), span.slice(at + 1)]);
+  }
+  let body = text.slice(0, run.index);
+  if (run[2] && !/[.!?:;]$/.test(body)) body += ".";
+  return {
+    body,
+    citations: [...files].map(([file, lines]) => `${file}:${lines.join(", :")}`).join(" · "),
+  };
+}
+
+function citationRows(citations: string, width: number, indent: string, depth: ColorDepth) {
+  return wrapLine(
+    styleText(`↳ ${citations}`, { dim: true }, depth),
+    Math.max(1, width - indent.length),
+    "  ",
+  ).map((row) => indent + row);
+}
+
 function mergeStyle(base: Style, addition: Style): Style {
   const changesColor =
     addition.accent ||
@@ -34,6 +68,7 @@ function mergeStyle(base: Style, addition: Style): Style {
     addition.heading ||
     addition.link ||
     addition.code ||
+    addition.inlineCode ||
     addition.codeAccent ||
     addition.syntax !== undefined;
   const { syntax: _syntax, ...baseWithoutSyntax } = base;
@@ -47,6 +82,7 @@ function mergeStyle(base: Style, addition: Style): Style {
           heading: false,
           link: false,
           code: false,
+          inlineCode: false,
           codeAccent: false,
         }
       : {}),
@@ -69,11 +105,15 @@ function earliestInlineMatch(
     const content = match[1] ?? "";
     switch (patternIndex) {
       case 0:
-        rendered = styleText(content, mergeStyle(base, { code: true }), depth);
+        rendered = styleText(
+          content,
+          CITATION.test(content) ? { dim: true } : mergeStyle(base, { inlineCode: true }),
+          depth,
+        );
         break;
       case 1: {
         const url = match[2] ?? "";
-        rendered = `${styleText("image", mergeStyle(base, { code: true }), depth)}${styleText(
+        rendered = `${styleText("image", mergeStyle(base, { inlineCode: true }), depth)}${styleText(
           `: ${content} (${url})`,
           mergeStyle(base, { dim: true, link: true }),
           depth,
@@ -197,9 +237,12 @@ function stackedTable(rows: TableRow[], columns: number, width: number, depth: C
   return out;
 }
 
+// A rounded box with a rule between rows: once cells wrap, the rules are what tell
+// one row from the next.
 function renderTable(rows: TableRow[], width: number, depth: ColorDepth): string[] {
   const columns = Math.max(...rows.map((row) => row.cells.length));
-  const separatorWidth = Math.max(0, columns - 1) * 3;
+  // Each column costs a border and a space either side of its text, plus the closing border.
+  const chrome = columns * 3 + 1;
   const minimumCellWidth = 3;
   const widths = Array.from({ length: columns }, (_, column) =>
     Math.max(
@@ -209,11 +252,11 @@ function renderTable(rows: TableRow[], width: number, depth: ColorDepth): string
   );
   const floor = widths.reduce(
     (sum, cellWidth) => sum + Math.min(cellWidth, MIN_WRAPPED_CELL_WIDTH),
-    separatorWidth,
+    chrome,
   );
   if (floor > width) return stackedTable(rows, columns, width, depth);
 
-  const cellBudget = width - separatorWidth;
+  const cellBudget = width - chrome;
   if (widths.reduce((sum, cellWidth) => sum + cellWidth, 0) > cellBudget) {
     // The largest cap that fits: narrow columns keep their natural width and
     // only the wide ones wrap.
@@ -239,23 +282,31 @@ function renderTable(rows: TableRow[], width: number, depth: ColorDepth): string
     }
   }
 
-  const separator = styleText(" │ ", { dim: true }, depth);
-  return rows.flatMap((row, rowIndex) => {
+  const rule = (left: string, middle: string, right: string) =>
+    styleText(
+      left + widths.map((cellWidth) => "─".repeat(cellWidth + 2)).join(middle) + right,
+      { dim: true },
+      depth,
+    );
+  const bar = styleText("│", { dim: true }, depth);
+  const out = [rule("╭", "┬", "╮")];
+  rows.forEach((row, rowIndex) => {
+    if (rowIndex > 0) out.push(rule("├", "┼", "┤"));
     const base: Style = rowIndex === 0 ? { bold: true, heading: true } : {};
     const cells = Array.from({ length: columns }, (_, column) =>
       wrapLine(renderInline(row.cells[column] ?? "", depth, base), widths[column] ?? 1),
     );
     const height = Math.max(...cells.map((lines) => lines.length));
-    return Array.from({ length: height }, (_, line) =>
-      cells
-        .map((lines, column) => {
-          const text = lines[line] ?? "";
-          return text + " ".repeat(Math.max(0, (widths[column] ?? 0) - stringWidth(text)));
-        })
-        .join(separator)
-        .trimEnd(),
-    );
+    for (let line = 0; line < height; line++) {
+      const text = cells.map((lines, column) => {
+        const cell = lines[line] ?? "";
+        return ` ${cell}${" ".repeat(Math.max(0, (widths[column] ?? 0) - stringWidth(cell)))} `;
+      });
+      out.push(bar + text.join(bar) + bar);
+    }
   });
+  out.push(rule("╰", "┴", "╯"));
+  return out;
 }
 
 function renderParagraph(
@@ -420,7 +471,11 @@ export function renderMarkdown(text: string, width: number, depth: ColorDepth): 
         ...memoBlock("list", raw, width, depth, () => {
           const prefix = `${indent}${styleText(renderedMarker, markerStyle, depth)} `;
           const continuation = " ".repeat(stringWidth(prefix));
-          return wrapLine(prefix + renderInline(content, depth), width, continuation);
+          const { body, citations } = splitCitations(content);
+          const rows = wrapLine(prefix + renderInline(body, depth), width, continuation);
+          return citations
+            ? [...rows, ...citationRows(citations, width, continuation, depth)]
+            : rows;
         }),
       );
       index++;
@@ -448,9 +503,11 @@ export function renderMarkdown(text: string, width: number, depth: ColorDepth): 
       index++;
     }
     out.push(
-      ...memoBlock("paragraph", paragraph.join("\n"), width, depth, () =>
-        renderParagraph(paragraph, width, depth),
-      ),
+      ...memoBlock("paragraph", paragraph.join("\n"), width, depth, () => {
+        const { body, citations } = splitCitations(paragraph.join(" ").trim());
+        const rows = renderParagraph([body], width, depth);
+        return citations ? [...rows, ...citationRows(citations, width, "", depth)] : rows;
+      }),
     );
   }
 

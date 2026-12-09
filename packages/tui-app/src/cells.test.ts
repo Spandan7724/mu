@@ -107,11 +107,11 @@ describe("transcript cells (golden lines)", () => {
     // Rendered markdown is cached; the light palette must not reuse dark rows.
     setTerminalBackground(undefined);
     expect(agentCell("run `bun test`", { ...plain, depth: "truecolor" }).join("")).toContain(
-      "\u001b[38;2;212;212;212m",
+      "\u001b[38;2;165;200;240m",
     );
     setTerminalBackground([250, 250, 250]);
     expect(agentCell("run `bun test`", { ...plain, depth: "truecolor" }).join("")).toContain(
-      "\u001b[38;2;64;64;64m",
+      "\u001b[38;2;40;80;130m",
     );
     const ansi16 = sample("ansi16");
     setTerminalBackground(undefined);
@@ -966,8 +966,13 @@ describe("components", () => {
     );
     expect(lines).toContain("  quoted text");
     expect(lines).toContain("✓ shipped");
-    expect(lines).toContain("name  │ value");
-    expect(lines).toContain("alpha │ beta");
+    expect(lines.slice(-5)).toEqual([
+      "╭───────┬───────╮",
+      "│ name  │ value │",
+      "├───────┼───────┤",
+      "│ alpha │ beta  │",
+      "╰───────┴───────╯",
+    ]);
     expect(lines.join("\n")).toContain("docs (https://example.com)");
   });
 
@@ -986,21 +991,53 @@ describe("components", () => {
   test("markdown wraps long table cells instead of truncating them", () => {
     const description =
       "The agent loop, message conversion, permission evaluation, session tree, compaction, and extension contracts.";
-    const lines = renderMarkdown(
-      `| Package | What it owns |\n| --- | --- |\n| packages/core | ${description} |\n| packages/ai | Providers. |`,
-      50,
-      "truecolor",
+    const rows = visible(
+      renderMarkdown(
+        `| Package | What it owns |\n| --- | --- |\n| packages/core | ${description} |\n| packages/ai | Providers. |`,
+        50,
+        "truecolor",
+      ),
     );
-    const rows = lines.map(stripAnsi);
 
-    expect(rows.every((row) => stringWidth(row) <= 50)).toBe(true);
+    expect(rows.every((row) => stringWidth(row) === 50)).toBe(true);
     expect(rows.some((row) => row.includes("…"))).toBe(false);
-    expect(rows[0]).toBe("Package       │ What it owns");
-    expect(rows[1]?.startsWith("packages/core │ The agent loop")).toBe(true);
-    expect(rows[2]?.startsWith("              │ ")).toBe(true);
-    const second = rows.map((row) => row.slice(16).trim()).slice(1, -1);
-    expect(second.join(" ")).toBe(description);
-    expect(rows.at(-1)).toBe("packages/ai   │ Providers.");
+    expect(rows[1]).toBe(`│ Package       │ What it owns${" ".repeat(19)}│`);
+    expect(rows[3]?.startsWith("│ packages/core │ The agent loop")).toBe(true);
+    expect(rows[4]?.startsWith("│               │ ")).toBe(true);
+    const wrapped = rows.slice(3, -3).map((row) => row.slice(18, -1).trim());
+    expect(wrapped.join(" ")).toBe(description);
+    expect(rows.at(-3)).toBe(`├${"─".repeat(15)}┼${"─".repeat(32)}┤`);
+    expect(rows.at(-2)).toBe(`│ packages/ai   │ Providers.${" ".repeat(21)}│`);
+  });
+
+  test("markdown moves a paragraph's closing citations to a dim row, grouped per file", () => {
+    const source = [
+      "1. **Gate.** The loop checks a tool. `core/loop.ts:645`, `core/loop.ts:700`, `agent/gate.ts:12`",
+      "2. Rules are evaluated last match wins (`core/permission.ts:120`).",
+      "",
+      "See `core/session.ts:419` for the tree and run `bun test`. `agent/store.ts:139`",
+    ].join("\n");
+    const rendered = renderMarkdown(source, 80, "truecolor");
+
+    expect(visible(rendered)).toEqual([
+      "1. Gate. The loop checks a tool.",
+      "   ↳ core/loop.ts:645, :700 · agent/gate.ts:12",
+      "2. Rules are evaluated last match wins.",
+      "   ↳ core/permission.ts:120",
+      "",
+      "See core/session.ts:419 for the tree and run bun test.",
+      "↳ agent/store.ts:139",
+    ]);
+    expect(rendered[1]).toBe("   \u001b[2m↳ core/loop.ts:645, :700 · agent/gate.ts:12\u001b[0m");
+    expect(rendered[5]).toContain("\u001b[2mcore/session.ts:419\u001b[0m");
+    expect(rendered[5]).toContain("\u001b[38;2;165;200;240mbun test\u001b[0m");
+  });
+
+  test("markdown leaves code that only ends a paragraph alone", () => {
+    expect(visible(renderMarkdown("Install it with `bun add zod`", 80, "none"))).toEqual([
+      "Install it with bun add zod",
+    ]);
+    expect(visible(renderMarkdown("`src/a.ts:1`", 80, "none"))).toEqual(["src/a.ts:1"]);
   });
 
   test("markdown stacks a table too narrow for its columns under its headers", () => {
