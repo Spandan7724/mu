@@ -21,6 +21,7 @@ import {
   registerDeclaredRenderers,
   renderCheckpointCommand,
   renderDiffCommand,
+  showSessionInFooter,
   startNewInteractiveSession,
   thinkingCommandChoice,
 } from "./interactive.ts";
@@ -131,12 +132,34 @@ test("a resumed session reports its restored context before any message is sent"
       onExit: () => {},
     },
   });
-  app.handleEvent({
-    type: "usage_updated",
-    sessionTotals: agent.usage,
-    contextTokens: agent.contextTokens,
-    contextPercent: agent.contextPercent,
+  showSessionInFooter(agent, app);
+
+  const footer = app.renderBottom().map(stripAnsi).join(" ");
+  expect(footer).toMatch(/[1-9]\d*\.\d%|0\.[1-9]%/);
+});
+
+test("/resume keeps the restored context when the agent's usage event came first", async () => {
+  const store = new MemorySessionStore();
+  const source = new Agent({ session: store });
+  source.session.appendMessage(userMessage("a".repeat(8000)));
+  await store.save(source.sessionId, source.session);
+  const agent = new Agent({ session: store });
+  const app = new App({
+    width: 80,
+    height: 24,
+    depth: "none",
+    model: agent.modelRef,
+    contextWindow: agent.contextWindow,
+    callbacks: { onSubmit: () => {}, onAbort: () => {}, onExit: () => {} },
   });
+  agent.subscribe((event) => {
+    app.handleEvent(event);
+  });
+  const tree = await store.load(source.sessionId);
+  if (!tree) throw new Error("the session was not saved");
+  agent.resume(tree);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  showSessionInFooter(agent, app);
 
   const footer = app.renderBottom().map(stripAnsi).join(" ");
   expect(footer).toMatch(/[1-9]\d*\.\d%|0\.[1-9]%/);

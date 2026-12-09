@@ -260,6 +260,31 @@ function ownerConflict(
   }
 }
 
+// app.setModel zeroes the footer's context, so the session's restored usage is handed over
+// after it: the agent's own usage event for a resume may already have been delivered.
+export function showSessionInFooter(
+  agent: Pick<
+    Agent,
+    | "modelRef"
+    | "contextWindow"
+    | "thinking"
+    | "thinkingLevels"
+    | "usage"
+    | "contextTokens"
+    | "contextPercent"
+  >,
+  app: Pick<App, "setModel" | "setThinking" | "handleEvent">,
+): void {
+  app.setModel(agent.modelRef, agent.contextWindow);
+  app.setThinking(agent.thinking, agent.thinkingLevels);
+  app.handleEvent({
+    type: "usage_updated",
+    sessionTotals: agent.usage,
+    contextTokens: agent.contextTokens,
+    contextPercent: agent.contextPercent,
+  });
+}
+
 export async function initializeInteractiveSession(
   agent: Pick<Agent, "sessionStore" | "resume">,
   sessionId: string | undefined,
@@ -1009,8 +1034,7 @@ export async function runInteractive(
                   await leases.keepOnly(agent.sessionId);
                 }
                 sessionResumable = true;
-                app.setModel(agent.modelRef, agent.contextWindow);
-                app.setThinking(agent.thinking, agent.thinkingLevels);
+                showSessionInFooter(agent, app);
                 app.replaceTranscript(tree.messagesAt(), app.banner());
                 commitLines([
                   `  resumed ${sessionId}`,
@@ -1804,8 +1828,7 @@ export async function runInteractive(
       agent.resume(tree);
       await leases.keepOnly(agent.sessionId);
       sessionResumable = true;
-      app.setModel(agent.modelRef, agent.contextWindow);
-      app.setThinking(agent.thinking, agent.thinkingLevels);
+      showSessionInFooter(agent, app);
       app.replaceTranscript(tree.messagesAt(), app.banner());
       commitLines([`  ${forkedNotice(data)}`, ""]);
       if (data.prompt !== undefined) app.editor.setText(data.prompt);
@@ -1940,19 +1963,10 @@ export async function runInteractive(
     app.setFooterStatus(branch);
     paint();
   });
-  app.setModel(agent.modelRef, agent.contextWindow);
-  app.setThinking(agent.thinking, agent.thinkingLevels);
+  showSessionInFooter(agent, app);
   app.setPermissionMode(activePermissionMode, "main");
   if (args.resumeSessionId) {
     app.replaceTranscript(agent.session.messagesAt(), app.banner());
-    // Startup resume happens before the event subscription exists, so the
-    // restored context has to be handed to the footer directly.
-    app.handleEvent({
-      type: "usage_updated",
-      sessionTotals: agent.usage,
-      contextTokens: agent.contextTokens,
-      contextPercent: agent.contextPercent,
-    });
   } else {
     commitLines(app.banner());
   }
