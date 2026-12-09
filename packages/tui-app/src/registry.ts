@@ -1158,7 +1158,7 @@ function subagentTrace(
         ? `… earlier response omitted while streaming\n\n${answer.slice(-16_000)}`
         : answer;
     trace.push(
-      ...renderMarkdown(liveAnswer, contentWidth, ctx.depth).map((line) =>
+      ...renderMarkdown(liveAnswer, Math.max(1, contentWidth - MARGIN.length), ctx.depth).map((line) =>
         line.length === 0 ? "" : `${contentIndent}${line}`,
       ),
     );

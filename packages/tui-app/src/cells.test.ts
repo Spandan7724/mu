@@ -1010,6 +1010,15 @@ describe("components", () => {
     expect(rows.at(-2)).toBe(`│ packages/ai   │ Providers.${" ".repeat(21)}│`);
   });
 
+  test("assistant rows stop one margin short of the edge, so a copied table keeps its rows", () => {
+    const rows = agentCell(
+      `| a | b |\n| --- | --- |\n| one | ${"word ".repeat(40)} |\n\n---\n\n${"prose ".repeat(40)}`,
+      { ...plain, width: 60 },
+    );
+    expect(rows.some((row) => row.includes("╮"))).toBe(true);
+    expect(Math.max(...rows.map((row) => stringWidth(row)))).toBe(58);
+  });
+
   test("markdown moves a paragraph's closing citations to a dim row, grouped per file", () => {
     const source = [
       "1. **Gate.** The loop checks a tool. `core/loop.ts:645`, `core/loop.ts:700`, `agent/gate.ts:12`",
