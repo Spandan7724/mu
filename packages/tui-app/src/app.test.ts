@@ -4443,8 +4443,8 @@ describe("full-screen renderer", () => {
 
     const rendered = [...screen.scrollback, ...screen.lines].join("\n");
     expect(rendered).not.toContain("expanded turn");
-    expect(rendered.match(/FINAL LIMITATIONS/g)).toHaveLength(1);
-    expect(rendered.indexOf("98 code line")).toBeLessThan(rendered.indexOf("FINAL LIMITATIONS"));
+    expect(rendered.match(/LIMITATIONS/g)).toHaveLength(1);
+    expect(rendered.indexOf("98 code line")).toBeLessThan(rendered.indexOf("LIMITATIONS"));
   });
 
   test("throttled renders coalesce into one paint", async () => {
