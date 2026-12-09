@@ -9,6 +9,7 @@ import {
   diffCell,
   diffLinesFromHunks,
   errorCell,
+  latestThought,
   type PlanItem,
   planCell,
   type RenderContext,
@@ -341,6 +342,24 @@ describe("transcript cells (golden lines)", () => {
       "  ❯ thinking · one",
     );
     expect(visible(thinkingCell("one\ntwo", plain, { inert: true }))[0]).toBe("    thinking · one");
+  });
+
+  test("live thinking shows its newest finished sentence or title", () => {
+    expect(latestThought("Weighing the cach")).toBe("Weighing the cach");
+    expect(latestThought("Weighing the cache. It is war")).toBe("Weighing the cache.");
+    expect(latestThought("One. Two? Three!")).toBe("Three!");
+    expect(latestThought("**Planning**\n\nFirst I read the regis")).toBe("Planning");
+    expect(latestThought("A line it moved past\nand the next one st")).toBe("A line it moved past");
+    expect(latestThought("Steps:\n1. Clamp the delay to 12.5 s. Then ad")).toBe(
+      "1. Clamp the delay to 12.5 s.",
+    );
+    expect(latestThought("Read `cells.ts` and **fix** it. Now")).toBe("Read cells.ts and fix it.");
+    expect(visible(thinkingCell("Weighing it. Then the tests", plain, { latest: true }))).toEqual([
+      "  › thinking · Weighing it.",
+    ]);
+    expect(visible(thinkingCell("Weighing it", plain, { latest: true }))).toEqual([
+      "    thinking · Weighing it",
+    ]);
   });
 
   test("thinking is dim and italic, its titles dim and bold", () => {
@@ -960,8 +979,50 @@ describe("components", () => {
       "none",
     );
 
-    expect(lines.some((line) => line.includes("…"))).toBe(true);
     expect(lines.every((line) => stringWidth(line) <= 40)).toBe(true);
+    expect(lines.join("").replace(/[^x]/g, "")).toHaveLength(100_000);
+  });
+
+  test("markdown wraps long table cells instead of truncating them", () => {
+    const description =
+      "The agent loop, message conversion, permission evaluation, session tree, compaction, and extension contracts.";
+    const lines = renderMarkdown(
+      `| Package | What it owns |\n| --- | --- |\n| packages/core | ${description} |\n| packages/ai | Providers. |`,
+      50,
+      "truecolor",
+    );
+    const rows = lines.map(stripAnsi);
+
+    expect(rows.every((row) => stringWidth(row) <= 50)).toBe(true);
+    expect(rows.some((row) => row.includes("…"))).toBe(false);
+    expect(rows[0]).toBe("Package       │ What it owns");
+    expect(rows[1]?.startsWith("packages/core │ The agent loop")).toBe(true);
+    expect(rows[2]?.startsWith("              │ ")).toBe(true);
+    const second = rows.map((row) => row.slice(16).trim()).slice(1, -1);
+    expect(second.join(" ")).toBe(description);
+    expect(rows.at(-1)).toBe("packages/ai   │ Providers.");
+  });
+
+  test("markdown stacks a table too narrow for its columns under its headers", () => {
+    const lines = visible(
+      renderMarkdown(
+        "| one | two | three | four |\n| --- | --- | --- | --- |\n| alpha beta | gamma | delta | epsilon |\n| a | b | c | d |",
+        24,
+        "none",
+      ),
+    );
+
+    expect(lines).toEqual([
+      "one: alpha beta",
+      "two: gamma",
+      "three: delta",
+      "four: epsilon",
+      "",
+      "one: a",
+      "two: b",
+      "three: c",
+      "four: d",
+    ]);
   });
 
   test("markdown styling applies text attributes and agent cells render it", () => {

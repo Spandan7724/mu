@@ -9,7 +9,7 @@ Type `/` at the start of an empty composer to open the command menu. `/help` lis
 | `/help` | List the commands in this session. |
 | `/model [ref]` | Show or change the model, then its reasoning level. During a run, change only the level. |
 | `/thinking [level]` | Change the reasoning level. Without a level, list the levels the model offers. |
-| `/show-thinking [on\|off]` | Show or hide the model's thinking. What the model receives doesn't change. |
+| `/show-thinking [on\|off]` | Show or hide the model's thinking. On, one row shows its latest sentence while it thinks and the full text stays in review mode; off hides it there too. What the model receives doesn't change. |
 | `/login` | Connect a provider account or API key. |
 | `/logout` | Remove a credential that Mu saved. |
 | `/permissions` | Choose the permission mode, and list or delete saved rules. |

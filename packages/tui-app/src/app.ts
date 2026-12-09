@@ -536,6 +536,8 @@ interface ConversationView extends ConversationState {
         revealAll: boolean;
         selectedId: string | undefined;
         newest: Map<string, number>;
+        // Spacing of the last laid-out block, so live rows space from it in review.
+        tail?: Spacing | undefined;
         blocks: (
           | { rows: string[]; spacing: Spacing | undefined; selected: boolean; owned?: boolean }
           | undefined
@@ -2228,6 +2230,7 @@ export class App {
       tail = block.spacing;
     }
     cache.version = this.transcriptVersion;
+    cache.tail = tail;
     cache.selectedId = selectedId;
     cache.newest = newest;
     this.view.selectableCache = cache;
@@ -2264,13 +2267,16 @@ export class App {
       if (revealAll || selected !== undefined) {
         lines = this.assistantRows(item.message, { revealAll, item, selected });
       } else {
-        if (item.rendered?.width !== this.options.width) {
-          item.rendered = {
+        const key = this.thinkingInView ? "reviewRendered" : "rendered";
+        let rendered = item[key];
+        if (rendered?.width !== this.options.width) {
+          rendered = {
             width: this.options.width,
             lines: this.assistantRows(item.message, { item }),
           };
+          item[key] = rendered;
         }
-        lines = item.rendered.lines;
+        lines = rendered.lines;
       }
       if (lines.length === 0) return undefined;
       const expandable = this.expandableThinking(item);
@@ -2279,7 +2285,7 @@ export class App {
         : new Set([...(item.openThinking ?? [])].filter((index) => expandable.has(index)));
       return {
         lines,
-        spacing: assistantSpacing(item.message, lines.length, this.showThinkingBlocks, open),
+        spacing: assistantSpacing(item.message, lines.length, this.thinkingInView, open),
       };
     }
     if (item.kind === "activity") {
@@ -2336,7 +2342,7 @@ export class App {
     this.view.reviewBodyRows = bodyRows;
     const selectedId = this.activitySelection;
     const rows = [...this.transcriptRows(selectedId)];
-    let previous = this.transcriptTail();
+    let previous = this.view.selectableCache?.tail;
     for (const block of this.liveBlocks({ selectedId, bodyRows })) {
       if (previous && gapBetween(previous, block.spacing) > 0) rows.push("");
       rows.push(...this.toTerminalRows(block.lines));
@@ -2362,7 +2368,9 @@ export class App {
     const live: { lines: string[]; spacing: Spacing }[] = [];
     const liveThinking = this.showThinkingBlocks
       ? this.view.streamingThinking.flatMap(({ index, text }) =>
-          review ? this.liveThinkingRows(index, text, review) : thinkingCell(text, this.ctx),
+          review
+            ? this.liveThinkingRows(index, text, review)
+            : thinkingCell(text, this.ctx, { latest: true }),
         )
       : [];
     if (liveThinking.length > 0) {
@@ -2458,8 +2466,9 @@ export class App {
     text: string,
     review: { selectedId: string | undefined; bodyRows: number },
   ): string[] {
-    const open = this.view.openLiveThinking.has(index) && thinkingExpandable(text, this.ctx);
+    const open = this.view.openLiveThinking.has(index) && thinkingExpandable(text, this.ctx, true);
     const rows = thinkingCell(text, this.ctx, {
+      latest: true,
       expanded: open,
       selected: review.selectedId === `${LIVE_THINKING_ID}${index}`,
     });
@@ -3820,7 +3829,10 @@ export class App {
       summary,
       ...item.tools.flatMap((tool) => [
         ...(tool.thinking
-          ? this.underGroup(this.assistantRows(tool.thinking, { revealAll, inert: true }))
+          ? this.assistantRows(tool.thinking, { revealAll, inert: true }).map((row) =>
+              // Two columns in, so its text lines up with the verbs of the group's rows.
+              row ? INDENT + row : row,
+            )
           : []),
         ...this.underGroup(
           this.renderActivityTool(
@@ -3879,7 +3891,7 @@ export class App {
     }
     if (this.showThinkingBlocks) {
       for (const { index, text } of this.view.streamingThinking) {
-        if (thinkingExpandable(text, this.ctx)) {
+        if (thinkingExpandable(text, this.ctx, true)) {
           nodes.push({ id: `${LIVE_THINKING_ID}${index}`, liveThinking: index });
         }
       }
@@ -3949,7 +3961,7 @@ export class App {
     let openBefore = false;
     for (const [index, block] of message.content.entries()) {
       if (block.type === "thinking" && block.thinking.trim()) {
-        if (!this.showThinkingBlocks) continue;
+        if (!this.thinkingInView) continue;
         if (openBefore) lines.push("");
         const expanded =
           (options.revealAll === true || options.item?.openThinking?.has(index) === true) &&
@@ -4005,13 +4017,23 @@ export class App {
     return this.showThinkingBlocks;
   }
 
+  // Committed thinking shows only in review; outside it a run reads as its calls and
+  // speech, and live thinking is the one row that says what the model is on.
+  private get thinkingInView(): boolean {
+    return this.showThinkingBlocks && this.mode === "activity";
+  }
+
   // Display only: the blocks stay in the transcript and in what the model is sent.
   setShowThinking(show: boolean): void {
     if (show === this.showThinkingBlocks) return;
     this.showThinkingBlocks = show;
     for (const view of [this.main, this.side]) {
       if (!view) continue;
-      for (const item of view.transcript) if (item.kind === "assistant") item.rendered = undefined;
+      for (const item of view.transcript) {
+        if (item.kind !== "assistant") continue;
+        item.rendered = undefined;
+        item.reviewRendered = undefined;
+      }
       view.transcriptVersion++;
       view.transcriptCache = undefined;
       view.selectableCache = undefined;
@@ -4111,7 +4133,7 @@ export class App {
       node.item.openThinking = open;
       if (expanded ?? !open.has(node.thinking)) open.add(node.thinking);
       else open.delete(node.thinking);
-      node.item.rendered = undefined;
+      node.item.reviewRendered = undefined;
     } else if (node.tool) node.tool.expanded = expanded ?? !node.tool.expanded;
     else if (node.item.kind === "activity") {
       node.item.expanded = expanded ?? !node.item.expanded;
@@ -4949,7 +4971,7 @@ export class App {
       if (item.kind === "assistant" && item.openThinking?.size) {
         changed = true;
         item.openThinking = undefined;
-        item.rendered = undefined;
+        item.reviewRendered = undefined;
         continue;
       }
       if (item.kind !== "activity") continue;

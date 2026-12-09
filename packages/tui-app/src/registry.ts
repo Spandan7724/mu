@@ -1313,6 +1313,7 @@ const webSearchRenderer: ToolRendererFn = (info, ctx) => {
   return [MARGIN + INDENT + styleText(text, { dim: true }, ctx.depth)];
 };
 webSearchRenderer.activityKind = "explore";
+webSearchRenderer.groupsAcrossThinking = true;
 
 export class RendererRegistry {
   private renderers = new Map<string, ToolRendererFn>([[WEB_SEARCH_TOOL, webSearchRenderer]]);
@@ -1750,4 +1751,10 @@ if (bashRenderer) {
     return /^(?:rg|ripgrep)(?:\s|$)/.test(command) ? "explore" : "command";
   };
   bashRenderer.expandedByDefault = (info) => booleanArg(info.args, "userShell");
+}
+// The thinking between two calls of a group stays inside it (shown when it is open),
+// so a model that thinks before every call still reads as one group.
+for (const name of ["read", "ls", "write", "edit", "bash"]) {
+  const renderer = codingRenderers[name];
+  if (renderer) renderer.groupsAcrossThinking = true;
 }

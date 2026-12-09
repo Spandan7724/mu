@@ -218,6 +218,8 @@ export type TranscriptItem =
       // Thinking blocks with more to show than their row, at this width.
       expandable?: { width: number; indexes: Set<number> } | undefined;
       rendered?: { width: number; lines: string[] } | undefined;
+      // Review lays out the thinking the main view leaves out.
+      reviewRendered?: { width: number; lines: string[] } | undefined;
     }
   | {
       kind: "tool";

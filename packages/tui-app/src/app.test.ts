@@ -5985,6 +5985,9 @@ describe("transcript spacing", () => {
       },
     });
 
+  const hit = (app: App, name: string, ctrl = false) =>
+    app.handleInput({ type: "key", key: { name, ctrl, alt: false, shift: false } });
+
   test("one rule spaces every kind of history row", () => {
     const { app } = harness();
     app.handleEvent({ type: "message_end", message: user("fix it") });
@@ -6006,6 +6009,22 @@ describe("transcript spacing", () => {
     expect(above(app)).toEqual([
       "   fix it",
       "",
+      "  › Explored 1 file, 1 search, 1 web search",
+      "",
+      "  mu  I'll run the tests.",
+      "",
+      "  › Ran 2 commands",
+      "  › created b.ts +1 −0",
+      "",
+      "  mu  All set.",
+      "",
+      "  Exported to notes.md",
+      "",
+    ]);
+    hit(app, "o", true);
+    expect(above(app)).toEqual([
+      "   fix it",
+      "",
       "    thinking · Reading the code",
       "  › Explored 1 file, 1 search, 1 web search",
       "",
@@ -6013,7 +6032,7 @@ describe("transcript spacing", () => {
       "  mu  I'll run the tests.",
       "",
       "  › Ran 2 commands",
-      "  › created b.ts +1 −0",
+      "  ❯ created b.ts +1 −0",
       "",
       "    thinking · Done",
       "  mu  All set.",
@@ -6051,9 +6070,6 @@ describe("transcript spacing", () => {
     expect(above(app)).toEqual(["  mu  Checking.", "", "  › read a.ts · 1 line", ""]);
   });
 
-  const hit = (app: App, name: string, ctrl = false) =>
-    app.handleInput({ type: "key", key: { name, ctrl, alt: false, shift: false } });
-
   test("review opens a thinking block to its whole text and closes it again", () => {
     const { app } = harness();
     app.handleEvent({ type: "message_end", message: user("why") });
@@ -6066,11 +6082,10 @@ describe("transcript spacing", () => {
     hit(app, "o", true);
     hit(app, "up");
     hit(app, "return");
-    hit(app, "escape");
     expect(above(app)).toEqual([
       "   why",
       "",
-      "  ⌄ thinking",
+      "  ❯ thinking",
       "    Weighing it",
       "",
       "    The cache is warm.",
@@ -6081,14 +6096,24 @@ describe("transcript spacing", () => {
       "  › read a.ts · 1 line",
       "",
     ]);
+    hit(app, "escape");
+    expect(above(app)).toEqual([
+      "   why",
+      "",
+      "  mu  Because it is cached.",
+      "",
+      "  › read a.ts · 1 line",
+      "",
+    ]);
     feed(app, "/collapse\r");
+    hit(app, "o", true);
     expect(above(app).slice(2, 4)).toEqual([
       "  › thinking · Weighing it",
       "  mu  Because it is cached.",
     ]);
   });
 
-  test("hidden thinking leaves the rows around it as if it were never there", () => {
+  test("thinking turned off is gone from the screen, live rows and review alike", () => {
     const { app } = harness();
     app.handleEvent({ type: "message_end", message: user("fix it") });
     app.handleEvent({ type: "message_end", message: thinking("Reading the code\nand the tests") });
@@ -6109,15 +6134,79 @@ describe("transcript spacing", () => {
       "",
     ]);
     hit(app, "o", true);
-    hit(app, "up");
-    hit(app, "return");
-    hit(app, "escape");
     expect(above(app).join("\n")).not.toContain("thinking");
+    hit(app, "escape");
     app.setShowThinking(true);
+    expect(above(app).join("\n")).not.toContain("Reading the code");
+    expect(above(app)).toContain("    thinking · Weighing");
+    hit(app, "o", true);
     expect(above(app)).toContain("  › thinking · Reading the code");
   });
 
-  test("committing streamed thinking and text moves rows from live to history without a repaint", () => {
+  test("coding calls group across thinking-only turns; review shows it inside the group", () => {
+    const { app } = harness();
+    app.handleEvent({ type: "message_end", message: user("check") });
+    run(app, "b1", "bash", { command: "git status" }, "ok", { exitCode: 0 });
+    app.handleEvent({ type: "message_end", message: thinking("Now the diff.") });
+    run(app, "b2", "bash", { command: "git diff" }, "ok", { exitCode: 0 });
+    app.handleEvent({
+      type: "message_end",
+      message: thinking("Then the log.", "Checking the log."),
+    });
+    run(app, "b3", "bash", { command: "git log" }, "ok", { exitCode: 0 });
+    expect(above(app)).toEqual([
+      "   check",
+      "",
+      "  › Ran 2 commands",
+      "",
+      "  mu  Checking the log.",
+      "",
+      "  › ran git log · ✓",
+      "",
+    ]);
+    hit(app, "o", true);
+    hit(app, "up");
+    hit(app, "up");
+    hit(app, "right");
+    const review = above(app);
+    const group = review.findIndex((row) => row.includes("Ran 2 commands"));
+    expect(review.slice(group + 1, group + 4)).toEqual([
+      "    › ran git status · ✓",
+      "      thinking · Now the diff.",
+      "    › ran git diff · ✓",
+    ]);
+  });
+
+  test("live thinking follows its latest sentence and leaves when it commits", () => {
+    const { app } = harness();
+    app.handleEvent({ type: "message_end", message: user("why") });
+    run(app, "r1", "read", { path: "a.ts" }, "a", { lines: 1 });
+    app.handleEvent({ type: "message_start", message: assistant("") });
+    const stream = (text: string) =>
+      app.handleEvent({
+        type: "message_update",
+        message: thinking(text),
+        delta: { kind: "thinking_delta", contentIndex: 0, text },
+      } as AgentEvent);
+    stream("Weighing the cach");
+    expect(above(app).at(-2)).toBe("    thinking · Weighing the cach");
+    stream("Weighing the cache. It is war");
+    expect(above(app).at(-2)).toBe("  › thinking · Weighing the cache.");
+    stream("Weighing the cache. It is warm.\n\n**Checking the key**\n\nThe key");
+    expect(above(app).at(-2)).toBe("  › thinking · Checking the key");
+    const message = thinking("Weighing the cache. It is warm.", "Because it is cached.");
+    app.handleEvent({ type: "message_end", message });
+    expect(above(app)).toEqual([
+      "   why",
+      "",
+      "  › read a.ts · 1 line",
+      "",
+      "  mu  Because it is cached.",
+      "",
+    ]);
+  });
+
+  test("committing streamed text moves rows from live to history without a repaint", () => {
     const { app } = harness();
     const written: string[] = [];
     const renderer = new FullScreenRenderer(
@@ -6126,17 +6215,12 @@ describe("transcript spacing", () => {
     );
     app.handleEvent({ type: "message_end", message: user("why") });
     run(app, "r1", "read", { path: "a.ts" }, "a", { lines: 1 });
-    const message = thinking("Weighing it", "Because it is cached.");
+    const message = assistant("Because it is cached.");
     app.handleEvent({ type: "message_start", message: assistant("") });
     app.handleEvent({
       type: "message_update",
-      message: thinking("Weighing it"),
-      delta: { kind: "thinking_delta", contentIndex: 0, text: "Weighing it" },
-    } as AgentEvent);
-    app.handleEvent({
-      type: "message_update",
       message,
-      delta: { kind: "text_delta", contentIndex: 1, text: "Because it is cached." },
+      delta: { kind: "text_delta", contentIndex: 0, text: "Because it is cached." },
     } as AgentEvent);
     renderer.renderNow(app.renderFrame());
     const live = above(app);
@@ -6151,7 +6235,6 @@ describe("transcript spacing", () => {
       "",
       "  › read a.ts · 1 line",
       "",
-      "    thinking · Weighing it",
       "  mu  Because it is cached.",
       "",
     ]);
