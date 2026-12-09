@@ -53,6 +53,9 @@ export interface Palette {
   muted?: { color: Color; ansi16: string };
   link: Color;
   code: Color;
+  // Inline code in Markdown prose: a hue, where `code` is neutral, so a name stands out
+  // from the sentence around it.
+  inlineCode: Color;
   codeAccent: Color;
   // The spinner rises from near the background through the accent toward the foreground.
   eaterFade: RGB;
@@ -68,6 +71,7 @@ const DARK_PALETTE: Palette = {
   accent: { rgb: [45, 212, 191], ansi256: 43 },
   link: { rgb: [59, 130, 246], ansi256: 69 },
   code: { rgb: [212, 212, 212], ansi256: 188 },
+  inlineCode: { rgb: [165, 200, 240], ansi256: 153 },
   codeAccent: { rgb: [205, 214, 244], ansi256: 189 },
   eaterFade: [22, 48, 45],
   eaterPeak: [207, 250, 244],
@@ -89,6 +93,7 @@ const LIGHT_PALETTE: Palette = {
   muted: { color: { rgb: [95, 101, 114], ansi256: 242 }, ansi16: "90" },
   link: { rgb: [29, 78, 216], ansi256: 26 },
   code: { rgb: [64, 64, 64], ansi256: 238 },
+  inlineCode: { rgb: [40, 80, 130], ansi256: 24 },
   codeAccent: { rgb: [76, 79, 105], ansi256: 240 },
   eaterFade: [204, 228, 225],
   eaterPeak: [4, 47, 46],
@@ -184,6 +189,7 @@ export interface Style {
   heading?: boolean;
   link?: boolean;
   code?: boolean;
+  inlineCode?: boolean;
   codeAccent?: boolean;
   syntax?: SyntaxRole;
 }
@@ -210,6 +216,7 @@ export function styleText(text: string, style: Style, depth: ColorDepth): string
   if (style.heading) color(palette.accent, "96");
   if (style.link) color(palette.link, "94");
   if (style.code) color(palette.code);
+  if (style.inlineCode) color(palette.inlineCode);
   if (style.codeAccent) color(palette.codeAccent);
   if (roles.size > 0) {
     const set = style as Record<string, unknown>;
