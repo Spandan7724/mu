@@ -67,7 +67,7 @@ describe("powerShellCommand", () => {
   test("sets UTF-8 output and reports the exit status after the command", () => {
     const script = powerShellScript("git status");
     expect(script.startsWith("try { [Console]::OutputEncoding")).toBe(true);
-    expect(script).toContain("\ngit status\n;\nif ($?) { exit 0 }");
+    expect(script).toContain("catch {}; git status\n;\nif ($?) { exit 0 }");
     expect(script.endsWith("exit 1")).toBe(true);
   });
 
