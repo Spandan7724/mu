@@ -179,31 +179,44 @@ function visibleInlineText(text: string): string {
     .replace(/\\([\\`*_[\]()~|])/g, "$1");
 }
 
-function fitStyled(text: string, width: number): string {
-  if (stringWidth(text) <= width) return text;
-  const contentWidth = Math.max(1, width - 1);
-  const first = wrapLine(text, contentWidth)[0] ?? "";
-  return `${first}…`;
+// Below this a wrapped column holds a word or two per row, which reads worse than
+// stacking each row's cells under their headers.
+const MIN_WRAPPED_CELL_WIDTH = 6;
+
+function stackedTable(rows: TableRow[], columns: number, width: number, depth: ColorDepth) {
+  const headers = rows[0]?.cells ?? [];
+  const out: string[] = [];
+  for (const row of rows.slice(1)) {
+    if (out.length > 0) out.push("");
+    for (let column = 0; column < columns; column++) {
+      const header = headers[column] ?? "";
+      const label = header ? `${renderInline(header, depth, { bold: true, heading: true })}: ` : "";
+      out.push(...wrapLine(label + renderInline(row.cells[column] ?? "", depth), width, INDENT));
+    }
+  }
+  return out;
 }
 
 function renderTable(rows: TableRow[], width: number, depth: ColorDepth): string[] {
   const columns = Math.max(...rows.map((row) => row.cells.length));
   const separatorWidth = Math.max(0, columns - 1) * 3;
   const minimumCellWidth = 3;
-  if (width < columns * minimumCellWidth + separatorWidth) {
-    return rows.flatMap((row) =>
-      wrapLine(row.cells.map(visibleInlineText).join(` ${GLYPHS.separator} `), width),
-    );
-  }
-
   const widths = Array.from({ length: columns }, (_, column) =>
     Math.max(
       minimumCellWidth,
       ...rows.map((row) => stringWidth(visibleInlineText(row.cells[column] ?? ""))),
     ),
   );
+  const floor = widths.reduce(
+    (sum, cellWidth) => sum + Math.min(cellWidth, MIN_WRAPPED_CELL_WIDTH),
+    separatorWidth,
+  );
+  if (floor > width) return stackedTable(rows, columns, width, depth);
+
   const cellBudget = width - separatorWidth;
   if (widths.reduce((sum, cellWidth) => sum + cellWidth, 0) > cellBudget) {
+    // The largest cap that fits: narrow columns keep their natural width and
+    // only the wide ones wrap.
     let low = minimumCellWidth;
     let high = Math.max(...widths);
     while (low < high) {
@@ -226,20 +239,23 @@ function renderTable(rows: TableRow[], width: number, depth: ColorDepth): string
     }
   }
 
-  return rows.map((row, rowIndex) =>
-    row.cells
-      .concat(Array(Math.max(0, columns - row.cells.length)).fill(""))
-      .map((cell, column) => {
-        const base = rowIndex === 0 ? { bold: true, heading: true } : {};
-        const styled = fitStyled(
-          renderInline(cell, depth, base),
-          widths[column] ?? minimumCellWidth,
-        );
-        return styled + " ".repeat(Math.max(0, (widths[column] ?? 0) - stringWidth(styled)));
-      })
-      .join(styleText(" │ ", { dim: true }, depth))
-      .trimEnd(),
-  );
+  const separator = styleText(" │ ", { dim: true }, depth);
+  return rows.flatMap((row, rowIndex) => {
+    const base: Style = rowIndex === 0 ? { bold: true, heading: true } : {};
+    const cells = Array.from({ length: columns }, (_, column) =>
+      wrapLine(renderInline(row.cells[column] ?? "", depth, base), widths[column] ?? 1),
+    );
+    const height = Math.max(...cells.map((lines) => lines.length));
+    return Array.from({ length: height }, (_, line) =>
+      cells
+        .map((lines, column) => {
+          const text = lines[line] ?? "";
+          return text + " ".repeat(Math.max(0, (widths[column] ?? 0) - stringWidth(text)));
+        })
+        .join(separator)
+        .trimEnd(),
+    );
+  });
 }
 
 function renderParagraph(
@@ -331,7 +347,15 @@ export function renderMarkdown(text: string, width: number, depth: ColorDepth): 
         rows.push({ cells: splitTableRow(source[index] ?? "") });
         index++;
       }
-      out.push(...renderTable(rows, width, depth));
+      out.push(
+        ...memoBlock(
+          "table",
+          rows.map((row) => row.cells.join("\u0000")).join("\n"),
+          width,
+          depth,
+          () => renderTable(rows, width, depth),
+        ),
+      );
       continue;
     }
 
