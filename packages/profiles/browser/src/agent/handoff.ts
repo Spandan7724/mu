@@ -24,7 +24,7 @@ function stillHandingOff(url: string): boolean {
   }
 }
 
-// What stands in the user's way on the page itself (a sign-in pop-up, a CAPTCHA box),
+// What stands in the user's way on the page itself (a sign-in pop-up),
 // for checks that never change the address. `present` resolves undefined when the
 // page cannot be asked.
 export interface Blocker {
@@ -32,7 +32,7 @@ export interface Blocker {
   present: () => Promise<boolean | undefined>;
 }
 
-// Visible dialogs, password fields and CAPTCHA/challenge frames on the page.
+// Visible dialogs, password fields and CAPTCHA/challenge frames.
 const BLOCKERS = `(() => {
   var shown = function (el) {
     var r = el.getBoundingClientRect();
@@ -196,18 +196,18 @@ export function handoffTool(browser: BrowserManager, handoffs: Handoffs) {
   return tool({
     name: "handoff",
     description:
-      "Hand the browser window to the user for something only they can do: signing in, a two-factor code, a CAPTCHA, payment details. Brings the window forward and ends your turn; you are woken when the page moves past the sign-in or check (or the pop-up or check on the page is gone), or when the user replies.",
+      "Hand the browser window to the user to sign in, enter a two-factor code, complete a CAPTCHA, or enter payment details. Brings the window forward and ends your turn. You are woken when the page moves on, the blocking element disappears, or the user replies.",
     inputSchema: z.object({
       reason: z
         .string()
         .min(1)
         .max(200)
-        .describe('What the user should do, e.g. "sign in to linkedin.com"'),
+        .describe('What the user should do, e.g. "complete the CAPTCHA"'),
       ref: z
         .string()
         .optional()
         .describe(
-          "The element in the way when it sits on the page itself (a sign-in pop-up, a CAPTCHA box); you are woken when it is gone",
+          "The blocking element on the page, such as a sign-in pop-up or CAPTCHA widget. Omit if no ref is available.",
         ),
     }),
     executionMode: "sequential",
@@ -219,7 +219,7 @@ export function handoffTool(browser: BrowserManager, handoffs: Handoffs) {
           content: [
             {
               type: "text",
-              text: `The browser is running headless, so there is no window to hand to the user. Stop and tell the user what they need to do (${reason}): sign in once with \`mu browser login\`, or rerun without --headless.`,
+              text: `The browser is running headless, so there is no window to hand to the user. Ask them to rerun without --headless so they can ${reason}. If they only need to sign in, they can use \`mu browser login\` first.`,
             },
           ],
           isError: true,

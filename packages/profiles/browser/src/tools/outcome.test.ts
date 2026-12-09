@@ -119,6 +119,11 @@ describeWithBrowser("page tool outcomes in real headless Chrome", () => {
     expect(textOf(again)).not.toContain("refused");
     const second = await run("navigate", { url: `${site.origin}/blocked?q=rust` });
     expect(textOf(second)).toContain(`note: ${host} has refused this browser 2 times this session`);
+    for (const result of [first, second]) {
+      expect(textOf(result)).toContain("If the page shows a CAPTCHA, leave it for the user.");
+      expect(textOf(result)).toContain("use another source");
+      expect(textOf(result)).not.toMatch(/hand[ -]?off/i);
+    }
     const fine = await run("navigate", { url: site.url("form-basic") });
     expect(textOf(fine)).not.toContain("refused");
     expect(textOf(fine)).not.toContain("HTTP");

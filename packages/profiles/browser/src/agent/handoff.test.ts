@@ -32,6 +32,9 @@ test("the agent is woken once the page settles outside the sign-in flow", async 
   tab.url = "https://www.linkedin.com/checkpoint/challenge/abc";
   await wait(40);
   expect(woken).toHaveLength(0);
+  tab.url = "https://www.linkedin.com/captcha/";
+  await wait(40);
+  expect(woken).toHaveLength(0);
   tab.url = "https://www.linkedin.com/feed/";
   tab.title = "Feed | LinkedIn";
   await wait(40);
@@ -180,7 +183,7 @@ describeWithBrowser(
 
     test("a ref the agent names is watched until it is gone", async () => {
       const page = await run("navigate", { url: site.url("saved-jobs") });
-      const ref = /- dialog "Sign in" \[ref=(e\d+)\]/.exec(page)?.[1];
+      const ref = /- dialog "Sign in" \[ref=(f?\d*e\d+)\]/.exec(page)?.[1];
       expect(ref).toBeDefined();
       const tab = await profile.browser.activeTab();
       const blocker = await pageBlocker(tab, ref);
@@ -213,6 +216,33 @@ describeWithBrowser(
     test("a page with nothing in the way gets no blocker, so only the address wakes the agent", async () => {
       await run("navigate", { url: site.url("sectioned-page") });
       expect(await pageBlocker(await profile.browser.activeTab(), undefined)).toBeUndefined();
+    });
+
+    test("a visible CAPTCHA frame keeps the hand-off pending until it disappears", async () => {
+      const url = site.url("sectioned-page");
+      await run("navigate", { url });
+      const tab = await profile.browser.activeTab();
+      await tab.session.send("Runtime.evaluate", {
+        expression: `document.body.insertAdjacentHTML('afterbegin', '<iframe title="CAPTCHA" srcdoc="Human check"></iframe>')`,
+      });
+      const blocker = await pageBlocker(tab, undefined);
+      expect(blocker?.what).toBe("the check frame on the page");
+
+      const { handoffs, woken } = harness();
+      handoffs.start(tab, "complete the CAPTCHA", blocker);
+      try {
+        await wait(60);
+        expect(handoffs.pending?.reason).toBe("complete the CAPTCHA");
+        expect(woken).toHaveLength(0);
+        await tab.session.send("Runtime.evaluate", {
+          expression: `document.querySelector('iframe[title="CAPTCHA"]').remove()`,
+        });
+        await until(() => woken.length === 1);
+        expect(tab.url).toBe(url);
+        expect(handoffs.pending).toBeUndefined();
+      } finally {
+        handoffs.cancel();
+      }
     });
 
     test("on a sign-in address, a blocker going away does not wake the agent early", async () => {
