@@ -92,7 +92,8 @@ async function consumerProject(tarballs: Record<string, string>): Promise<string
     dependencies: {
       ...tarballs,
       "@mu-agent/mu": `file:${join(work, "mu.tgz")}`,
-      zod: "4.4.3",
+      // Not @mu-agent/agent's own dev pin: agent must use the project's zod (a peer).
+      zod: "4.6.7",
       "@types/node": "26.1.1",
     },
     overrides: tarballs,
@@ -186,6 +187,11 @@ async function verifyConsumers(dir: string): Promise<void> {
     check(copies === 1, `npm ls shows ${copies} copies of @mu-agent/${layer}`);
   }
   console.log("npm ls: one copy of each layer");
+  check(
+    !existsSync(join(dir, "node_modules", "@mu-agent", "agent", "node_modules", "zod")),
+    "@mu-agent/agent installed its own zod instead of using the project's",
+  );
+  console.log("@mu-agent/agent uses the project's zod");
 
   check(!existsSync(join(home, ".mu")), `${join(home, ".mu")} was created`);
   console.log("nothing written to ~/.mu");

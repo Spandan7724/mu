@@ -51,7 +51,12 @@
     "@mu-agent/ai": "workspace:*",
     "@mu-agent/core": "workspace:*",
     "smol-toml": "1.9.1",
-    "yaml": "2.9.1",
+    "yaml": "2.9.1"
+  },
+  "peerDependencies": {
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
     "zod": "4.4.3"
   }
 }

@@ -18,7 +18,8 @@ npm install @mu-agent/agent zod
 
 Runs on Node.js 22 or later and Bun 1.3 or later, as ES modules with TypeScript
 declarations. Keep every `@mu-agent/*` package you install on the same version
-(`@mu-agent/ai` and `@mu-agent/core` come with this one).
+(`@mu-agent/ai` and `@mu-agent/core` come with this one). Zod is a peer dependency: the
+agent uses your project's copy, any 4.x from 4.4.3 on.
 
 ## An agent with a file session store
 
