@@ -9,6 +9,7 @@ import {
   estimateTextTokens,
   estimateTokens,
 } from "@mu-agent/core";
+import { shellName } from "./shell.ts";
 
 export const DEFAULT_PROJECT_ROOT_MARKERS = [".git"];
 export const DEFAULT_INSTRUCTION_FALLBACKS = [
@@ -966,6 +967,7 @@ export async function codingEnvironment(root: string): Promise<Record<string, st
   const env: Record<string, string> = {
     directory: resolve(root),
     platform: process.platform,
+    shell: shellName(),
     date: new Date().toISOString().slice(0, 10),
   };
 

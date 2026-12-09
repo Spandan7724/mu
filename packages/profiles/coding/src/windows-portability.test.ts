@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { powerShellCommand } from "@mu-agent/agent/internal";
 import { type AnyTool, ProcessManager } from "@mu-agent/core";
 import { gitConfigNullDevice, ShadowCheckpointProvider } from "./checkpoint.ts";
 import { codingEnvironment } from "./context.ts";
@@ -34,14 +35,10 @@ function textOf(result: { content: { type: string; text?: string }[] }): string 
 
 describe("Windows portability", () => {
   test("selects native shells without relying on WSL or Git Bash", () => {
-    expect(shellCommand("Write-Output ok", { platform: "win32" })).toEqual([
-      "powershell.exe",
-      "-NoLogo",
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      "Write-Output ok",
-    ]);
+    const powerShell = { path: "C:\\Program Files\\PowerShell\\7\\pwsh.exe", legacy: false };
+    expect(shellCommand("Write-Output ok", { platform: "win32", powerShell })).toEqual(
+      powerShellCommand(powerShell, "Write-Output ok"),
+    );
     expect(shellCommand("printf ok", { platform: "linux" })).toEqual(["bash", "-c", "printf ok"]);
   });
 
@@ -82,6 +79,9 @@ describe("Windows portability", () => {
 
     expect(environment.branch).toBeTruthy();
     expect(environment.uncommittedFiles).toBe("1");
+    expect(environment.shell).toEqual(
+      process.platform === "win32" ? expect.stringContaining("PowerShell") : "bash",
+    );
   });
 
   test(

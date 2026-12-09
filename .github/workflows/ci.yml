@@ -81,7 +81,7 @@ jobs:
           no-cache: true
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
-      - run: bun test packages/profiles/coding/src/windows-portability.test.ts packages/cli/src/agent-view-store.test.ts packages/cli/src/agent-view-protocol.test.ts packages/cli/src/agent-supervisor.test.ts
+      - run: bun test packages/agent/src/powershell.test.ts packages/profiles/coding/src/windows-portability.test.ts packages/cli/src/agent-view-store.test.ts packages/cli/src/agent-view-protocol.test.ts packages/cli/src/agent-supervisor.test.ts
       - run: bun run build:windows
       - run: ./dist/mu-windows-x64.exe --version
       - run: ./dist/mu-windows-x64.exe --help

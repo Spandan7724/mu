@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { constants } from "node:os";
 import type { Readable } from "node:stream";
 import { type Extension, type ExtensionAPI, OutputBuffer } from "@mu-agent/core";
+import { powerShellCommand, resolvePowerShell } from "./powershell.ts";
 
 export type HookEvent = "PreToolUse" | "PostToolUse" | "UserPromptSubmit" | "SessionStart" | "Stop";
 
@@ -59,9 +60,14 @@ export async function runHookCommand(
   input: string,
   timeoutMs: number,
 ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
-  const proc = spawn("sh", ["-c", command], {
+  const [file, ...args] =
+    process.platform === "win32"
+      ? powerShellCommand(resolvePowerShell(), command)
+      : ["sh", "-c", command];
+  const proc = spawn(file as string, args, {
     stdio: ["pipe", "pipe", "pipe"],
     detached: process.platform !== "win32",
+    windowsHide: true,
   });
   // A signalled hook reports 128 + the signal number, as a shell does.
   const exited = new Promise<number>((resolve, reject) => {

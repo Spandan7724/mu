@@ -25,6 +25,14 @@ export { MCP_CONTEXT_TYPE } from "./mcp.ts";
 export type { CatalogTool, ServerCatalog } from "./mcp-catalog.ts";
 export { describeText, openText, signature, validateArgs } from "./mcp-catalog.ts";
 export { updateUserServerEntry } from "./mcp-config.ts";
+export type { PowerShell } from "./powershell.ts";
+export {
+  findPowerShell,
+  powerShellCommand,
+  powerShellName,
+  powerShellScript,
+  resolvePowerShell,
+} from "./powershell.ts";
 export {
   applySkillState,
   defaultSkillState,

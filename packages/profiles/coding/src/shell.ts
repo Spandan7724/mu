@@ -1,4 +1,10 @@
 import { delimiter, dirname } from "node:path";
+import {
+  type PowerShell,
+  powerShellCommand,
+  powerShellName,
+  resolvePowerShell,
+} from "@mu-agent/agent/internal";
 import { resolveRipgrepExecutable } from "./ripgrep.ts";
 
 const WINDOWS_TASKKILL_TIMEOUT_MS = 2_000;
@@ -6,6 +12,7 @@ const WINDOWS_TASKKILL_TIMEOUT_MS = 2_000;
 export interface ShellCommandOptions {
   platform?: NodeJS.Platform;
   interactive?: boolean;
+  powerShell?: PowerShell;
 }
 
 export interface ProcessTreeTarget {
@@ -19,16 +26,15 @@ export interface ProcessTreeTarget {
 // quietly depend on Git Bash or WSL being installed.
 export function shellCommand(command: string, options: ShellCommandOptions = {}): string[] {
   if ((options.platform ?? process.platform) === "win32") {
-    return [
-      "powershell.exe",
-      "-NoLogo",
-      "-NoProfile",
-      ...(options.interactive ? [] : ["-NonInteractive"]),
-      "-Command",
-      command,
-    ];
+    return powerShellCommand(options.powerShell ?? resolvePowerShell(), command, {
+      interactive: options.interactive === true,
+    });
   }
   return ["bash", "-c", command];
+}
+
+export function shellName(platform: NodeJS.Platform = process.platform): string {
+  return platform === "win32" ? powerShellName(resolvePowerShell()) : "bash";
 }
 
 export function windowsTaskkillCommand(pid: number): string[] {
