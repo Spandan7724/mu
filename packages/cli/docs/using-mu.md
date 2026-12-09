@@ -31,7 +31,7 @@ A message sent into a running task adjusts the task. It doesn't cancel tool call
 
 ## Review what Mu did
 
-Tool calls appear as one-line summaries, such as the file an edit changed and how many lines it added and removed. Press `Ctrl+O` to open review mode. Use the arrow keys to select a row and `Enter` to expand it to the full command output, diff or thinking text. Type `/` in review mode to search the transcript.
+Tool calls appear as one-line summaries, such as the file an edit changed and how many lines it added and removed. While the model thinks, one row shows the latest sentence of its thinking; the row goes when the thinking ends, and the full text stays in review mode. Press `Ctrl+O` to open review mode. Use the arrow keys to select a row and `Enter` to expand it to the full command output, diff or thinking text. Type `/` in review mode to search the transcript.
 
 Press `Alt+T` to collapse everything you expanded.
 

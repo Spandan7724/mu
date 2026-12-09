@@ -119,12 +119,46 @@ function thinkingRoom(ctx: RenderContext): number {
   return body(ctx) - 2 - THINKING_LABEL.length;
 }
 
-// Whether opening the block would show more than its collapsed row does.
-export function thinkingExpandable(text: string, ctx: RenderContext): boolean {
+// The newest finished sentence or title of thinking still streaming; until the first
+// one ends, the words so far. A line the model has moved past counts as finished.
+export function latestThought(text: string): string {
+  const lines = sanitizeUntrusted(text)
+    .trim()
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  let latest = "";
+  for (const [index, line] of lines.entries()) {
+    const title = THINKING_TITLE.exec(line);
+    if (title) {
+      latest = plainSummary(title[1] ?? title[2] ?? title[3] ?? "");
+      continue;
+    }
+    const plain = plainSummary(line).replace(/\s+/g, " ");
+    // A full stop after a digit is more often a list number than a sentence end.
+    const sentences = plain.split(/(?<=[\p{L}"'”’)\]][.!?…])\s+/u);
+    const finished =
+      index < lines.length - 1 || /[.!?…]["'”’)\]]?$/.test(plain)
+        ? sentences
+        : sentences.slice(0, -1);
+    if (finished.length > 0) latest = finished.at(-1) ?? latest;
+    else if (!latest) latest = plain;
+  }
+  return latest;
+}
+
+// Whether opening the block would show more than its collapsed row does. A live
+// row shows the latest sentence rather than the first line.
+export function thinkingExpandable(text: string, ctx: RenderContext, latest = false): boolean {
   const lines = sanitizeUntrusted(text)
     .trim()
     .split("\n")
     .filter((line) => line.trim() !== "");
+  if (latest) {
+    const shown = latestThought(text);
+    const whole = lines.map((line) => plainSummary(line.trim())).join(" ");
+    return stringWidth(shown) > thinkingRoom(ctx) || whole.replace(/\s+/g, " ") !== shown;
+  }
   return lines.length > 1 || stringWidth(plainSummary(lines[0] ?? "")) > thinkingRoom(ctx);
 }
 
@@ -133,6 +167,8 @@ export interface ThinkingDisplay {
   selected?: boolean;
   // Rows that cannot be opened (thinking inside a group) carry no marker.
   inert?: boolean;
+  // Thinking still streaming: the row follows its latest sentence.
+  latest?: boolean;
 }
 
 // Thinking is dim italic, one row by default. A block with more to show takes the
@@ -146,7 +182,7 @@ export function thinkingCell(
   const paint = (line: string, style: Style = {}) =>
     styleText(line, { dim: true, italic: true, ...style }, ctx.depth);
   const safe = sanitizeUntrusted(text);
-  const expandable = thinkingExpandable(text, ctx);
+  const expandable = thinkingExpandable(text, ctx, display.latest === true);
   const open = expandable && display.expanded === true;
   const marker = display.selected
     ? styleText(GLYPHS.pointer, { accent: true, bold: true }, ctx.depth)
@@ -154,8 +190,10 @@ export function thinkingCell(
       ? styleText(open ? "⌄" : "›", { dim: true }, ctx.depth)
       : " ";
   if (!open) {
-    const first = safe.trim().split("\n")[0] ?? "";
-    const summary = truncateToWidth(plainSummary(first), thinkingRoom(ctx));
+    const shown = display.latest
+      ? latestThought(text)
+      : plainSummary(safe.trim().split("\n")[0] ?? "");
+    const summary = truncateToWidth(shown, thinkingRoom(ctx));
     return [`${MARGIN}${marker} ${paint(`${THINKING_LABEL}${summary}`)}`];
   }
   const rows: string[] = [`${MARGIN}${marker} ${paint("thinking")}`];
