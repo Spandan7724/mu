@@ -10,6 +10,7 @@ import {
   detectTerminalBackground,
   diffCell,
   diffLinesFromHunks,
+  FULLSCREEN_KEYBINDING_GROUPS,
   FullScreenRenderer,
   FullscreenSurface,
   formatCwdForFooter,
@@ -20,12 +21,14 @@ import {
   nodeBackgroundProbeIo,
   type PickerRequest,
   type RenderFrame,
+  renderKeybindings,
   type SelectItem,
   type Style,
   setTerminalBackground,
   styleText,
   Terminal,
   terminalRows,
+  wrapText,
 } from "@mu/tui-app";
 import {
   type Agent,
@@ -1217,6 +1220,23 @@ export async function runInteractive(
     description: "List every keybinding",
     side: true,
     run: (ctx) => {
+      if (surface) {
+        surface.openInfo({
+          title: "keybindings",
+          render: (width) =>
+            renderKeybindings(
+              FULLSCREEN_KEYBINDING_GROUPS,
+              width,
+              {
+                title: (text) => styleText(text, { accent: true, bold: true }, depth),
+                key: (text) => styleText(text, { bold: true }, depth),
+              },
+              (text, room) => wrapText(text, room),
+            ),
+          keys: "↑↓ scroll · esc close",
+        });
+        return { handled: true };
+      }
       ctx.print(formatKeybindings());
       return { handled: true };
     },
@@ -1289,6 +1309,11 @@ export async function runInteractive(
     description: "List available commands",
     side: true,
     run: (ctx) => {
+      // Fullscreen, the palette is the list: grouped, filterable, with keys.
+      if (surface) {
+        app.openCommandMenu();
+        return { handled: true };
+      }
       const side = app.activeConversation === "side";
       const lines = commands
         .list()
@@ -1306,7 +1331,9 @@ export async function runInteractive(
   const refreshCommandMenu = () => {
     const listed = commands.list().map((c) => ({
       label: c.name,
-      description: c.description,
+      // In the skills group the "Skill:" prefix only repeats the group.
+      description:
+        surface && c.kind === "skill" ? c.description.replace(/^Skill:\s*/, "") : c.description,
       ...(c.kind ? { kind: c.kind } : {}),
       ...(c.side ? { side: true } : {}),
       ...(surface ? { group: groupOf(c) } : {}),
@@ -2101,8 +2128,13 @@ export async function runInteractive(
           const file = data.files.find((candidate) => candidate.path === path);
           if (!file) return;
           const one: DiffCommandData = { kind: "diff", files: [file] };
-          const render = (width: number) => renderDiffCommand(one, width, depth);
-          commitLines(render(terminal.columns), source, render);
+          // The diff reads in a window; esc goes back to the list.
+          surface.openInfo({
+            title: `${file.path}  +${file.added} −${file.removed}`,
+            render: (width) => renderDiffCommand(one, width, depth),
+            keys: "↑↓ pgup pgdn scroll · esc back",
+            onClose: () => void runCommand("/diff"),
+          });
         },
       });
     } else if (data?.kind === "diff") {
@@ -2110,7 +2142,8 @@ export async function runInteractive(
       commitLines(render(terminal.columns), source, render);
     } else if (isCostReport(data)) {
       const render = (width: number) => renderCostCommand(data, width, depth);
-      commitLines(render(terminal.columns), source, render);
+      if (surface) surface.openInfo({ title: "cost", render, keys: "↑↓ scroll · esc close" });
+      else commitLines(render(terminal.columns), source, render);
     } else if (data?.kind === "fork-points") {
       app.openPicker({
         title: "fork from",
@@ -2134,6 +2167,13 @@ export async function runInteractive(
       openSubagentRoles(data.routes, source);
     } else if (data?.kind === "skills" && data.skills.length > 0) {
       openSkillStates(data.skills, source);
+    } else if (result.message && surface && parsed?.name === "instructions") {
+      const lines = formatInstructionsOutput(result.message);
+      surface.openInfo({
+        title: "instructions",
+        render: () => lines,
+        keys: "↑↓ scroll · esc close",
+      });
     } else if (result.message) {
       commitLines(
         parsed?.name === "instructions"

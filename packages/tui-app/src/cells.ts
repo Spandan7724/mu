@@ -22,6 +22,7 @@ import {
   type Style,
   styleText,
   userBand,
+  userTextPlain,
 } from "./style.ts";
 
 export interface RenderContext {
@@ -76,7 +77,11 @@ export function userCell(
   const safe = sanitizeUntrusted(text);
   // Styled per line: wrapping carries a style across breaks but not across newlines.
   const paint = (line: string) =>
-    queued ? dim(line, ctx.depth) : styleText(line, { user: true }, ctx.depth);
+    queued
+      ? dim(line, ctx.depth)
+      : userTextPlain()
+        ? line
+        : styleText(line, { user: true }, ctx.depth);
   const lines = (queued ? safe + suffix : safe).split("\n").map(paint).join("\n");
   const content = queued || !suffix ? lines : lines + dim(suffix, ctx.depth);
   if (queued) {

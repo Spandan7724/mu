@@ -1,8 +1,62 @@
 import { sanitizeUntrusted } from "./sanitize.ts";
-import { type ColorDepth, GLYPHS, INDENT, paletteName, type Style, styleText } from "./style.ts";
+import {
+  type ColorDepth,
+  GLYPHS,
+  INDENT,
+  isLightBackground,
+  mix,
+  paletteName,
+  RESET,
+  type RGB,
+  type Style,
+  styleText,
+  terminalBackground,
+} from "./style.ts";
 import { highlightCode } from "./syntax-highlight.ts";
 import { stringWidth } from "./width.ts";
-import { wrapLine } from "./wrap.ts";
+import { softWrapMarksOn, withoutSoftWrapMarks, wrapLine } from "./wrap.ts";
+
+// Rich blocks: a view that owns every cell (the fullscreen surface) gives code blocks
+// a panel of their own and quotes a bar. Inline output keeps the plain forms, which
+// survive the terminal's own scrollback, copy and reflow.
+let rich = false;
+export function setRichMarkdown(on: boolean): void {
+  rich = on;
+}
+
+// A panel one step off the terminal's background, or undefined where background
+// colours are unavailable.
+function panelOpen(depth: ColorDepth): string | undefined {
+  if (depth !== "truecolor" && depth !== "ansi256") return undefined;
+  const background: RGB = terminalBackground() ?? [20, 20, 24];
+  const light = isLightBackground(background);
+  const rgb = mix(background, light ? [0, 0, 0] : [255, 255, 255], light ? 0.045 : 0.055);
+  if (depth === "truecolor") return `\u001b[48;2;${rgb.join(";")}m`;
+  const grey =
+    232 + Math.max(0, Math.min(23, Math.round(((rgb[0] + rgb[1] + rgb[2]) / 3 - 8) / 10)));
+  return `\u001b[48;5;${grey}m`;
+}
+
+// Rows on a panel `width` wide, one cell of padding each side; the fill is erased in the
+// panel colour so copying a row takes only its text.
+function onPanel(rows: string[], width: number, open: string): string[] {
+  return rows.map((row) => {
+    const fill = Math.max(0, width - 1 - stringWidth(row));
+    return `${open} ${row.replaceAll(RESET, RESET + open)}${fill > 0 ? `\u001b[${fill}X` : ""}${RESET}`;
+  });
+}
+
+function richCode(code: string, language: string | undefined, width: number, depth: ColorDepth) {
+  const open = panelOpen(depth);
+  const inner = Math.max(1, width - 2);
+  const lines = highlightCode(code, language, depth).flatMap((highlighted) =>
+    wrapLine(highlighted, inner).map(withoutSoftWrapMarks),
+  );
+  if (!open) return lines.map((line) => INDENT + line);
+  // The language, or a blank row, pads the top; a blank row pads the bottom.
+  const label = language ? styleText(language, { dim: true, italic: true }, depth) : "";
+  return onPanel([label, ...lines, ""], width, open);
+}
 
 interface InlineMatch {
   index: number;
@@ -304,7 +358,9 @@ function renderTable(rows: TableRow[], width: number, depth: ColorDepth): string
     const base: Style = rowIndex === 0 ? { bold: true, heading: true } : {};
     const cells = Array.from({ length: columns }, (_, column) => {
       const cell = cellsOfRow[column];
-      const lines = wrapLine(renderInline(cell?.body ?? "", depth, base), widths[column] ?? 1);
+      const lines = wrapLine(renderInline(cell?.body ?? "", depth, base), widths[column] ?? 1).map(
+        withoutSoftWrapMarks,
+      );
       return cell?.citations
         ? [...lines, ...citationRows(cell.citations, widths[column] ?? 1, "", depth)]
         : lines;
@@ -344,7 +400,8 @@ function memoBlock(
   depth: ColorDepth,
   render: () => string[],
 ): readonly string[] {
-  const key = `${kind}\u0000${width}\u0000${depth}\u0000${paletteName()}\u0000${source}`;
+  const marks = `${softWrapMarksOn() ? "m" : ""}${rich ? `r${terminalBackground()?.join(",") ?? ""}` : ""}`;
+  const key = `${kind}\u0000${width}\u0000${depth}\u0000${paletteName()}${marks}\u0000${source}`;
   const cached = blockMemo.get(key);
   if (cached) return cached;
   const rows = render();
@@ -378,7 +435,8 @@ export function renderMarkdown(text: string, width: number, depth: ColorDepth): 
     if (fence) {
       const marker = fence[1] ?? "```";
       const language = fence[2]?.trim();
-      if (language) out.push(styleText(language, { codeAccent: true, italic: true }, depth));
+      if (language && !rich)
+        out.push(styleText(language, { codeAccent: true, italic: true }, depth));
       index++;
       const codeLines: string[] = [];
       while (
@@ -391,9 +449,11 @@ export function renderMarkdown(text: string, width: number, depth: ColorDepth): 
       const code = codeLines.join("\n");
       out.push(
         ...memoBlock(`code:${language ?? ""}`, code, width, depth, () =>
-          highlightCode(code, language, depth).flatMap((highlighted) =>
-            wrapLine(highlighted, Math.max(1, width - 2)).map((line) => INDENT + line),
-          ),
+          rich
+            ? richCode(code, language, width, depth)
+            : highlightCode(code, language, depth).flatMap((highlighted) =>
+                wrapLine(highlighted, Math.max(1, width - 2)).map((line) => INDENT + line),
+              ),
         ),
       );
       if (index < source.length) index++;
@@ -451,6 +511,17 @@ export function renderMarkdown(text: string, width: number, depth: ColorDepth): 
         if (!next) break;
         quoteLines.push(next[1] ?? "");
         index++;
+      }
+      if (rich) {
+        const bar = `${styleText("▎", { dim: true }, depth)} `;
+        out.push(
+          ...memoBlock("quote", quoteLines.join("\n"), width, depth, () =>
+            renderParagraph(quoteLines, Math.max(1, width - 2), depth, { italic: true }).map(
+              (line) => bar + line,
+            ),
+          ),
+        );
+        continue;
       }
       out.push(
         ...renderParagraph(quoteLines, Math.max(1, width - 2), depth, {

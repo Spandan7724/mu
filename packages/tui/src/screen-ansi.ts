@@ -38,6 +38,10 @@ export function parseAnsi(line: string, table: StyleTable, base = 0): StyledSpan
         flush();
         style = applySgr(style, line.slice(i + 2, j), baseStyle);
         id = table.id(style);
+      } else if (final === "X") {
+        // Erase characters ends a row's band fill (the user band): cells in the pen's
+        // colours. Rows use it only at their end, so it is written as blank cells.
+        text += " ".repeat(Math.min(1_000, Number(line.slice(i + 2, j)) || 1));
       }
       i = j + 1;
       continue;

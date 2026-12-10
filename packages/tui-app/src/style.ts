@@ -122,6 +122,16 @@ function currentBand(): { rgb: RGB; ansi256: number } {
   return band;
 }
 
+// The fullscreen view writes the user's words in the terminal's own foreground: the
+// band already marks the turn, and a hue on every prompt competes with mu's accents.
+let plainUserText = false;
+export function setPlainUserText(on: boolean): void {
+  plainUserText = on;
+}
+export function userTextPlain(): boolean {
+  return plainUserText;
+}
+
 // Opens the user band, or "" where background colours are unavailable.
 export function userBandOpen(depth: ColorDepth): string {
   if (depth === "truecolor") return `${ESC}48;2;${currentBand().rgb.join(";")}m`;

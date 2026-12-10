@@ -134,6 +134,12 @@ const roles = new Map<string, StyleRole>();
 let light = false;
 let background: RGB | undefined;
 
+// Puts the built-in palettes back (a view that set its own look is closing).
+export function resetPalette(): void {
+  palettes.dark = DARK_PALETTE;
+  palettes.light = LIGHT_PALETTE;
+}
+
 // Replaces palette entries, for an application with its own look.
 export function setPalette(overrides: { dark?: Partial<Palette>; light?: Partial<Palette> }): void {
   palettes.dark = { ...palettes.dark, ...overrides.dark };

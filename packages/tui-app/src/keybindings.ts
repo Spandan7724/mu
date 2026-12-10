@@ -72,6 +72,113 @@ export const KEYBINDING_GROUPS: KeybindingGroup[] = [
   },
 ];
 
+// The fullscreen view: the composer keys are the same; the conversation is a pane of
+// its own, with the mouse, find and open-all in place of transcript review.
+export const FULLSCREEN_KEYBINDING_GROUPS: KeybindingGroup[] = [
+  {
+    title: "Conversation",
+    bindings: [
+      { keys: "wheel · pgup · pgdn", description: "scroll" },
+      { keys: "ctrl+home · ctrl+end", description: "the start · the newest output" },
+      { keys: "ctrl+↑ · ctrl+↓", description: "the previous · next prompt" },
+      {
+        keys: "click",
+        description: "open or close a call, a group (then each call in it) or thinking",
+      },
+      { keys: "ctrl+o", description: "open every call and thinking block; again to close them" },
+      { keys: "alt+t", description: "close everything that is open" },
+      {
+        keys: "ctrl+f",
+        description:
+          "find in the conversation — enter or ↑ older, ↓ newer; opens calls whose output matches",
+      },
+      { keys: "drag", description: "copy the selection (wrapped lines are joined again)" },
+      { keys: "double · triple click", description: "copy a word · a whole line" },
+      { keys: "shift+drag", description: "the terminal's own selection" },
+    ],
+  },
+  {
+    title: "Composer",
+    bindings: [
+      { keys: "enter", description: "send — while mu works, queue it for after the run" },
+      { keys: "tab", description: "while mu works, send the draft now (or the newest queued one)" },
+      {
+        keys: "shift+enter",
+        description: "a new line (ctrl+enter and alt+enter too, where the terminal reports them)",
+      },
+      { keys: "\\ enter", description: "a new line on every terminal" },
+      { keys: "alt+↑", description: "edit the most recently queued message" },
+      { keys: "/", description: "the command palette, at the start of a line" },
+      { keys: "@", description: "mention a file" },
+      {
+        keys: "!",
+        description: "shell mode, at the start of a line: runs a command, no model call",
+      },
+      {
+        keys: "ctrl+v · alt+v",
+        description: "attach the clipboard's image (or paste an image path)",
+      },
+    ],
+  },
+  {
+    title: "Anywhere",
+    bindings: [
+      {
+        keys: "esc",
+        description: "stop a run (queued messages return to the composer), or close what is open",
+      },
+      { keys: "ctrl+c twice", description: "exit mu" },
+      { keys: "shift+tab", description: "cycle permission modes" },
+      {
+        keys: "↓ on an empty composer",
+        description: "the running subagents and shells (clicking `N running` does too)",
+      },
+      { keys: "ctrl+b", description: "switch between the main and side conversations" },
+    ],
+  },
+  {
+    title: "Menus and windows",
+    bindings: [
+      { keys: "↑↓ · click", description: "select · choose" },
+      { keys: "enter · tab", description: "choose · complete a command to add arguments" },
+      { keys: "←→", description: "the thinking level, in /model" },
+      { keys: "del twice", description: "revert that file to before the session, in /diff" },
+      { keys: "esc · click outside", description: "close" },
+    ],
+  },
+];
+
+// Keys in a column of their own; descriptions wrap under themselves.
+export function renderKeybindings(
+  groups: readonly KeybindingGroup[],
+  width: number,
+  paint: { title: (text: string) => string; key: (text: string) => string },
+  wrap: (text: string, width: number) => string[],
+): string[] {
+  const keyWidth = Math.min(
+    24,
+    Math.max(...groups.flatMap((group) => group.bindings.map((binding) => binding.keys.length))),
+  );
+  const out: string[] = [];
+  for (const group of groups) {
+    if (out.length > 0) out.push("");
+    out.push(`  ${paint.title(group.title)}`);
+    for (const binding of group.bindings) {
+      const lines = wrap(binding.description, Math.max(10, width - keyWidth - 6));
+      if (binding.keys.length > keyWidth) {
+        out.push(`    ${paint.key(binding.keys)}`);
+        for (const line of lines) out.push(`    ${" ".repeat(keyWidth)}  ${line}`);
+        continue;
+      }
+      lines.forEach((line, i) => {
+        const keys = i === 0 ? paint.key(binding.keys.padEnd(keyWidth)) : " ".repeat(keyWidth);
+        out.push(`    ${keys}  ${line}`);
+      });
+    }
+  }
+  return out;
+}
+
 export function formatKeybindings(): string {
   const groups = KEYBINDING_GROUPS.map((group) => {
     const keyWidth = Math.max(...group.bindings.map((binding) => binding.keys.length));

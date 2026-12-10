@@ -6,7 +6,11 @@ import { FullscreenSurface } from "./fullscreen.ts";
 import { codingRenderers, RendererRegistry, subagentRenderers } from "./index.ts";
 
 const started: Terminal[] = [];
+const surfaces: FullscreenSurface[] = [];
 afterEach(() => {
+  // A surface turns on view-wide state (wrap marks, rich blocks, its palette); finishing
+  // it puts that back for the next test.
+  for (const surface of surfaces.splice(0)) surface.finish();
   for (const terminal of started.splice(0)) terminal.restore();
   setSoftWrapMarks(false);
 });
@@ -56,6 +60,7 @@ function setup(width = 80, height = 24) {
     0,
     (text) => void ran.push(text),
   );
+  surfaces.push(surface);
   const screen = new HeadlessTerminal(width, height);
   const show = () => {
     surface.renderNow();
@@ -447,5 +452,26 @@ describe("fullscreen surface", () => {
     io.columns = 60;
     const after = top(show());
     expect(after).toBe(before);
+  });
+
+  test("the status line shows the context window's size beside its use", () => {
+    const { show } = setup(100, 24);
+    expect(show().at(-1)).toContain("ctx 0% of 272k");
+  });
+
+  test("the user's words are in the terminal's own colour, on a band to the row's end", () => {
+    const { app, show, screen } = setup(60, 20);
+    (app as unknown as { options: { depth: string } }).options.depth = "truecolor";
+    app.handleEvent({
+      type: "message_end",
+      message: { role: "user", content: [{ type: "text", text: "hi there" }], timestamp: 1 },
+    } as AgentEvent);
+    const lines = show();
+    const y = lines.findIndex((line) => line.includes("hi there"));
+    expect(y).toBeGreaterThanOrEqual(0);
+    const x = (lines[y] ?? "").indexOf("hi there");
+    expect(screen.styleAt(x, y).fg).toBeUndefined();
+    // The band runs past the text, to the end of the page.
+    expect(screen.styleAt(50, y).bg).toBeDefined();
   });
 });

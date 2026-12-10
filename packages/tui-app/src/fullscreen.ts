@@ -12,12 +12,15 @@ import {
   graphemeWidth,
   type InputEvent,
   type Rect,
+  resetPalette,
   type ScreenBuffer,
   ScreenRenderer,
   type ScrollItem,
   ScrollView,
   type SelectItem,
   scrollbarThumb,
+  setPalette,
+  setRichMarkdown,
   setSoftWrapMarks,
   stringWidth,
   type Terminal,
@@ -26,7 +29,14 @@ import {
   wrapText,
 } from "@mu-agent/tui";
 import type { App, FullscreenFrame } from "./app.ts";
-import { type ColorDepth, paletteName, type RGB, stripAnsi, styleText } from "./style.ts";
+import {
+  type ColorDepth,
+  paletteName,
+  type RGB,
+  setPlainUserText,
+  stripAnsi,
+  styleText,
+} from "./style.ts";
 
 // Rows a wheel notch scrolls: fewer on a short pane, so a notch never skips much of it.
 const wheelRows = (height: number) => (height < 16 ? 1 : height < 30 ? 2 : 3);
@@ -52,6 +62,49 @@ function oklch(l: number, c: number, h: number): RGB {
     return Math.round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055));
   });
   return [r ?? 0, g ?? 0, bl ?? 0];
+}
+
+// Candidate accents for the fullscreen view, while its colour is being chosen
+// (MU_ACCENT=<name>, or the preview script). Hue and chroma in OKLCH; `slot` is the
+// ANSI colour below 256 colours. `mono` has no hue: the terminal's own text, brighter.
+export const ACCENTS = {
+  seafoam: { hue: 178, chroma: 0.13, slot: 6 },
+  coral: { hue: 32, chroma: 0.14, slot: 9 },
+  amber: { hue: 75, chroma: 0.13, slot: 3 },
+  violet: { hue: 295, chroma: 0.13, slot: 5 },
+  sky: { hue: 240, chroma: 0.11, slot: 4 },
+  mono: { hue: 0, chroma: 0, slot: 7 },
+} as const;
+export type AccentName = keyof typeof ACCENTS;
+
+let accentName: AccentName =
+  (process.env.MU_ACCENT ?? "") in ACCENTS ? (process.env.MU_ACCENT as AccentName) : "seafoam";
+
+// The accent's colour on the background in use.
+function accentRgb(light: boolean): RGB {
+  const accent = ACCENTS[accentName];
+  if (accent.chroma === 0) return light ? [38, 38, 44] : [236, 238, 242];
+  return oklch(light ? 0.52 : 0.8, accent.chroma, accent.hue);
+}
+
+// Rows the app draws (the `mu` label, headings) take the accent through the palette.
+function applyAccentToPalette(): void {
+  const ansi = (rgb: RGB) => 16 + 36 * cube(rgb[0]) + 6 * cube(rgb[1]) + cube(rgb[2]);
+  const dark = accentRgb(false);
+  const light = accentRgb(true);
+  setPalette({
+    dark: { accent: { rgb: dark, ansi256: ansi(dark) } },
+    light: { accent: { rgb: light, ansi256: ansi(light) } },
+  });
+}
+
+export function setAccent(name: AccentName): void {
+  accentName = name;
+  applyAccentToPalette();
+}
+
+export function currentAccent(): AccentName {
+  return accentName;
 }
 
 function cube(v: number): number {
@@ -91,18 +144,28 @@ function makeTheme(depth: ColorDepth): Theme {
     const fg = color(oklch(light ? 0.52 : 0.8, 0.13, hue), slot);
     return { ...(fg !== undefined ? { fg } : {}), ...(bold ? { bold: true } : {}) };
   };
+  const accentFg = color(accentRgb(light), ACCENTS[accentName].slot);
+  const accent: CellStyle = accentFg !== undefined ? { fg: accentFg } : {};
   const ink = bg ? color(bg, 0) : light ? color([255, 255, 255], 15) : color([20, 20, 24], 0);
-  const gold = color(oklch(light ? 0.72 : 0.8, 0.11, 82), 3);
+  // The selected row: a gold bar. On light backgrounds a pale one under dark text, so
+  // the text keeps its contrast (white on gold reads at about 2.5:1).
+  const gold = color(oklch(light ? 0.9 : 0.8, light ? 0.08 : 0.11, 82), 3);
+  const goldInk = light ? color([24, 24, 27], 0) : ink;
   const highlight: CellStyle =
-    depth === "none" || gold === undefined || ink === undefined
+    depth === "none" || gold === undefined || goldInk === undefined
       ? { inverse: true }
-      : { bg: gold, fg: ink };
+      : { bg: gold, fg: goldInk };
+  // Secondary text in a colour of its own: the terminal's dim attribute blends toward
+  // the background and leaves text unreadable on light ones. 5.6:1 on white; 6:1 on
+  // near-black.
+  const muted = color(light ? [95, 101, 114] : [142, 147, 158], 8);
+  const tint = color(oklch(light ? 0.93 : 0.36, light ? 0.06 : 0.07, 82), 3);
   return {
     depth,
     text: {},
-    faint: { dim: true },
+    faint: muted === undefined || depth === "ansi16" ? { dim: true } : { fg: muted },
     frame: depth === "none" ? {} : { fg: color(light ? [60, 60, 70] : [225, 228, 232], 7) },
-    accent: role(178, 6),
+    accent,
     user: role(205, 5),
     link: role(250, 4),
     task: role(318, 5),
@@ -110,7 +173,11 @@ function makeTheme(depth: ColorDepth): Theme {
     ok: role(148, 2),
     err: role(25, 1),
     highlight,
-    match: depth === "none" ? { underline: true } : { ...role(62, 3), underline: true, bold: true },
+    // Other matches: a pale tint under the text, so they read as found but not chosen.
+    match:
+      depth === "none" || depth === "ansi16" || tint === undefined
+        ? { underline: true }
+        : { bg: tint, underline: true },
     badge: { inverse: true },
   };
 }
@@ -147,6 +214,7 @@ export class FullscreenSurface {
   private menuRect: Rect | undefined;
   private menuTop = 0;
   private menuHeight: number | undefined;
+  private menuWidth: number | undefined;
   private sideScroll = 0;
   private live: readonly string[] = [];
   private paneItems: { rows: readonly string[]; count: number } | undefined;
@@ -157,6 +225,7 @@ export class FullscreenSurface {
         render: (width: number) => string[];
         keys: string;
         onKey?: (name: string) => boolean;
+        onClose?: () => void;
         scroll: number;
       }
     | undefined;
@@ -193,12 +262,17 @@ export class FullscreenSurface {
     this.theme = makeTheme(depth);
     // Rows become cells here, so wraps can mark themselves for copying (see wrap.ts).
     setSoftWrapMarks(true);
+    setPlainUserText(true);
+    setRichMarkdown(true);
+    applyAccentToPalette();
+    // Secondary text takes a colour on dark backgrounds too, as the theme's faint does.
+    setPalette({ dark: { muted: { color: { rgb: [142, 147, 158], ansi256: 246 }, ansi16: "2" } } });
   }
 
   // The theme follows the terminal's background, which is detected after start-up.
   private themeKey = "";
   private refreshTheme(): void {
-    const key = `${paletteName()}:${terminalBackground()?.join(",") ?? ""}`;
+    const key = `${paletteName()}:${terminalBackground()?.join(",") ?? ""}:${accentName}`;
     if (key === this.themeKey) return;
     this.themeKey = key;
     this.theme = makeTheme(this.depth);
@@ -242,6 +316,9 @@ export class FullscreenSurface {
   finish(after = ""): void {
     this.cancel();
     setSoftWrapMarks(false);
+    setPlainUserText(false);
+    setRichMarkdown(false);
+    resetPalette();
     if (this.started) this.screen.stop(after);
     else if (after) this.terminal.write(after);
     this.started = false;
@@ -310,7 +387,10 @@ export class FullscreenSurface {
     this.drawStatus(f, s, statusY);
 
     this.menuRect = undefined;
-    if (!s.menu) this.menuHeight = undefined;
+    if (!s.menu) {
+      this.menuHeight = undefined;
+      this.menuWidth = undefined;
+    }
     if (!s.side) this.sideScroll = 0;
     if (s.side) this.drawSide(f, s);
     if (s.menu) this.drawMenu(f, s.menu);
@@ -718,7 +798,11 @@ export class FullscreenSurface {
     }
     // A fraction of the window, as the footer reports it.
     const ctx = s.facts.contextPercent * 100;
-    facts.push(one(`ctx ${Math.round(ctx)}%`, ctx >= 80 ? t.err : ctx >= 60 ? t.mutate : t.faint));
+    const window = s.facts.contextWindow;
+    const size = window ? ` of ${compactTokens(window)}` : "";
+    facts.push(
+      one(`ctx ${Math.round(ctx)}%${size}`, ctx >= 80 ? t.err : ctx >= 60 ? t.mutate : t.faint),
+    );
     const running = s.facts.running.subagents + s.facts.running.shells;
     if (running > 0) facts.push(one(`${running} running ↓`, { ...t.task, bold: true }, "running"));
     const changes = s.facts.changes;
@@ -792,17 +876,28 @@ export class FullscreenSurface {
     const large = menu.kind === "commands" || menu.kind === "picker";
     // A menu with previews (/resume) is large: nearly the whole screen.
     const previews = menu.items.some((item) => item.preview);
+    // Wide enough for the names and descriptions it lists, within the screen.
+    const groupWidth = menu.items.some((item) => item.group)
+      ? Math.max(...menu.items.map((item) => stringWidth(item.group ?? ""))) + 2
+      : 0;
+    const nameWidth = Math.max(8, ...menu.items.map((item) => stringWidth(item.label) + 2));
+    const descWidth = Math.max(0, ...menu.items.map((item) => stringWidth(item.description ?? "")));
+    const tagWidth = Math.max(
+      0,
+      ...menu.items.map((item) => stringWidth(item.tag?.text ?? "") + 2),
+    );
+    const wanted = 6 + groupWidth + nameWidth + 2 + descWidth + tagWidth;
     const w = previews
       ? total - 4
       : menu.kind === "mentions"
         ? Math.min(72, total - 4)
-        : Math.max(
-            50,
-            Math.min(total - 4, Math.floor(total * (menu.kind === "commands" ? 0.6 : 0.64))),
-          );
+        : Math.max(50, Math.min(total - 4, Math.max(Math.min(120, wanted), this.menuWidth ?? 0)));
+    this.menuWidth = menu.filterable ? w : undefined;
     const detail = menu.items.some((item) => item.detail) ? 1 : 0;
     // A filterable menu keeps the height it opened with while typing narrows it.
-    const fits = Math.max(4, menu.items.length) + 5 + detail;
+    // Frame, query, a blank, the list, the row under it (thinking stops or a long
+    // description) and the keys.
+    const fits = Math.max(4, menu.items.length) + 6 + detail;
     const page = Math.min(28, this.paneRect.height - 2);
     const h = previews
       ? this.paneRect.height - 2
@@ -874,14 +969,24 @@ export class FullscreenSurface {
       this.menuTop = menu.selected - listHeight + 1 + (items[menu.selected]?.detail ? 1 : 0);
     this.menuTop = Math.max(0, Math.min(this.menuTop, Math.max(0, items.length - listHeight)));
     if (items.length === 0) b.text(inner.x, listTop, "no matches", this.screen.style(t.faint));
-    const nameWidth = Math.min(
-      items.some((item) => item.description) ? Math.floor(inner.width * 0.4) : inner.width - 8,
-      Math.max(8, ...items.map((item) => stringWidth(item.label) + (item.mark ? 2 : 0))),
-    );
     // Grouped commands: the group's name heads its first row, in a column of its own.
     const groupWidth = items.some((item) => item.group)
       ? Math.max(...items.map((item) => stringWidth(item.group ?? ""))) + 2
       : 0;
+    // Names take what they need when descriptions still fit beside them; otherwise
+    // two fifths of the width.
+    const longestName = Math.max(
+      8,
+      ...items.map((item) => stringWidth(item.label) + (item.mark ? 2 : 0)),
+    );
+    const longestDescription = Math.max(
+      0,
+      ...items.map((item) => stringWidth(item.description ?? "")),
+    );
+    const nameRoom = items.some((item) => item.description)
+      ? Math.max(Math.floor(inner.width * 0.4), inner.width - groupWidth - 4 - longestDescription)
+      : inner.width - 8;
+    const nameWidth = Math.min(nameRoom, longestName);
     let y = listTop;
     for (let i = this.menuTop; i < items.length && y < listTop + listHeight; i++) {
       const item = items[i] as SelectItem;
@@ -921,6 +1026,19 @@ export class FullscreenSurface {
         );
       }
       b.spans(inner.x, r.y + r.height - 3, stops);
+    }
+    const chosen = items[menu.selected];
+    if (!levels && chosen?.description && !chosen.preview) {
+      // A description cut short in its row reads in full under the list.
+      const tag = chosen.tag ? stringWidth(chosen.tag.text) + 1 : 0;
+      const room = r.width - 2 - groupWidth - nameWidth - 4 - tag;
+      if (stringWidth(chosen.description) > room)
+        b.text(
+          inner.x,
+          r.y + r.height - 3,
+          truncateToWidth(chosen.description, inner.width),
+          this.screen.style(t.text),
+        );
     }
     const keys = (levels ? ["↑↓ model", "←→ thinking", "enter use", "esc close"] : menu.keys).join(
       " · ",
@@ -1150,14 +1268,22 @@ export class FullscreenSurface {
     render: (width: number) => string[];
     keys: string;
     onKey?: (name: string) => boolean;
+    // Runs when esc or a click outside closes it (not when a key acted).
+    onClose?: () => void;
   }): void {
     this.info = { ...info, scroll: 0 };
     this.requestRender();
   }
 
+  private closeInfo(): void {
+    const close = this.info?.onClose;
+    this.info = undefined;
+    close?.();
+  }
+
   private drawInfo(f: Frame, info: NonNullable<FullscreenSurface["info"]>): void {
     const width = Math.min(this.paneRect.width - 2, 100);
-    const rows = info.render(width - 4);
+    const rows = trimBlankRows(info.render(width - 4));
     const rect = this.place(width, rows.length + 2, "pane");
     f.float({
       rect,
@@ -1171,6 +1297,12 @@ export class FullscreenSurface {
         const inner = { x: r.x + 2, y: r.y + 1, width: r.width - 4, height: r.height - 2 };
         const max = Math.max(0, rows.length - inner.height);
         info.scroll = Math.min(info.scroll, max);
+        if (max > 0) {
+          // Where the view is, when there is more than fits.
+          const last = Math.min(rows.length, info.scroll + inner.height);
+          const where = ` ${info.scroll + 1}–${last} of ${rows.length} `;
+          b.text(r.x + r.width - 2 - stringWidth(where), r.y, where, this.screen.style(t.faint));
+        }
         b.pushClip(inner);
         rows.slice(info.scroll, info.scroll + inner.height).forEach((row, i) => {
           this.ansi(b, inner.x, inner.y + i, row.startsWith("  ") ? row.slice(2) : row);
@@ -1246,7 +1378,7 @@ export class FullscreenSurface {
     const k = event.key;
     const info = this.info;
     if (info && !s?.approval) {
-      if (k.name === "escape" || (k.ctrl && k.name === "c")) this.info = undefined;
+      if (k.name === "escape" || (k.ctrl && k.name === "c")) this.closeInfo();
       else if (k.name === "up" || k.name === "pageup")
         info.scroll = Math.max(0, info.scroll - (k.name === "up" ? 1 : 10));
       else if (k.name === "down" || k.name === "pagedown")
@@ -1329,6 +1461,12 @@ export class FullscreenSurface {
 
   private wheel(direction: "up" | "down", x: number, y: number): boolean {
     const s = this.state;
+    if (this.info) {
+      const step = wheelRows(this.paneRect.height);
+      this.info.scroll = Math.max(0, this.info.scroll + (direction === "up" ? -step : step));
+      this.requestRender();
+      return true;
+    }
     const inMenu = this.menuRect && contains(this.menuRect, x, y);
     if (s?.menu && inMenu) {
       this.key(direction);
@@ -1371,7 +1509,7 @@ export class FullscreenSurface {
         last && last.x === x && last.y === y && now - last.time < 400 ? last.count + 1 : 1;
       this.pressedAt = { x, y, time: now, count };
       if (this.info && hit !== "info") {
-        this.info = undefined;
+        this.closeInfo();
         this.requestRender();
         return true;
       }
@@ -1493,6 +1631,23 @@ export class FullscreenSurface {
     };
     setTimeout(() => this.requestRender(), 2_050);
   }
+}
+
+// A window frames its rows itself: blank rows at either end only push them apart.
+function trimBlankRows(rows: string[]): string[] {
+  const blank = (row: string | undefined) => row !== undefined && stripAnsi(row).trim() === "";
+  let start = 0;
+  let end = rows.length;
+  while (start < end && blank(rows[start])) start++;
+  while (end > start && blank(rows[end - 1])) end--;
+  return rows.slice(start, end);
+}
+
+// 272000 → 272k, 1048576 → 1M: a window size at a glance.
+function compactTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
+  return String(n);
 }
 
 function sameRect_(a: Rect | undefined, b: Rect): boolean {

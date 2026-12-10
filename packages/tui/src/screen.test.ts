@@ -72,6 +72,14 @@ describe("ansi parsing", () => {
     const spans = parseAnsi(`${ESC}[31mx${ESC}[0my`, table, base);
     expect(table.get(spans[1]?.style ?? -1)).toEqual({ bg: rgb(1, 2, 3) });
   });
+
+  test("erase characters fills cells in the pen's background (a band to the row's end)", () => {
+    const table = new StyleTable();
+    const spans = parseAnsi(`${ESC}[48;2;1;2;3m hi${ESC}[4X${ESC}[0m`, table);
+    expect(spans.map((s) => [s.text, table.get(s.style)])).toEqual([
+      [" hi    ", { bg: rgb(1, 2, 3) }],
+    ]);
+  });
 });
 
 describe("diff writer", () => {

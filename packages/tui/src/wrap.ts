@@ -161,6 +161,18 @@ export const SOFT_WRAP_SPACE = "\u001b[1z"; // the break took a space
 export const SOFT_WRAP = "\u001b[2z"; // the break split a word
 let softWrapMarks = false;
 
+export function softWrapMarksOn(): boolean {
+  return softWrapMarks;
+}
+
+// Drops the marks from a row that is laid out inside something else (a table cell):
+// that row's end is not the end of the screen row it lands in.
+export function withoutSoftWrapMarks(row: string): string {
+  return row.includes("\u001b[")
+    ? row.replaceAll(SOFT_WRAP_SPACE, "").replaceAll(SOFT_WRAP, "")
+    : row;
+}
+
 export function setSoftWrapMarks(on: boolean): void {
   if (on === softWrapMarks) return;
   softWrapMarks = on;

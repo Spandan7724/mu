@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { WIDE_RANGES } from "./east-asian-width.ts";
-import { renderMarkdown } from "./markdown.ts";
+import { renderMarkdown, setRichMarkdown } from "./markdown.ts";
 import {
   defineStyleRoles,
   detectColorDepth,
@@ -11,7 +11,14 @@ import {
   styleText,
 } from "./style.ts";
 import { charWidth, graphemes, stringWidth, truncateToWidth } from "./width.ts";
-import { terminalRows, wrapLine, wrapText } from "./wrap.ts";
+import {
+  SOFT_WRAP,
+  SOFT_WRAP_SPACE,
+  setSoftWrapMarks,
+  terminalRows,
+  wrapLine,
+  wrapText,
+} from "./wrap.ts";
 
 describe("wrapped rows never exceed the width", () => {
   test("random mixed text, styling and links", () => {
@@ -407,5 +414,40 @@ describe("remembered layout", () => {
     // A reply rendered as it grows ends as the same rows as one rendered whole.
     for (let end = 1; end < text.length; end += 7) renderMarkdown(text.slice(0, end), 30, "none");
     expect(renderMarkdown(text, 30, "none")).toEqual(plain);
+  });
+});
+
+describe("rich Markdown blocks (fullscreen)", () => {
+  test("code sits on a panel with its language; a quote has a bar; inline is unchanged", () => {
+    const text = "> quoted words\n\n```c\nint x;\n```";
+    const plain = renderMarkdown(text, 40, "truecolor");
+    setRichMarkdown(true);
+    try {
+      const rich = renderMarkdown(text, 40, "truecolor");
+      const code = rich.filter((row) => row.includes("\u001b[48;2;"));
+      // Language row, the code, a padding row; each filled to the panel's width.
+      expect(code.map((row) => stripAnsi(row).trim())).toEqual(["c", "int x;", ""]);
+      expect(code.every((row) => /\u001b\[\d+X/.test(row))).toBe(true);
+      expect(stripAnsi(rich[0] ?? "")).toBe("▎ quoted words");
+    } finally {
+      setRichMarkdown(false);
+    }
+    expect(renderMarkdown(text, 40, "truecolor")).toEqual(plain);
+  });
+
+  test("table cells never carry wrap marks into the table's rows", () => {
+    setSoftWrapMarks(true);
+    try {
+      const rows = renderMarkdown(
+        "| a | b |\n| --- | --- |\n| one two three four five six | x |",
+        24,
+        "none",
+      );
+      expect(rows.some((row) => row.includes(SOFT_WRAP) || row.includes(SOFT_WRAP_SPACE))).toBe(
+        false,
+      );
+    } finally {
+      setSoftWrapMarks(false);
+    }
   });
 });
