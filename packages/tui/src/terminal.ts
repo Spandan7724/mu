@@ -14,6 +14,9 @@ const BRACKETED_PASTE_OFF = "\u001b[?2004l";
 // screen keeps native selection and wheel scrollback.
 const ALTERNATE_SCREEN_ON = "\u001b[?1049h\u001b[?1000h\u001b[?1006h";
 const ALTERNATE_SCREEN_OFF = "\u001b[?1006l\u001b[?1000l\u001b[?1049l";
+// The fullscreen surface also reports drags (1002) and focus changes (1004).
+const FULLSCREEN_ON = "\u001b[?1049h\u001b[?1000h\u001b[?1002h\u001b[?1006h\u001b[?1004h";
+const FULLSCREEN_OFF = "\u001b[?1004l\u001b[?1006l\u001b[?1002l\u001b[?1000l\u001b[?1049l";
 
 // Ask the terminal to report modified keys the legacy encoding collapses into a
 // single byte — Ctrl/Shift+Enter otherwise arrive as a bare CR, indistinguishable
@@ -61,6 +64,7 @@ export function nodeTerminalIo(): TerminalIo {
 export class Terminal {
   private active = false;
   private alternate = false;
+  private fullscreen = false;
   private cleanupHandlers: (() => void)[] = [];
   private restoreOnce = () => this.restore();
 
@@ -150,10 +154,13 @@ export class Terminal {
     return this.alternate;
   }
 
-  setAlternateScreen(enabled: boolean): void {
+  setAlternateScreen(enabled: boolean, fullscreen = false): void {
     if (this.alternate === enabled) return;
     this.alternate = enabled;
-    this.io.write(enabled ? ALTERNATE_SCREEN_ON : ALTERNATE_SCREEN_OFF);
+    if (enabled) this.fullscreen = fullscreen;
+    const on = this.fullscreen ? FULLSCREEN_ON : ALTERNATE_SCREEN_ON;
+    const off = this.fullscreen ? FULLSCREEN_OFF : ALTERNATE_SCREEN_OFF;
+    this.io.write(enabled ? on : off);
   }
 
   // Synchronized output: the terminal renders the whole frame at once instead

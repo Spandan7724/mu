@@ -15,7 +15,22 @@ export type InputEvent =
   | { type: "key"; key: Key }
   | { type: "scroll"; direction: "up" | "down"; column: number; row: number }
   | { type: "paste"; text: string }
+  | MouseInput
+  | { type: "focus"; focused: boolean }
   | { type: "unknown"; raw: string };
+
+// Mouse reports and focus changes, decoded only for a surface that asks for them.
+export interface MouseInput {
+  type: "mouse";
+  action: "press" | "release" | "drag" | "move";
+  button: "left" | "middle" | "right" | "none";
+  // 1-based, as the terminal reports them.
+  column: number;
+  row: number;
+  shift: boolean;
+  alt: boolean;
+  ctrl: boolean;
+}
 
 const PASTE_START = "\u001b[200~";
 const PASTE_END = "\u001b[201~";
@@ -72,6 +87,8 @@ function keyNameForCodePoint(codePoint: number): string {
 
 // Stateful because a paste — or an escape sequence — can be split across reads.
 export class InputDecoder {
+  constructor(private options: { mouse?: boolean } = {}) {}
+
   private buffer = "";
   private pasting = false;
   private pasteBuffer = "";
@@ -153,6 +170,10 @@ export class InputDecoder {
     if (buffer.length === 1) return undefined;
 
     if (buffer.startsWith("\u001b[<")) return this.decodeMouse(buffer);
+    if (this.options.mouse && (buffer.startsWith("\u001b[I") || buffer.startsWith("\u001b[O"))) {
+      this.buffer = buffer.slice(3);
+      return { type: "focus", focused: buffer[2] === "I" };
+    }
 
     // Could still become a terminal reply; an idle flush makes it Alt+] instead.
     if (/^\]\d*$/.test(buffer.slice(1))) return undefined;
@@ -285,13 +306,28 @@ export class InputDecoder {
     const raw = buffer.slice(0, 1 + match[0].length);
     this.buffer = buffer.slice(raw.length);
     // Bits 4, 8 and 16 are the shift, alt and ctrl modifiers.
-    const button = Number(match[1]) & ~28;
+    const code = Number(match[1]);
+    const button = code & ~28;
     if (match[4] === "M" && (button === 64 || button === 65)) {
       return {
         type: "scroll",
         direction: button === 64 ? "up" : "down",
         column: Number(match[2]),
         row: Number(match[3]),
+      };
+    }
+    if (this.options.mouse && button < 64) {
+      const motion = (button & 32) !== 0;
+      const which = button & 3;
+      return {
+        type: "mouse",
+        action: motion ? (which === 3 ? "move" : "drag") : match[4] === "M" ? "press" : "release",
+        button: which === 0 ? "left" : which === 1 ? "middle" : which === 2 ? "right" : "none",
+        column: Number(match[2]),
+        row: Number(match[3]),
+        shift: (code & 4) !== 0,
+        alt: (code & 8) !== 0,
+        ctrl: (code & 16) !== 0,
       };
     }
     return { type: "unknown", raw };

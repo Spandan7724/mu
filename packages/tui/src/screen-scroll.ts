@@ -1,0 +1,282 @@
+import type { AnsiCache } from "./screen-ansi.ts";
+import type { Rect, ScreenBuffer } from "./screen-buffer.ts";
+import { stripAnsi } from "./style.ts";
+import { graphemes, graphemeWidth } from "./width.ts";
+
+// An item in a scroll view. Its rows depend on the width; `version` changes whenever they
+// may have changed, so cached rows are reused only while it holds.
+export interface ScrollItem {
+  readonly id: string;
+  readonly version: number;
+  render(width: number): readonly string[];
+  // Rows to assume before the item is first laid out at this width.
+  readonly estimate?: number;
+}
+
+export interface ContentPoint {
+  id: string;
+  row: number;
+  col: number;
+}
+
+interface Measured {
+  version: number;
+  width: number;
+  lines: readonly string[];
+}
+
+// Display columns [from, to) of plain text.
+export function sliceColumns(text: string, from: number, to: number): string {
+  let col = 0;
+  let out = "";
+  for (const g of graphemes(text)) {
+    const w = graphemeWidth(g);
+    if (col >= from && col + w <= to) out += g;
+    col += w;
+    if (col >= to) break;
+  }
+  return out;
+}
+
+// A virtualized list of variable-height items. Only items that reach the viewport are laid
+// out. The position is an anchor (item id, row inside it), so changes above it, such as an
+// expansion, a stream or a resize, never move what is on screen. At the bottom it follows:
+// new rows keep it at the bottom.
+export class ScrollView {
+  private items: readonly ScrollItem[] = [];
+  private indexById = new Map<string, number>();
+  private measured = new Map<string, Measured>();
+  private anchor = { id: undefined as string | undefined, index: 0, offset: 0 };
+  private following = true;
+  private width = 0;
+  private height = 0;
+  // What each screen row of the last paint showed, for hit testing and selection.
+  private painted: { id: string; row: number }[] = [];
+  private paintedRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  selection: { anchor: ContentPoint; head: ContentPoint } | undefined;
+
+  setItems(items: readonly ScrollItem[]): void {
+    this.items = items;
+    this.indexById = new Map(items.map((item, i) => [item.id, i]));
+    if (this.anchor.id !== undefined) {
+      const index = this.indexById.get(this.anchor.id);
+      if (index !== undefined) this.anchor.index = index;
+      else
+        this.anchor = {
+          id: items[Math.min(this.anchor.index, items.length - 1)]?.id,
+          index: Math.min(this.anchor.index, Math.max(0, items.length - 1)),
+          offset: 0,
+        };
+    }
+    // Drop rows of items that are gone.
+    if (this.measured.size > items.length * 2)
+      for (const id of this.measured.keys()) if (!this.indexById.has(id)) this.measured.delete(id);
+  }
+
+  setSize(width: number, height: number): void {
+    this.width = width;
+    this.height = height;
+  }
+
+  get atBottom(): boolean {
+    return this.following;
+  }
+
+  rows(index: number): readonly string[] {
+    const item = this.items[index];
+    if (!item) return [];
+    const cached = this.measured.get(item.id);
+    if (cached && cached.version === item.version && cached.width === this.width)
+      return cached.lines;
+    const lines = item.render(this.width);
+    this.measured.set(item.id, { version: item.version, width: this.width, lines });
+    return lines;
+  }
+
+  private knownHeight(index: number): number {
+    const item = this.items[index];
+    if (!item) return 0;
+    const cached = this.measured.get(item.id);
+    if (cached && cached.version === item.version && cached.width === this.width)
+      return cached.lines.length;
+    return item.estimate ?? 1;
+  }
+
+  scrollBy(delta: number): void {
+    if (this.items.length === 0 || delta === 0) return;
+    if (this.following) this.pinTop();
+    this.following = false;
+    let { index, offset } = this.anchor;
+    offset += delta;
+    while (offset < 0 && index > 0) {
+      index--;
+      offset += this.rows(index).length;
+    }
+    if (offset < 0) offset = 0;
+    while (index < this.items.length - 1 && offset >= this.rows(index).length) {
+      offset -= this.rows(index).length;
+      index++;
+    }
+    this.anchor = { id: this.items[index]?.id, index, offset };
+    this.layout();
+  }
+
+  scrollToTop(): void {
+    this.following = false;
+    this.anchor = { id: this.items[0]?.id, index: 0, offset: 0 };
+  }
+
+  scrollToBottom(): void {
+    this.following = true;
+  }
+
+  // Brings an item's first row into view if it is not already showing.
+  reveal(id: string): void {
+    const index = this.indexById.get(id);
+    if (index === undefined) return;
+    const visible = this.layout();
+    if (visible.some((row) => row.id === id)) return;
+    this.following = false;
+    this.anchor = { id, index, offset: 0 };
+    this.layout();
+  }
+
+  // Anchors at the current top, so a view leaving follow mode stays where it is.
+  private pinTop(): void {
+    const first = this.layout()[0];
+    if (!first) return;
+    this.anchor = { id: first.id, index: this.indexById.get(first.id) ?? 0, offset: first.row };
+  }
+
+  // The rows on screen, top to bottom.
+  layout(): { id: string; row: number; line: string }[] {
+    const out: { id: string; row: number; line: string }[] = [];
+    if (this.items.length === 0 || this.height <= 0) return out;
+    if (!this.following) {
+      let { index, offset } = this.anchor;
+      index = Math.min(index, this.items.length - 1);
+      while (index < this.items.length && out.length < this.height) {
+        const lines = this.rows(index);
+        const id = this.items[index]?.id ?? "";
+        for (let row = offset; row < lines.length && out.length < this.height; row++)
+          out.push({ id, row, line: lines[row] ?? "" });
+        index++;
+        offset = 0;
+      }
+      if (out.length >= this.height) return out;
+      // Reached the end with room to spare: rest on the bottom.
+      this.following = true;
+    }
+    const tail: { id: string; row: number; line: string }[] = [];
+    for (let index = this.items.length - 1; index >= 0 && tail.length < this.height; index--) {
+      const lines = this.rows(index);
+      const id = this.items[index]?.id ?? "";
+      for (let row = lines.length - 1; row >= 0 && tail.length < this.height; row--)
+        tail.push({ id, row, line: lines[row] ?? "" });
+    }
+    tail.reverse();
+    const top = tail[0];
+    if (top) this.anchor = { id: top.id, index: this.indexById.get(top.id) ?? 0, offset: top.row };
+    return tail;
+  }
+
+  // Total rows and the first visible row, for a scrollbar. Items never laid out at this
+  // width count by their estimate, so the total can shift as they are measured.
+  metrics(): { total: number; top: number; height: number } {
+    let total = 0;
+    let top = 0;
+    for (let i = 0; i < this.items.length; i++) {
+      if (i === this.anchor.index) top = total + this.anchor.offset;
+      total += this.knownHeight(i);
+    }
+    return { total, top: Math.min(top, Math.max(0, total - this.height)), height: this.height };
+  }
+
+  paint(buffer: ScreenBuffer, rect: Rect, cache: AnsiCache, base = 0): void {
+    this.setSize(rect.width, rect.height);
+    const rows = this.layout();
+    this.painted = rows.map(({ id, row }) => ({ id, row }));
+    this.paintedRect = rect;
+    buffer.pushClip(rect);
+    buffer.fill(rect, base);
+    rows.forEach((row, i) => {
+      buffer.spans(rect.x, rect.y + i, cache.get(row.line, base));
+    });
+    if (this.selection) this.paintSelection(buffer);
+    buffer.popClip();
+  }
+
+  // The content point under a screen cell of the last paint.
+  pointAt(x: number, y: number): ContentPoint | undefined {
+    const r = this.paintedRect;
+    if (x < r.x || x >= r.x + r.width || y < r.y) return undefined;
+    const row = this.painted[y - r.y] ?? this.painted.at(-1);
+    if (!row) return undefined;
+    const col = y - r.y >= this.painted.length ? r.width : x - r.x;
+    return { id: row.id, row: row.row, col };
+  }
+
+  private order(a: ContentPoint, b: ContentPoint): number {
+    const ia = this.indexById.get(a.id) ?? -1;
+    const ib = this.indexById.get(b.id) ?? -1;
+    return ia - ib || a.row - b.row || a.col - b.col;
+  }
+
+  private range(): { from: ContentPoint; to: ContentPoint } | undefined {
+    if (!this.selection) return undefined;
+    const { anchor, head } = this.selection;
+    return this.order(anchor, head) <= 0 ? { from: anchor, to: head } : { from: head, to: anchor };
+  }
+
+  private paintSelection(buffer: ScreenBuffer): void {
+    const range = this.range();
+    if (!range) return;
+    const r = this.paintedRect;
+    this.painted.forEach((row, i) => {
+      const start = { id: row.id, row: row.row, col: 0 };
+      const end = { id: row.id, row: row.row, col: r.width };
+      if (this.order(end, range.from) < 0 || this.order(start, range.to) > 0) return;
+      const x0 = this.order(start, range.from) < 0 ? range.from.col : 0;
+      const x1 = this.order(end, range.to) > 0 ? range.to.col + 1 : r.width;
+      buffer.restyle({ x: r.x + x0, y: r.y + i, width: Math.max(0, x1 - x0), height: 1 }, (id) =>
+        buffer.table.with(id, { inverse: !buffer.table.get(id).inverse }),
+      );
+    });
+  }
+
+  // The selected text, one line per row, without styling or trailing spaces.
+  selectedText(): string {
+    const range = this.range();
+    if (!range) return "";
+    const from = this.indexById.get(range.from.id);
+    const to = this.indexById.get(range.to.id);
+    if (from === undefined || to === undefined) return "";
+    const out: string[] = [];
+    for (let index = from; index <= to; index++) {
+      const lines = this.rows(index);
+      const first = index === from ? range.from.row : 0;
+      const last = index === to ? range.to.row : lines.length - 1;
+      for (let row = first; row <= last && row < lines.length; row++) {
+        const plain = stripAnsi(lines[row] ?? "");
+        const start = index === from && row === range.from.row ? range.from.col : 0;
+        const end =
+          index === to && row === range.to.row ? range.to.col + 1 : Number.POSITIVE_INFINITY;
+        out.push(sliceColumns(plain, start, end).trimEnd());
+      }
+    }
+    return out.join("\n");
+  }
+}
+
+// Thumb position and size for a scrollbar track of `track` cells.
+export function scrollbarThumb(
+  total: number,
+  top: number,
+  view: number,
+  track: number,
+): { start: number; size: number } {
+  if (total <= view || track <= 0) return { start: 0, size: track };
+  const size = Math.max(1, Math.round((view / total) * track));
+  const start = Math.round((top / Math.max(1, total - view)) * (track - size));
+  return { start: Math.min(track - size, start), size };
+}
