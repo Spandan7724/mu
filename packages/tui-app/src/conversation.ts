@@ -200,7 +200,15 @@ export type TranscriptItem =
   // `tool` spaces the lines like a one-row tool, so consecutive ones sit together.
   // `owner` is the background call a `started` row stands for: in review, while it
   // runs, the row is that call's selectable row.
-  | { kind: "lines"; lines: string[]; tool?: boolean; owner?: string }
+  // `lines` were drawn at the inline width; `render` draws them again at another width,
+  // for a view that lays rows out itself. Absent for rows only the caller can draw.
+  | {
+      kind: "lines";
+      lines: string[];
+      render?: (width: number) => string[];
+      tool?: boolean;
+      owner?: string;
+    }
   | { kind: "user"; text: string; pending?: boolean; steered?: boolean; note?: string }
   | {
       kind: "assistant";

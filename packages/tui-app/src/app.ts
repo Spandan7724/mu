@@ -752,6 +752,14 @@ export class App {
       : this.commands;
   }
 
+  // The model behind a conversation, for views other than the inline one. Read only:
+  // `transcriptVersion` changes whenever the transcript does.
+  conversation(
+    source: ConversationSource = this.activeSource,
+  ): Readonly<ConversationState> | undefined {
+    return source === "side" ? this.side : this.main;
+  }
+
   get activeConversation(): ConversationSource {
     return this.activeSource;
   }
@@ -975,26 +983,23 @@ export class App {
                 : "finished";
           this.syncSideFooter();
         }
-        const duration = runEndRow(
-          {
-            durationMs: Date.now() - this.runStartedAt,
-            interrupted: event.reason === "aborted",
-            ...(event.interruption ? { interruption: event.interruption } : {}),
-          },
-          this.ctx,
-        );
+        const ended = {
+          durationMs: Date.now() - this.runStartedAt,
+          interrupted: event.reason === "aborted",
+          ...(event.interruption ? { interruption: event.interruption } : {}),
+        };
         if (event.reason !== "error") {
-          const lines = [duration, ""];
-          this.appendTranscript(lines);
-          return lines;
+          const rows = this.drawn((ctx) => [runEndRow(ended, ctx), ""]);
+          this.appendTranscript(rows.lines, this.activeSource, rows.render);
+          return rows.lines;
         }
         // Show *why* it failed. "run ended with an error" tells the user
         // nothing and hides actionable messages like a missing API key.
         const detail = this.lastError ?? "the provider returned an error";
         this.lastError = undefined;
-        const lines = [...errorCell(detail, this.ctx), duration, ""];
-        this.appendTranscript(lines);
-        return lines;
+        const rows = this.drawn((ctx) => [...errorCell(detail, ctx), runEndRow(ended, ctx), ""]);
+        this.appendTranscript(rows.lines, this.activeSource, rows.render);
+        return rows.lines;
       }
 
       case "message_start":
@@ -1263,17 +1268,17 @@ export class App {
         if (event.layer === 1 && event.status !== "failed" && event.status !== "cancelled") {
           return [];
         }
-        const lines =
+        const rows = this.drawn((ctx) =>
           event.status === "failed" || event.status === "cancelled"
             ? [
                 ...errorCell(
                   event.errorMessage ?? "Compaction failed; original context preserved.",
-                  this.ctx,
+                  ctx,
                 ),
                 "",
               ]
             : [
-                ...compactionCell(event.tokensFreed, this.ctx, {
+                ...compactionCell(event.tokensFreed, ctx, {
                   ...(event.status ? { status: event.status } : {}),
                   ...(event.contextTokensBefore !== undefined
                     ? { contextTokensBefore: event.contextTokensBefore }
@@ -1287,9 +1292,10 @@ export class App {
                   ...(event.keptTokens !== undefined ? { keptTokens: event.keptTokens } : {}),
                 }),
                 "",
-              ];
-        this.appendTranscript(lines);
-        return lines;
+              ],
+        );
+        this.appendTranscript(rows.lines, this.activeSource, rows.render);
+        return rows.lines;
       }
 
       case "usage_updated":
@@ -1326,25 +1332,27 @@ export class App {
       case "provider_retry": {
         const what = event.scope === "request" ? "retrying request" : "retrying";
         const text = `${what} · ${sanitizeUntrusted(event.errorMessage)}; next attempt in ${formatDuration(event.delayMs)} (${event.attempt} of ${event.maxAttempts})`;
-        const lines = wrapText(text, Math.max(20, this.ctx.width - MARGIN.length)).map(
-          (line) => MARGIN + styleText(line, { dim: true }, this.ctx.depth),
+        const rows = this.drawn((ctx) =>
+          wrapText(text, Math.max(20, ctx.width - MARGIN.length)).map(
+            (line) => MARGIN + styleText(line, { dim: true }, ctx.depth),
+          ),
         );
-        this.appendTranscript(lines);
-        return lines;
+        this.appendTranscript(rows.lines, this.activeSource, rows.render);
+        return rows.lines;
       }
 
       case "thinking_adjusted": {
         const reason = event.inferredModel ? " (not in mu's model catalog)" : "";
-        const lines = [
+        const rows = this.drawn((ctx) => [
           MARGIN +
             styleText(
               `thinking · ${event.model} does not offer ${event.requested}${reason}; using ${event.level}`,
               { dim: true },
-              this.ctx.depth,
+              ctx.depth,
             ),
-        ];
-        this.appendTranscript(lines);
-        return lines;
+        ]);
+        this.appendTranscript(rows.lines, this.activeSource, rows.render);
+        return rows.lines;
       }
 
       case "task_output": {
@@ -1395,8 +1403,8 @@ export class App {
 
   // Shown once at startup: an empty screen with a bare prompt gives the user
   // nothing to orient against.
-  banner(): string[] {
-    const { depth, width } = this.ctx;
+  banner(width = this.options.width): string[] {
+    const { depth } = this.ctx;
     const shell = this.options.callbacks.onShell ? ` ${GLYPHS.separator} ! for shell` : "";
     const version = this.options.version
       ? ` ${styleText(`v${this.options.version}`, { dim: true }, depth)}`
@@ -1444,15 +1452,30 @@ export class App {
     };
   }
 
-  appendTranscript(lines: string[], source: ConversationSource = this.activeSource): void {
+  // `render` draws the same rows at another width, for a view that lays rows out itself.
+  appendTranscript(
+    lines: string[],
+    source: ConversationSource = this.activeSource,
+    render?: (width: number) => string[],
+  ): void {
     const previous = this.eventView;
     this.eventView = source === "side" ? this.side : this.main;
     if (!this.eventView) {
       this.eventView = previous;
       return;
     }
-    if (lines.length > 0) this.pushTranscript({ kind: "lines", lines: [...lines] });
+    if (lines.length > 0)
+      this.pushTranscript({ kind: "lines", lines: [...lines], ...(render ? { render } : {}) });
     this.eventView = previous;
+  }
+
+  // Rows drawn now at the inline width, and how to draw them at another.
+  private drawn(make: (ctx: RenderContext) => string[]): {
+    lines: string[];
+    render: (width: number) => string[];
+  } {
+    const ctx = this.ctx;
+    return { lines: make(ctx), render: (width) => make({ ...ctx, width }) };
   }
 
   discardPendingSubmissions(source: ConversationSource = this.activeSource): void {
@@ -1462,14 +1485,22 @@ export class App {
     this.eventView = previous;
   }
 
-  replaceTranscript(messages: readonly AgentMessage[], prefix: string[] = []): void {
+  // `renderPrefix` draws the prefix again at another width (see appendTranscript).
+  replaceTranscript(
+    messages: readonly AgentMessage[],
+    prefix: string[] = [],
+    renderPrefix?: (width: number) => string[],
+  ): void {
     // A window's view would otherwise be the one replaced.
     this.itemWindow = undefined;
     this.windowTask = undefined;
     if (this.mode === "tasks") this.mode = "composing";
     this.taskCommands.clear();
     this.exitRowsShown.clear();
-    this.transcript = prefix.length > 0 ? [{ kind: "lines", lines: [...prefix] }] : [];
+    this.transcript =
+      prefix.length > 0
+        ? [{ kind: "lines", lines: [...prefix], ...(renderPrefix ? { render: renderPrefix } : {}) }]
+        : [];
     this.transcriptVersion++;
     this.transcriptCache = undefined;
     this.pendingTools.clear();
@@ -1520,12 +1551,10 @@ export class App {
       if (message.customType === "background_subagent") this.restoreSubagentResult(message.details);
       if (message.customType === INTERRUPTED_TYPE) {
         const interruption = isInterruption(message.details) ? message.details : undefined;
-        this.pushTranscript({
-          kind: "lines",
-          lines: [
-            runEndRow({ interrupted: true, ...(interruption ? { interruption } : {}) }, this.ctx),
-          ],
-        });
+        const rows = this.drawn((ctx) => [
+          runEndRow({ interrupted: true, ...(interruption ? { interruption } : {}) }, ctx),
+        ]);
+        this.pushTranscript({ kind: "lines", ...rows });
       }
     }
     this.editor.replaceHistory(history);
@@ -2573,8 +2602,9 @@ export class App {
     );
     view.running = true;
     view.runStartedAt = item.startedAt;
-    if (item.prompt)
-      view.transcript.push({ kind: "lines", lines: briefRows(item.prompt, this.ctx) });
+    const prompt = item.prompt;
+    if (prompt)
+      view.transcript.push({ kind: "lines", ...this.drawn((ctx) => briefRows(prompt, ctx)) });
     this.itemWindow = {
       kind,
       id,
@@ -2831,7 +2861,9 @@ export class App {
       this.eventView = view;
       this.pushTranscript({
         kind: "lines",
-        lines: errorCell("not delivered: the subagent is not taking messages right now", this.ctx),
+        ...this.drawn((ctx) =>
+          errorCell("not delivered: the subagent is not taking messages right now", ctx),
+        ),
       });
       this.eventView = previous;
       return;
@@ -2881,8 +2913,14 @@ export class App {
       { dim: true },
       depth,
     );
-    const row = truncateToWidth(`${MARGIN}${INDENT}${verb} ${subject}${where}`, this.options.width);
-    this.pushTranscript({ kind: "lines", lines: [row], tool: true, owner: pending.id });
+    const text = `${MARGIN}${INDENT}${verb} ${subject}${where}`;
+    this.pushTranscript({
+      kind: "lines",
+      lines: [truncateToWidth(text, this.options.width)],
+      render: (width) => [truncateToWidth(text, width)],
+      tool: true,
+      owner: pending.id,
+    });
   }
 
   // The running background call a `started` row stands for, while review shows it there.

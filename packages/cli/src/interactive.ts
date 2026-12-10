@@ -322,7 +322,7 @@ export function startNewInteractiveSession(
     contextTokens: 0,
     contextPercent: 0,
   });
-  app.replaceTranscript([], app.banner());
+  app.replaceTranscript([], app.banner(), (width) => app.banner(width));
   renderer.clear();
   renderer.renderNow(app.renderFrame());
   return agent.sessionId;
@@ -1035,7 +1035,9 @@ export async function runInteractive(
                 }
                 sessionResumable = true;
                 showSessionInFooter(agent, app);
-                app.replaceTranscript(tree.messagesAt(), app.banner());
+                app.replaceTranscript(tree.messagesAt(), app.banner(), (width) =>
+                  app.banner(width),
+                );
                 commitLines([
                   `  resumed ${sessionId}`,
                   ...(stopped.length > 0 ? [`  ${stoppedBackgroundNotice(stopped)}`] : []),
@@ -1184,8 +1186,13 @@ export async function runInteractive(
   // eager app.renderScreen() here would parse and wrap every discarded state.
   const paint = () => renderer.requestRender(() => app.renderFrame());
   const paintInput = () => renderer.renderNow(app.renderFrame());
-  const commitLines = (lines: string[], source: ConversationSource = app.activeConversation) => {
-    app.appendTranscript(lines, source);
+  // `render` draws the same rows at another width; pass it for output laid out to the width.
+  const commitLines = (
+    lines: string[],
+    source: ConversationSource = app.activeConversation,
+    render?: (width: number) => string[],
+  ) => {
+    app.appendTranscript(lines, source, render);
     paint();
   };
   const unsubscribe = agent.subscribe((event) => {
@@ -1829,7 +1836,7 @@ export async function runInteractive(
       await leases.keepOnly(agent.sessionId);
       sessionResumable = true;
       showSessionInFooter(agent, app);
-      app.replaceTranscript(tree.messagesAt(), app.banner());
+      app.replaceTranscript(tree.messagesAt(), app.banner(), (width) => app.banner(width));
       commitLines([`  ${forkedNotice(data)}`, ""]);
       if (data.prompt !== undefined) app.editor.setText(data.prompt);
     } catch (error) {
@@ -1890,7 +1897,8 @@ export async function runInteractive(
       } else if (data.action === "redo") {
         app.editor.setText("");
       }
-      commitLines(renderCheckpointCommand(data, terminal.columns, depth), source);
+      const render = (width: number) => renderCheckpointCommand(data, width, depth);
+      commitLines(render(terminal.columns), source, render);
     } else if (data?.kind === "undo-points") {
       app.openPicker({
         title: "undo through prompt",
@@ -1903,9 +1911,11 @@ export async function runInteractive(
         onBack: () => app.openCommandMenu(),
       });
     } else if (data?.kind === "diff") {
-      commitLines(renderDiffCommand(data, terminal.columns, depth), source);
+      const render = (width: number) => renderDiffCommand(data, width, depth);
+      commitLines(render(terminal.columns), source, render);
     } else if (isCostReport(data)) {
-      commitLines(renderCostCommand(data, terminal.columns, depth), source);
+      const render = (width: number) => renderCostCommand(data, width, depth);
+      commitLines(render(terminal.columns), source, render);
     } else if (data?.kind === "fork-points") {
       app.openPicker({
         title: "fork from",
@@ -1966,9 +1976,9 @@ export async function runInteractive(
   showSessionInFooter(agent, app);
   app.setPermissionMode(activePermissionMode, "main");
   if (args.resumeSessionId) {
-    app.replaceTranscript(agent.session.messagesAt(), app.banner());
+    app.replaceTranscript(agent.session.messagesAt(), app.banner(), (width) => app.banner(width));
   } else {
-    commitLines(app.banner());
+    commitLines(app.banner(), app.activeConversation, (width) => app.banner(width));
   }
   const checkpointNotice = agent.checkpointUnavailable ?? agent.checkpointNotice;
   const startupNotices = [
