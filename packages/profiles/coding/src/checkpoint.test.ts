@@ -1535,3 +1535,58 @@ describe("outside a git repository only edits and writes are recorded", () => {
     expect(result).toMatchObject({ message: expect.stringContaining("only in a git repository") });
   });
 });
+
+describe("reverting one file", () => {
+  const revertedNote = (agent: Awaited<ReturnType<typeof agentFor>>) =>
+    agent.session
+      .activePath()
+      .some(
+        (entry) =>
+          entry.type === "message" &&
+          (entry.message as { customType?: string }).customType === "file_reverted",
+      );
+
+  test("puts that file back as it was before the session and leaves the rest", async () => {
+    const root = await workspace();
+    await writeFile(join(root, "a.txt"), "a0\n");
+    await writeFile(join(root, "b.txt"), "b0\n");
+    const agent = await agentFor(
+      root,
+      scripted(
+        [read("a.txt"), edit("a.txt", "a0", "a1")],
+        [read("b.txt"), edit("b.txt", "b0", "b1"), read("a.txt"), edit("a.txt", "a1", "a2")],
+      ),
+      provider(root),
+    );
+    await agent.run("one");
+    await agent.run("two");
+
+    expect(await agent.revertFile("a.txt")).toBeUndefined();
+    expect(await text(root, "a.txt")).toBe("a0\n");
+    expect(await text(root, "b.txt")).toBe("b1\n");
+    expect((await agent.sessionDiff()).map((file) => file.path)).toEqual(["b.txt"]);
+    expect(revertedNote(agent)).toBe(true);
+  });
+
+  test("removes a file the session created", async () => {
+    const root = await workspace();
+    const agent = await agentFor(root, scripted([write("new.txt", "n\n")]), provider(root));
+    await agent.run("write");
+    expect(await agent.revertFile("new.txt")).toBeUndefined();
+    await expect(access(join(root, "new.txt"))).rejects.toThrow();
+  });
+
+  test("says why when there is nothing to revert", async () => {
+    const root = await workspace();
+    await writeFile(join(root, "a.txt"), "a0\n");
+    const agent = await agentFor(
+      root,
+      scripted([read("a.txt"), edit("a.txt", "a0", "a1")]),
+      provider(root),
+    );
+    expect(await agent.revertFile("a.txt")).toContain("Nothing has changed");
+    await agent.run("one");
+    expect(await agent.revertFile("other.txt")).toContain("no changes");
+    expect(revertedNote(agent)).toBe(false);
+  });
+});

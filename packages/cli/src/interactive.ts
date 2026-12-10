@@ -2066,6 +2066,22 @@ export async function runInteractive(
           value: file.path,
         })),
         filterable: data.files.length > 8,
+        // Del twice puts that file back as it was before this session.
+        deleteLabel: "revert file",
+        onDelete: (path) => {
+          void (async () => {
+            const problem = await agent
+              .revertFile(path)
+              .catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
+            commitLines(
+              [problem ? `  could not revert ${path}: ${problem}` : `  reverted ${path}`],
+              source,
+            );
+            refreshChanges();
+            if (!problem && data.files.length > 1) await runCommand("/diff");
+            paint();
+          })();
+        },
         onChoose: (path) => {
           const file = data.files.find((candidate) => candidate.path === path);
           if (!file) return;

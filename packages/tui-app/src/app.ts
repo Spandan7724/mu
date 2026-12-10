@@ -216,6 +216,8 @@ export interface PickerRequest {
   items: SelectItem[];
   onChoose: (value: string) => void;
   onDelete?: (value: string) => void;
+  // What delete does here, for the key hint ("delete" when unset).
+  deleteLabel?: string;
   onBack?: () => void;
   onCancel?: () => void;
   // Space and Enter call this and keep the picker open; Escape closes it through onCancel.
@@ -1844,7 +1846,11 @@ export class App {
           "↑↓ select",
           this.picker.onToggle ? "space toggle" : "enter choose",
           ...(this.picker.onDelete
-            ? [this.pickerDeleteValue ? "del again confirm" : "del delete"]
+            ? [
+                this.pickerDeleteValue
+                  ? "del again confirm"
+                  : `del ${this.picker.deleteLabel ?? "delete"}`,
+              ]
             : []),
           ...(this.picker.onBack ? ["← back"] : []),
           "esc close",
@@ -2601,7 +2607,7 @@ export class App {
             ? ` ${GLYPHS.separator} ${this.pickerQuery}`
             : "";
         const remove = this.picker.onDelete
-          ? ` ${GLYPHS.separator} ${this.pickerDeleteValue ? "del again confirm" : "del delete"}`
+          ? ` ${GLYPHS.separator} ${this.pickerDeleteValue ? "del again confirm" : `del ${this.picker.deleteLabel ?? "delete"}`}`
           : "";
         const back = this.picker.onBack ? ` ${GLYPHS.separator} ← back` : "";
         composerLines.push(

@@ -30,6 +30,7 @@ import {
   type CompactionTrigger,
   type CustomMessage,
   compact as compactContext,
+  customMessage,
   type EventSink,
   type ExtensionHost,
   estimateTextTokens,
@@ -1784,6 +1785,38 @@ export class Agent {
       files.push(...(await provider.diff(from, to)).filter((file) => paths.has(file.path)));
     }
     return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  }
+
+  // Puts one changed file back as it was before this session first changed it, leaving
+  // the conversation and other files alone. The conversation gets a note so the model
+  // knows its earlier edits to the file are gone. Returns why it could not, if so.
+  async revertFile(path: string): Promise<string | undefined> {
+    const provider = this.options.checkpointProvider;
+    const first = this.checkpoints.first();
+    if (!provider || !first) return "Nothing has changed in this session.";
+    if (!provider.restoreResources) return "This checkpoint store cannot restore one file.";
+    if (this.isRunning) return "Cannot revert a file during a run.";
+    if (!(await this.sessionDiff()).some((file) => file.path === path))
+      return `${path} has no changes from this session.`;
+    let from = provider.coverage === "declared" ? undefined : first.beforeRef;
+    if (!from) {
+      for (const step of this.checkpoints.all()) {
+        const files = await provider.diff(step.beforeRef, step.afterRef);
+        if (files.some((file) => file.path === path)) {
+          from = step.beforeRef;
+          break;
+        }
+      }
+    }
+    if (!from) return `${path} has no changes from this session.`;
+    await provider.restoreResources(from, [path]);
+    await this.recordMessage(
+      customMessage(
+        "file_reverted",
+        `The user reverted ${path} to how it was before this session. Edits made to it earlier in this conversation are no longer on disk.`,
+      ),
+    );
+    return undefined;
   }
 
   // The user prompts on the active branch, newest first; a fork starts before one.
