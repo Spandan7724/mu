@@ -13,12 +13,13 @@ afterEach(() => {
 
 function setup(width = 80, height = 24) {
   const written: string[] = [];
-  const terminal = new Terminal({
-    write: (d) => void written.push(d),
+  const io = {
+    write: (d: string) => void written.push(d),
     columns: width,
     rows: height,
     isTty: true,
-  });
+  };
+  const terminal = new Terminal(io);
   terminal.start();
   started.push(terminal);
   const registry = new RendererRegistry();
@@ -33,6 +34,7 @@ function setup(width = 80, height = 24) {
     model: "fake/fake-1",
     cwd: "~/code/mu",
     contextWindow: 272_000,
+    fullscreen: true,
     registry,
     callbacks: {
       onSubmit: () => {},
@@ -80,7 +82,21 @@ function setup(width = 80, height = 24) {
       alt: false,
       ctrl: false,
     } as InputEvent);
-  return { app, surface, screen, written, show, send, type, key, mouse, commands, replies, ran };
+  return {
+    app,
+    surface,
+    screen,
+    written,
+    show,
+    send,
+    type,
+    key,
+    mouse,
+    commands,
+    replies,
+    ran,
+    io,
+  };
 }
 
 function converse(app: App, count: number): void {
@@ -285,7 +301,7 @@ describe("fullscreen surface", () => {
     const bytes = frame.length;
     screen.write(frame);
     const lines = screen.lines();
-    expect(frame).toContain("\u001b[3T");
+    expect(frame).toContain("\u001b[2T");
     // The shift plus the rows that came in, not the whole pane (~2 KB at 80×24).
     expect(bytes).toBeLessThan(600);
     const numbers = lines
@@ -296,5 +312,140 @@ describe("fullscreen surface", () => {
     numbers.forEach((n, i) => {
       if (i > 0) expect(n).toBe((numbers[i - 1] as number) + 1);
     });
+  });
+
+  test("command output ends the welcome screen at once; no banner in the transcript", () => {
+    const { app, show } = setup();
+    expect(app.banner()).toEqual([]);
+    expect(show().some((line) => line.includes("█▀▄▀█ █ █"))).toBe(true);
+    app.appendTranscript(["  Keybindings", "    ctrl+c  exit"]);
+    const lines = show();
+    expect(lines.some((line) => line.includes("█▀▄▀█ █ █"))).toBe(false);
+    expect(lines.some((line) => line.includes("Keybindings"))).toBe(true);
+  });
+
+  test("a typed command shows in the palette only, and esc drops it", () => {
+    const { app, show, type, key } = setup();
+    type("/mo");
+    const lines = show();
+    const composer = lines.findIndex((line) => line.includes("fake/fake-1"));
+    expect(lines.slice(composer, composer + 3).some((line) => line.includes("/mo"))).toBe(false);
+    expect(lines.some((line) => line.includes("/ mo"))).toBe(true);
+    key("escape");
+    show();
+    expect(app.editor.text).toBe("");
+  });
+
+  test("a click opens a group as a list, then one call at a time", () => {
+    const { app, show, mouse } = setup(80, 30);
+    app.handleEvent({ type: "agent_start" } as AgentEvent);
+    const ran = (id: string, command: string, output: string) => {
+      app.handleEvent({
+        type: "tool_execution_start",
+        toolCallId: id,
+        toolName: "bash",
+        args: { command },
+      } as AgentEvent);
+      app.handleEvent({
+        type: "tool_execution_end",
+        toolCallId: id,
+        result: {
+          role: "toolResult",
+          toolCallId: id,
+          toolName: "bash",
+          content: [{ type: "text", text: output }],
+          details: { exitCode: 0, durationMs: 5 },
+          isError: false,
+          timestamp: 1,
+        },
+      } as AgentEvent);
+    };
+    ran("c1", "echo one", "first-output");
+    ran("c2", "echo two", "second-output");
+    app.handleEvent({ type: "agent_end", messages: [] } as unknown as AgentEvent);
+    const click = (text: string) => {
+      const y = show().findIndex((line) => line.includes(text));
+      expect(y).toBeGreaterThanOrEqual(0);
+      mouse("press", 6, y);
+      mouse("release", 6, y);
+      return show();
+    };
+    let lines = click("Ran 2 commands");
+    expect(lines.some((line) => line.includes("echo one"))).toBe(true);
+    expect(lines.some((line) => line.includes("first-output"))).toBe(false);
+    lines = click("echo two");
+    expect(lines.some((line) => line.includes("second-output"))).toBe(true);
+    expect(lines.some((line) => line.includes("first-output"))).toBe(false);
+    lines = click("Ran 2 commands");
+    expect(lines.some((line) => line.includes("echo one"))).toBe(false);
+    // Opening the group again shows the list with every call closed.
+    lines = click("Ran 2 commands");
+    expect(lines.some((line) => line.includes("second-output"))).toBe(false);
+  });
+
+  test("find counts matches in closed calls, enter opens them and lands on one", () => {
+    const { app, show, send, type, key } = setup(80, 30);
+    for (const event of tool("t1")) app.handleEvent(event);
+    show();
+    send({ type: "key", key: { name: "f", ctrl: true, alt: false, shift: false } });
+    type("gamma");
+    let lines = show();
+    expect(lines.some((line) => line.includes("1 closed item match"))).toBe(true);
+    key("return");
+    lines = show();
+    expect(lines.some((line) => line.trim() === "gamma")).toBe(true);
+    expect(lines.some((line) => line.includes("1 of 1"))).toBe(true);
+    key("escape");
+    lines = show();
+    expect(lines.some((line) => line.includes("find"))).toBe(false);
+  });
+
+  test("ctrl+o opens every call and closes them again", () => {
+    const { app, show, send } = setup(80, 30);
+    for (const event of tool("t1")) app.handleEvent(event);
+    const ctrlO = () =>
+      send({ type: "key", key: { name: "o", ctrl: true, alt: false, shift: false } });
+    expect(show().some((line) => line.trim() === "beta")).toBe(false);
+    ctrlO();
+    expect(show().some((line) => line.trim() === "beta")).toBe(true);
+    expect((app as unknown as { mode: string }).mode).toBe("composing");
+    ctrlO();
+    expect(show().some((line) => line.trim() === "beta")).toBe(false);
+  });
+
+  test("a narrower window keeps the same line of a long reply at the top", () => {
+    const { app, show, send, io } = setup(120, 20);
+    const text = Array.from({ length: 30 }, (_, i) => `Line ${i} ${"word ".repeat(18)}`).join(
+      "\n\n",
+    );
+    app.handleEvent({
+      type: "message_end",
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text }],
+        api: "x",
+        provider: "x",
+        model: "x",
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+        stopReason: "stop",
+        timestamp: 1,
+      },
+    } as unknown as AgentEvent);
+    show();
+    for (let i = 0; i < 8; i++)
+      send({ type: "scroll", direction: "up", column: 5, row: 5 } as InputEvent);
+    const top = (lines: string[]) =>
+      lines.map((line) => /Line (\d+)/.exec(line)?.[1]).find(Boolean);
+    const before = top(show());
+    io.columns = 60;
+    const after = top(show());
+    expect(after).toBe(before);
   });
 });

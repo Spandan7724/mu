@@ -521,6 +521,7 @@ export async function runInteractive(
     contextWindow: agent.contextWindow,
     thinkingLevels: agent.thinkingLevels,
     showThinking: userConfig.showThinking !== false,
+    ...(surface ? { fullscreen: true } : {}),
     registry,
     callbacks: {
       onSubmit: (text, content) => {

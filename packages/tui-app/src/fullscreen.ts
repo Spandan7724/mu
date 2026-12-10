@@ -28,7 +28,8 @@ import {
 import type { App, FullscreenFrame } from "./app.ts";
 import { type ColorDepth, paletteName, type RGB, stripAnsi, styleText } from "./style.ts";
 
-const WHEEL_ROWS = 3;
+// Rows a wheel notch scrolls: fewer on a short pane, so a notch never skips much of it.
+const wheelRows = (height: number) => (height < 16 ? 1 : height < 30 ? 2 : 3);
 const DRAFT_MIN = 3;
 const DRAFT_MAX = 8;
 const MARK = ["█▀▄▀█ █ █", "█ ▀ █ █▄█"];
@@ -70,6 +71,8 @@ interface Theme {
   ok: CellStyle;
   err: CellStyle;
   highlight: CellStyle;
+  // A find match that is not the current one.
+  match: CellStyle;
   badge: CellStyle;
 }
 
@@ -107,11 +110,20 @@ function makeTheme(depth: ColorDepth): Theme {
     ok: role(148, 2),
     err: role(25, 1),
     highlight,
+    match: depth === "none" ? { underline: true } : { ...role(62, 3), underline: true, bold: true },
     badge: { inverse: true },
   };
 }
 
 // ── surface ──────────────────────────────────────────────────────────────────────────
+
+interface FindMatch {
+  id: string;
+  item: number;
+  row: number;
+  col: number;
+  width: number;
+}
 
 interface Point {
   id: string;
@@ -153,6 +165,19 @@ export class FullscreenSurface {
   private dragging = false;
   private pressedAt: { x: number; y: number; time: number; count: number } | undefined;
   private notice: { text: string; until: number } | undefined;
+  // Find in the conversation (ctrl+f): matches in the pane's rows, the current one, and
+  // the query whose collapsed matches were already opened.
+  private find:
+    | {
+        query: string;
+        matches: FindMatch[];
+        current: number;
+        rows: readonly string[] | undefined;
+        opened: string;
+      }
+    | undefined;
+  // Every item opened by ctrl+o.
+  private allOpen = false;
   // Content rows when the view left the bottom; more since then is new output.
   private leftAt: number | undefined;
 
@@ -273,11 +298,15 @@ export class FullscreenSurface {
 
     if (s.welcome && !s.review) this.drawWelcome(b, this.paneRect);
     else if (s.review) this.drawReview(f, s.review);
-    else this.drawPane(f, s);
+    else {
+      this.drawPane(f, s);
+      if (this.find) this.drawMatches(f, s);
+    }
 
     if (s.held)
       b.text(3, heldY, truncateToWidth(s.held, width - 4), this.screen.style(this.theme.faint));
-    this.drawComposer(f, s, this.composerRect, !s.side);
+    if (this.find && !s.side) this.drawFindBar(f, this.composerRect);
+    else this.drawComposer(f, s, this.composerRect, !s.side);
     this.drawStatus(f, s, statusY);
 
     this.menuRect = undefined;
@@ -339,6 +368,180 @@ export class FullscreenSurface {
       };
     f.region(this.paneRect, "pane");
     this.drawScrollbar(f.buffer, this.view.metrics());
+  }
+
+  // Every occurrence of the query in the pane's rows, oldest first.
+  private findMatches(s: FullscreenFrame): FindMatch[] {
+    const find = this.find;
+    if (!find || !find.query) return [];
+    if (find.rows === s.transcript.rows) return find.matches;
+    const needle = find.query.toLowerCase();
+    const t = s.transcript;
+    const matches: FindMatch[] = [];
+    for (let i = 0; i < t.ids.length; i++) {
+      const start = t.starts[i] ?? 0;
+      const end = t.starts[i + 1] ?? t.rows.length;
+      for (let row = start; row < end; row++) {
+        const text = stripAnsi(t.rows[row] ?? "");
+        const lower = text.toLowerCase();
+        let at = lower.indexOf(needle);
+        while (at >= 0) {
+          matches.push({
+            id: t.ids[i] as string,
+            item: i,
+            row: row - start,
+            col: stringWidth(text.slice(0, at)),
+            width: Math.max(1, stringWidth(text.slice(at, at + needle.length))),
+          });
+          at = lower.indexOf(needle, at + needle.length);
+        }
+      }
+    }
+    find.rows = t.rows;
+    find.matches = matches;
+    find.current = Math.min(find.current, matches.length - 1);
+    return matches;
+  }
+
+  private drawMatches(f: Frame, s: FullscreenFrame): void {
+    const matches = this.findMatches(s);
+    if (matches.length === 0) return;
+    const painted = this.view.paintedRows;
+    const onScreen = new Map<string, number>();
+    painted.forEach((row, y) => {
+      onScreen.set(`${row.id}:${row.row}`, y);
+    });
+    const b = f.buffer;
+    const all = this.screen.style(this.theme.match);
+    const current = this.screen.style(this.theme.highlight);
+    matches.forEach((match, i) => {
+      const y = onScreen.get(`${match.id}:${match.row}`);
+      if (y === undefined) return;
+      const style = i === this.find?.current ? current : all;
+      const x0 = this.paneRect.x + match.col;
+      for (let x = x0; x < x0 + match.width && x < this.paneRect.x + this.paneRect.width; x++)
+        b.styles[(this.paneRect.y + y) * b.width + x] = style;
+    });
+  }
+
+  private drawFindBar(f: Frame, r: Rect): void {
+    const find = this.find;
+    if (!find) return;
+    const t = this.theme;
+    const total = find.matches.length;
+    // Matches inside closed calls count too; enter opens them.
+    let closed = 0;
+    if (find.query && find.opened !== find.query) {
+      const shown = new Set(find.matches.map((m) => m.item));
+      closed = this.app()
+        .findInItems(find.query)
+        .filter((index) => !shown.has(index)).length;
+    }
+    const inClosed =
+      closed > 0 ? ` · ${closed} closed item${closed === 1 ? "" : "s"} match, enter opens` : "";
+    const count = !find.query
+      ? "type to find"
+      : total === 0 && closed === 0
+        ? "no matches"
+        : `${find.current < 0 ? (total > 0 ? `${total} shown` : "") : `${find.current + 1} of ${total}`}${inClosed}`.replace(
+            /^ · /,
+            "",
+          );
+    const box = { ...r, y: r.y + r.height - 3, height: 3 };
+    f.buffer.fill(r);
+    this.frame(f.buffer, box, t.frame, {
+      topLeft: styleText("find", { accent: true, bold: true }, t.depth),
+      topRight: styleText(count, { dim: true }, t.depth),
+      bottomLeft: styleText("enter/↑ older · ↓ newer · esc close", { dim: true }, t.depth),
+    });
+    const x = f.buffer.text(
+      box.x + 2,
+      box.y + 1,
+      truncateToWidth(find.query, box.width - 6),
+      this.screen.style(t.text),
+    );
+    f.cursor = { x, y: box.y + 1 };
+    f.buffer.text(x, box.y + 1, " ", this.screen.style({ inverse: true }));
+    f.region(r, "composer");
+  }
+
+  // Opens calls whose hidden output matches, once per query, then steps to a match.
+  private findStep(direction: "older" | "newer"): void {
+    const find = this.find;
+    const s = this.state;
+    if (!find || !s || !find.query) return;
+    const app = this.app();
+    if (find.opened !== find.query) {
+      find.opened = find.query;
+      const shown = new Set(this.findMatches(s).map((m) => m.item));
+      let opened = false;
+      for (const index of app.findInItems(find.query))
+        if (!shown.has(index)) {
+          app.expandItem(index);
+          opened = true;
+        }
+      if (opened) {
+        // Recount against the opened rows before stepping.
+        this.paint();
+        find.current = -1;
+      }
+    }
+    const matches = this.state ? this.findMatches(this.state) : [];
+    if (matches.length === 0) return;
+    if (find.current < 0) {
+      // Start from the bottom of the view: the newest match above it.
+      const painted = this.view.paintedRows;
+      const last = painted.at(-1);
+      const ids = this.state?.transcript.ids ?? [];
+      const bottom = last ? ids.indexOf(last.id) : ids.length;
+      let start = matches.length - 1;
+      for (let i = matches.length - 1; i >= 0; i--) {
+        const m = matches[i] as FindMatch;
+        if (m.item < bottom || (m.item === bottom && m.row <= (last?.row ?? 0))) {
+          start = i;
+          break;
+        }
+      }
+      find.current = start;
+    } else if (direction === "older")
+      find.current = (find.current - 1 + matches.length) % matches.length;
+    else find.current = (find.current + 1) % matches.length;
+    const match = matches[find.current];
+    if (match) this.view.revealRow(match.id, match.row);
+    this.requestRender();
+  }
+
+  private findKey(k: Extract<InputEvent, { type: "key" }>["key"]): boolean {
+    const find = this.find;
+    if (!find) return false;
+    if (k.name === "escape" || (k.ctrl && k.name === "c")) {
+      this.find = undefined;
+    } else if (k.name === "return" || k.name === "up") {
+      this.findStep("older");
+      return true;
+    } else if (k.name === "down") {
+      this.findStep("newer");
+      return true;
+    } else if (k.name === "backspace") {
+      find.query = [...find.query].slice(0, -1).join("");
+      this.resetFind();
+    } else if (k.ctrl && k.name === "u") {
+      find.query = "";
+      this.resetFind();
+    } else if (k.text && !k.ctrl && !k.alt) {
+      find.query += k.text;
+      this.resetFind();
+    } else if (k.ctrl && k.name === "f") {
+      this.find = undefined;
+    }
+    this.requestRender();
+    return true;
+  }
+
+  private resetFind(): void {
+    if (!this.find) return;
+    this.find.rows = undefined;
+    this.find.current = -1;
   }
 
   private drawScrollbar(b: ScreenBuffer, m: { total: number; top: number; height: number }): void {
@@ -423,12 +626,15 @@ export class FullscreenSurface {
 
   private drawComposer(f: Frame, s: FullscreenFrame, r: Rect, active: boolean): void {
     const depth = this.theme.depth;
-    const focused = active && s.composer.focused && s.menu?.kind !== "picker" && !s.prompt;
+    // The palette edits its own query line; the draft under it would only repeat it.
+    const palette = s.menu?.kind === "commands";
+    const focused =
+      active && s.composer.focused && s.menu?.kind !== "picker" && !palette && !s.prompt;
     const title =
       active && s.composer.title
         ? styleText(s.composer.title, { accent: true, bold: true }, depth)
         : undefined;
-    this.editorBox(f, r, active ? s.composer.rows : [], focused, {
+    this.editorBox(f, r, active && !palette ? s.composer.rows : [], focused, {
       topRight: styleText(`${s.facts.model} · ${s.facts.thinking}`, { dim: !focused }, depth),
       ...(title ? { topLeft: title } : {}),
       bottomLeft: styleText(s.facts.cwd, { dim: true }, depth),
@@ -610,7 +816,8 @@ export class FullscreenSurface {
       rect,
       z: 2,
       paint: (b, r) => {
-        this.drawMenuBody(b, r, menu);
+        const caret = this.drawMenuBody(b, r, menu);
+        if (caret && menu.kind !== "mentions") f.cursor = caret;
         f.region(r, "menu");
       },
     });
@@ -620,7 +827,7 @@ export class FullscreenSurface {
     b: ScreenBuffer,
     rect: Rect,
     menu: NonNullable<FullscreenFrame["menu"]>,
-  ): void {
+  ): { x: number; y: number } | undefined {
     let r = rect;
     const t = this.theme;
     this.frame(b, r, t.frame);
@@ -639,8 +846,11 @@ export class FullscreenSurface {
       this.span(command, { ...t.accent, bold: true }),
       this.span(query ? ` ${query}` : " ", t.text),
     ]);
-    if (menu.kind !== "picker" || query)
+    let caret: { x: number; y: number } | undefined;
+    if (menu.kind !== "picker" || query) {
+      caret = { x, y: inner.y };
       x = b.text(x, inner.y, " ", this.screen.style({ inverse: true }));
+    }
     if (menu.kind !== "picker")
       b.text(inner.x + inner.width - stringWidth(fact), inner.y, fact, this.screen.style(t.faint));
     const listTop = inner.y + 2;
@@ -721,6 +931,7 @@ export class FullscreenSurface {
       truncateToWidth(keys, inner.width),
       this.screen.style(t.faint),
     );
+    return caret;
   }
 
   private drawPreview(
@@ -1044,6 +1255,7 @@ export class FullscreenSurface {
       this.requestRender();
       return true;
     }
+    if (this.find && !s?.approval && !s?.prompt) return this.findKey(k);
     const composing = s && s.mode === "composing" && !s.window && !s.side;
     const levels = s?.menu?.items[s.menu.selected]?.levels;
     if (levels && (k.name === "left" || k.name === "right") && !k.ctrl && !k.alt) {
@@ -1067,12 +1279,20 @@ export class FullscreenSurface {
     }
     if (k.ctrl && (k.name === "up" || k.name === "down") && s && composing)
       return this.jumpPrompt(s, k.name);
-    if (k.ctrl && k.name === "f" && s?.mode === "composing" && !s.window) {
-      app.handleInput({ type: "key", key: { name: "o", ctrl: true, alt: false, shift: false } });
-      app.handleInput({
-        type: "key",
-        key: { name: "/", ctrl: false, alt: false, shift: false, text: "/" },
-      });
+    // Find and open-all work on the pane itself; there is no separate review screen.
+    if (k.ctrl && k.name === "f" && s?.mode === "composing" && !s.window && !s.side) {
+      this.find = { query: "", matches: [], current: -1, rows: undefined, opened: "" };
+      this.requestRender();
+      return true;
+    }
+    if (k.ctrl && k.name === "o" && s?.mode === "composing" && !s.window && !s.side) {
+      this.allOpen = !this.allOpen;
+      app.setAllExpanded(this.allOpen, "main");
+      this.notice = {
+        text: this.allOpen ? "every call opened · ctrl+o closes" : "closed",
+        until: Date.now() + 1_500,
+      };
+      setTimeout(() => this.requestRender(), 1_550);
       this.requestRender();
       return true;
     }
@@ -1118,7 +1338,8 @@ export class FullscreenSurface {
     // Windows and full-screen review scroll in the app.
     if (s?.window) return false;
     if (s?.side) {
-      const step = direction === "up" ? WHEEL_ROWS : -WHEEL_ROWS;
+      const step =
+        direction === "up" ? wheelRows(this.paneRect.height) : -wheelRows(this.paneRect.height);
       this.sideScroll = Math.max(0, Math.min(this.sideMax, this.sideScroll + step));
       this.requestRender();
       return true;
@@ -1126,12 +1347,15 @@ export class FullscreenSurface {
     if (s?.review) {
       this.reviewTop = Math.max(
         0,
-        this.reviewTop + (direction === "up" ? -WHEEL_ROWS : WHEEL_ROWS),
+        this.reviewTop +
+          (direction === "up" ? -wheelRows(this.paneRect.height) : wheelRows(this.paneRect.height)),
       );
       this.requestRender();
       return true;
     }
-    return this.scrollPane(direction === "up" ? -WHEEL_ROWS : WHEEL_ROWS);
+    return this.scrollPane(
+      direction === "up" ? -wheelRows(this.paneRect.height) : wheelRows(this.paneRect.height),
+    );
   }
 
   private mouse(event: Extract<InputEvent, { type: "mouse" }>): boolean {
@@ -1210,7 +1434,8 @@ export class FullscreenSurface {
         // A click: expand or collapse the item under it.
         this.view.selection = undefined;
         const index = s?.transcript.ids.indexOf(sel.anchor.id) ?? -1;
-        if (index >= 0 && app.toggleItem(index, "main")) this.view.reveal(sel.anchor.id);
+        if (index >= 0 && app.toggleItemAt(index, sel.anchor.row, "main"))
+          this.view.reveal(sel.anchor.id);
       } else this.copySelection();
       this.requestRender();
       return true;

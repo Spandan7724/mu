@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { ScrollView } from "./screen-scroll.ts";
 import { stripAnsi } from "./style.ts";
 import { stringWidth } from "./width.ts";
-import { SOFT_WRAP, SOFT_WRAP_SPACE, setSoftWrapMarks, wrapLine } from "./wrap.ts";
+import { SOFT_WRAP, SOFT_WRAP_SPACE, setSoftWrapMarks, terminalRows, wrapLine } from "./wrap.ts";
 
 afterEach(() => setSoftWrapMarks(false));
 
@@ -59,5 +59,14 @@ describe("soft-wrap marks", () => {
     expect(line?.anchor).toEqual({ id: "a", row: 1, col: 4 });
     scroll.selection = line;
     expect(scroll.selectedText()).toBe("alpha beta gamma delta epsilon");
+  });
+
+  test("marks survive being wrapped again as terminal rows", () => {
+    setSoftWrapMarks(true);
+    const markdown = wrapLine("alpha beta gamma delta", 12);
+    expect(markdown[0]?.endsWith(SOFT_WRAP_SPACE)).toBe(true);
+    const rows = terminalRows(markdown, 40);
+    expect(rows[0]?.endsWith(SOFT_WRAP_SPACE)).toBe(true);
+    expect(rows.at(-1)?.includes(SOFT_WRAP)).toBe(false);
   });
 });

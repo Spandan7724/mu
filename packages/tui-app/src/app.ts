@@ -294,6 +294,9 @@ export interface AppOptions {
   thinkingLevels?: readonly string[];
   // Thinking blocks are shown unless this is false; it changes display only.
   showThinking?: boolean;
+  // The fullscreen surface draws the app: no banner (the welcome screen and status line
+  // carry it), and rows it lays out itself (tables, user turns) take their fullscreen form.
+  fullscreen?: boolean;
   callbacks: AppCallbacks;
   registry?: RendererRegistry;
 }
@@ -1505,6 +1508,7 @@ export class App {
   // Shown once at startup: an empty screen with a bare prompt gives the user
   // nothing to orient against.
   banner(width = this.options.width): string[] {
+    if (this.options.fullscreen) return [];
     const { depth } = this.ctx;
     const shell = this.options.callbacks.onShell ? ` ${GLYPHS.separator} ! for shell` : "";
     const version = this.options.version
@@ -1793,10 +1797,9 @@ export class App {
     const ids = paneShown && index ? index.ids : [];
     const users = paneShown && index ? index.users : [];
     const live = paneShown ? this.liveRows() : [];
+    // Only an untouched session welcomes; command output (a `lines` item) ends it too.
     const welcome =
-      !this.running &&
-      this.pendingInputs.length === 0 &&
-      !this.transcript.some((item) => item.kind !== "lines");
+      !this.running && this.pendingInputs.length === 0 && this.transcript.length === 0;
     this.eventView = active;
 
     const editorWidth = composerContentWidth(this.options.width) + MARGIN.length;
@@ -2061,16 +2064,169 @@ export class App {
 
   // Expands or collapses the item at a transcript index (a click on its header).
   toggleItem(index: number, source: ConversationSource = this.activeSource): boolean {
+    return this.toggleItemAt(index, 0, source);
+  }
+
+  // Expands or collapses what a click on `row` of an item's drawn rows lands on: a tool;
+  // a group's header (the group, as a list of its calls) or one of its calls; or a
+  // thinking block. Returns false when nothing there opens.
+  toggleItemAt(
+    index: number,
+    row: number,
+    source: ConversationSource = this.activeSource,
+  ): boolean {
     const view = source === "side" ? this.side : this.main;
     const item = view?.transcript[index];
-    if (!view || !item || (item.kind !== "tool" && item.kind !== "activity")) return false;
-    item.expanded = !item.expanded;
-    if (item.kind === "activity") for (const tool of item.tools) tool.expanded = item.expanded;
+    if (!view || !item) return false;
     const previous = this.eventView;
     this.eventView = view;
-    this.transcriptChangedFrom(index);
-    this.eventView = previous;
-    return true;
+    try {
+      const changed = this.toggleAt(item, index, row);
+      if (changed) this.transcriptChangedFrom(index);
+      return changed;
+    } finally {
+      this.eventView = previous;
+    }
+  }
+
+  private toggleAt(item: TranscriptItem, index: number, row: number): boolean {
+    // The item's rows open with the blank row that spaces it from the one above.
+    const cache = this.transcriptCache;
+    const start = cache?.entries[index]?.start;
+    const end = cache?.entries[index + 1]?.start ?? cache?.rows.length;
+    let local = row;
+    if (cache && start !== undefined && end !== undefined) {
+      let lead = 0;
+      while (start + lead < end && stripAnsi(cache.rows[start + lead] ?? "").trim() === "") lead++;
+      local = row - lead;
+    }
+    if (local < 0) return false;
+    if (item.kind === "tool") {
+      item.expanded = !item.expanded;
+      return true;
+    }
+    if (item.kind === "activity") {
+      if (item.tools.length === 1) {
+        const tool = item.tools[0] as ActivityTool;
+        tool.expanded = !tool.expanded;
+        item.expanded = tool.expanded;
+        return true;
+      }
+      // The header opens the group as a list of calls; closing it closes them too.
+      if (local === 0 || !item.expanded) {
+        item.expanded = !item.expanded;
+        if (!item.expanded) for (const tool of item.tools) tool.expanded = false;
+        return true;
+      }
+      let at = 1;
+      const childWidth = Math.max(20, this.options.width - 2);
+      for (const tool of item.tools) {
+        if (tool.thinking) at += this.assistantRows(tool.thinking, { inert: true }).length;
+        const rows = this.renderActivityTool(tool, item.activityKind, false, false, childWidth);
+        if (local >= at && local < at + rows.length) {
+          tool.expanded = !tool.expanded;
+          return true;
+        }
+        at += rows.length;
+      }
+      return false;
+    }
+    if (item.kind === "assistant") {
+      const thinking: { index: number; start: number; end: number }[] = [];
+      this.assistantRows(item.message, { item, thinking });
+      const block = thinking.find((range) => local >= range.start && local < range.end);
+      if (!block || !this.expandableThinking(item).has(block.index)) return false;
+      const open = new Set(item.openThinking ?? []);
+      if (open.has(block.index)) open.delete(block.index);
+      else open.add(block.index);
+      item.openThinking = open.size > 0 ? open : undefined;
+      item.rendered = undefined;
+      return true;
+    }
+    return false;
+  }
+
+  private revealedText = new WeakMap<TranscriptItem, { key: string; text: string }>();
+
+  // Indexes of the items whose content, every part of it opened, contains `query`
+  // (case-insensitive): find in the fullscreen view opens those it lands on.
+  findInItems(query: string, source: ConversationSource = "main"): number[] {
+    const view = source === "side" ? this.side : this.main;
+    const needle = query.toLowerCase();
+    if (!view || !needle) return [];
+    const previous = this.eventView;
+    this.eventView = view;
+    try {
+      const newest = new Map<string, number>();
+      view.transcript.forEach((item, index) => {
+        if (item.kind === "tool" && this.registry.supersedes(item.info.toolName))
+          newest.set(item.info.toolName, index);
+      });
+      const found: number[] = [];
+      view.transcript.forEach((item, index) => {
+        // Items change in place while they run; the key notices that cheaply.
+        const key = `${this.options.width}:${revealKey(item)}`;
+        let cached = this.revealedText.get(item);
+        if (cached?.key !== key) {
+          const block = this.transcriptBlock(item, index, newest, undefined, true);
+          cached = { key, text: stripAnsi((block?.lines ?? []).join("\n")).toLowerCase() };
+          this.revealedText.set(item, cached);
+        }
+        if (cached.text.includes(needle)) found.push(index);
+      });
+      return found;
+    } finally {
+      this.eventView = previous;
+    }
+  }
+
+  // Opens one item fully: a call, a group with all its calls, or its thinking.
+  expandItem(index: number, source: ConversationSource = "main"): void {
+    const view = source === "side" ? this.side : this.main;
+    const item = view?.transcript[index];
+    if (!view || !item) return;
+    const previous = this.eventView;
+    this.eventView = view;
+    try {
+      if (item.kind === "tool") item.expanded = true;
+      else if (item.kind === "activity") {
+        item.expanded = true;
+        for (const tool of item.tools) tool.expanded = true;
+      } else if (item.kind === "assistant") {
+        const open = this.expandableThinking(item);
+        if (open.size === 0) return;
+        item.openThinking = new Set(open);
+        item.rendered = undefined;
+      } else return;
+      this.transcriptChangedFrom(index);
+    } finally {
+      this.eventView = previous;
+    }
+  }
+
+  // Opens every call, group and thinking block, or closes them all again (ctrl+o in
+  // the fullscreen view, which has no separate review screen).
+  setAllExpanded(expanded: boolean, source: ConversationSource = this.activeSource): void {
+    const view = source === "side" ? this.side : this.main;
+    if (!view) return;
+    const previous = this.eventView;
+    this.eventView = view;
+    try {
+      for (const item of view.transcript) {
+        if (item.kind === "tool") item.expanded = expanded;
+        else if (item.kind === "activity") {
+          item.expanded = expanded;
+          for (const tool of item.tools) tool.expanded = expanded;
+        } else if (item.kind === "assistant") {
+          const open = expanded ? this.expandableThinking(item) : new Set<number>();
+          item.openThinking = open.size > 0 ? new Set(open) : undefined;
+          item.rendered = undefined;
+        }
+      }
+      this.transcriptChangedFrom(0);
+    } finally {
+      this.eventView = previous;
+    }
   }
 
   private changes: { files: number; added: number; removed: number } | undefined;
@@ -3955,6 +4111,8 @@ export class App {
       item?: Extract<TranscriptItem, { kind: "assistant" }>;
       selected?: number | undefined;
       inert?: boolean;
+      // Filled with the rows each thinking block takes, for a click to find its block.
+      thinking?: { index: number; start: number; end: number }[];
     } = {},
   ): string[] {
     const lines: string[] = [];
@@ -3966,6 +4124,7 @@ export class App {
         const expanded =
           (options.revealAll === true || options.item?.openThinking?.has(index) === true) &&
           thinkingExpandable(block.thinking, this.ctx);
+        const start = lines.length;
         lines.push(
           ...thinkingCell(block.thinking, this.ctx, {
             expanded,
@@ -3973,6 +4132,7 @@ export class App {
             ...(options.inert ? { inert: true } : {}),
           }),
         );
+        options.thinking?.push({ index, start, end: lines.length });
         openBefore = expanded;
       } else if (block.type === "text" && block.text.trim()) {
         if (openBefore) lines.push("");
@@ -5007,6 +5167,8 @@ export class App {
     }
     if (key.name === "escape") {
       this.mode = "composing";
+      // Fullscreen, the query lives in the palette alone: closing it discards it.
+      if (this.options.fullscreen) this.editor.setText("");
       return;
     }
     // Tab completes into the composer rather than running, so a command that
@@ -5052,6 +5214,16 @@ export class App {
       this.filterCommands();
     }
   }
+}
+
+// Changes when an item's content does: a call gets its result, a group another call.
+function revealKey(item: TranscriptItem): string {
+  if (item.kind === "tool") return `t${item.info.result ? 1 : 0}`;
+  if (item.kind === "activity")
+    return `a${item.tools.length}:${item.tools.filter((tool) => tool.info.result).length}`;
+  if (item.kind === "assistant") return `m${item.message.content.length}`;
+  if (item.kind === "lines") return `l${item.lines.length}`;
+  return "u";
 }
 
 function rawOffsetAtVisible(text: string, target: number): number {

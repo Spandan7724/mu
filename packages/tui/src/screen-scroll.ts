@@ -39,6 +39,18 @@ export function sliceColumns(text: string, from: number, to: number): string {
   return out;
 }
 
+// A row that the wrap broke, so the next row continues its line (see wrap.ts).
+function isContinued(row: string | undefined): boolean {
+  return row !== undefined && (row.includes(SOFT_WRAP) || row.includes(SOFT_WRAP_SPACE));
+}
+
+// How many logical lines end before row `offset`.
+function logicalLine(lines: readonly string[], offset: number): number {
+  let line = 0;
+  for (let row = 0; row < offset && row < lines.length; row++) if (!isContinued(lines[row])) line++;
+  return line;
+}
+
 // A virtualized list of variable-height items. Only items that reach the viewport are laid
 // out. The position is an anchor (item id, row inside it), so changes above it, such as an
 // expansion, a stream or a resize, never move what is on screen. At the bottom it follows:
@@ -75,9 +87,32 @@ export class ScrollView {
   }
 
   setSize(width: number, height: number): void {
+    // A new width rewraps every item: keep the anchor on the same line of text, not on
+    // the same row number, which would now land lines away.
+    if (width !== this.width && this.anchor.id !== undefined && !this.following) {
+      const old = this.measured.get(this.anchor.id);
+      if (old && old.width === this.width)
+        this.relayout = {
+          line: logicalLine(old.lines, this.anchor.offset),
+          ...this.relayoutPart(old.lines),
+        };
+    }
     this.width = width;
     this.height = height;
   }
+
+  // Where in its logical line the anchor row sits, as a fraction, so a line that wraps to
+  // more rows keeps roughly the same part of it in view.
+  private relayoutPart(lines: readonly string[]): { part: number } {
+    const offset = this.anchor.offset;
+    let first = offset;
+    while (first > 0 && isContinued(lines[first - 1])) first--;
+    let last = offset;
+    while (last < lines.length - 1 && isContinued(lines[last])) last++;
+    return { part: last > first ? (offset - first) / (last - first + 1) : 0 };
+  }
+
+  private relayout: { line: number; part: number } | undefined;
 
   // The content row on each screen row of the last paint.
   get paintedRows(): readonly { id: string; row: number }[] {
@@ -147,6 +182,16 @@ export class ScrollView {
     this.layout();
   }
 
+  // Brings one row of an item into view, a third of the way down, unless it shows already.
+  revealRow(id: string, row: number): void {
+    const index = this.indexById.get(id);
+    if (index === undefined) return;
+    if (this.layout().some((line) => line.id === id && line.row === row)) return;
+    this.following = false;
+    this.anchor = { id, index, offset: row };
+    this.scrollBy(-Math.floor(this.height / 3));
+  }
+
   // Puts an item's first row at the top (or rests on the bottom when it is near the end).
   scrollTo(id: string): void {
     const index = this.indexById.get(id);
@@ -167,6 +212,20 @@ export class ScrollView {
   layout(): { id: string; row: number; line: string }[] {
     const out: { id: string; row: number; line: string }[] = [];
     if (this.items.length === 0 || this.height <= 0) return out;
+    if (!this.following && this.relayout && this.anchor.id !== undefined) {
+      const lines = this.rows(this.anchor.index);
+      const { line, part } = this.relayout;
+      this.relayout = undefined;
+      let row = 0;
+      for (let seen = 0; row < lines.length && seen < line; row++)
+        if (!isContinued(lines[row])) seen++;
+      let end = row;
+      while (end < lines.length - 1 && isContinued(lines[end])) end++;
+      this.anchor.offset = Math.min(
+        Math.max(0, lines.length - 1),
+        row + Math.floor(part * (end - row + 1)),
+      );
+    }
     if (!this.following) {
       let { index, offset } = this.anchor;
       index = Math.min(index, this.items.length - 1);

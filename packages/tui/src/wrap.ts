@@ -170,10 +170,18 @@ export function setSoftWrapMarks(on: boolean): void {
 // Word-wraps at a cell width, preserving ANSI styles across the break.
 // Words longer than the width are hard-broken rather than overflowing.
 export function wrapLine(line: string, width: number, indent = ""): string[] {
-  const { line: text, fill } = takeEdgeFill(line);
+  // A row wrapped once already (Markdown, then the terminal rows) keeps its mark: the
+  // style normalising below would drop the unknown sequence.
+  const kept = line.endsWith(SOFT_WRAP_SPACE)
+    ? SOFT_WRAP_SPACE
+    : line.endsWith(SOFT_WRAP)
+      ? SOFT_WRAP
+      : "";
+  const { line: text, fill } = takeEdgeFill(kept ? line.slice(0, -kept.length) : line);
   const breaks: boolean[] = [];
   const rows = wrapPlain(text, width, indent, breaks);
   const filled = fill ? rows.map((row) => row + fill) : rows;
+  if (kept) filled[filled.length - 1] += kept;
   if (!softWrapMarks || filled.length < 2) return filled;
   const last = filled.length - 1;
   return filled.map((row, i) => (i < last ? row + (breaks[i] ? SOFT_WRAP_SPACE : SOFT_WRAP) : row));
