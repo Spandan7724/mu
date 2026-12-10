@@ -78,6 +78,7 @@ import {
   SUBAGENT_TOOL_NAMES,
   type TranscriptItem,
 } from "./conversation.ts";
+import { inlineImageRows } from "./images.ts";
 import {
   type ActivityKind,
   diffLineCounts,
@@ -1185,12 +1186,19 @@ export class App {
             (item): item is Extract<TranscriptItem, { kind: "user" }> =>
               item.kind === "user" && item.pending === true,
           );
+          const images = imagesOf(message.content);
           if (submitted) {
             submitted.text = text;
             submitted.pending = false;
+            if (images) submitted.images = images;
             this.transcriptChangedFrom(this.transcript.indexOf(submitted));
           } else {
-            this.pushTranscript({ kind: "user", text, ...(steered ? { steered } : {}) });
+            this.pushTranscript({
+              kind: "user",
+              text,
+              ...(steered ? { steered } : {}),
+              ...(images ? { images } : {}),
+            });
           }
           return [...userCell(text, this.ctx, steered ? { note: "steered" } : {}), ""];
         }
@@ -1629,7 +1637,8 @@ export class App {
           .join("");
         if (text) {
           history.push(text);
-          this.pushTranscript({ kind: "user", text });
+          const images = imagesOf(message.content);
+          this.pushTranscript({ kind: "user", text, ...(images ? { images } : {}) });
         }
         continue;
       }
@@ -2414,7 +2423,8 @@ export class App {
     }
     if (item.kind === "user") {
       const note = item.steered ? "steered" : item.note;
-      const lines = userCell(item.text, this.ctx, note ? { note } : {});
+      const lines = [...userCell(item.text, this.ctx, note ? { note } : {})];
+      for (const image of item.images ?? []) lines.push(...this.imageRows(image));
       return { lines, spacing: { first: "user", last: "user", rows: lines.length } };
     }
     if (item.kind === "assistant") {
@@ -2475,11 +2485,10 @@ export class App {
         : revealAll
           ? this.registry.render({ ...item.info, expanded: true }, this.ctx)
           : item.rendered.lines;
-    const lines = this.disclosureLines(
-      visibleLines,
-      revealAll || item.expanded,
-      selectedId === item.id,
-    );
+    const lines = [
+      ...this.disclosureLines(visibleLines, revealAll || item.expanded, selectedId === item.id),
+      ...(revealAll || item.expanded ? this.resultImageRows(item.info) : []),
+    ];
     return {
       lines,
       spacing: {
@@ -3955,7 +3964,26 @@ export class App {
       const diff = (tool.info.result?.details as { diff?: CheckpointDiffFile } | undefined)?.diff;
       if (diff) lines[0] = `${lines[0]} ${diffLineCounts(diff, this.options.depth)}`;
     }
-    return this.disclosureLines(expanded ? lines : lines.slice(0, 1), expanded, selected);
+    return [
+      ...this.disclosureLines(expanded ? lines : lines.slice(0, 1), expanded, selected),
+      ...(expanded ? this.resultImageRows(tool.info) : []),
+    ];
+  }
+
+  // An image drawn in cells under what it belongs to, where the view draws images.
+  private imageRows(image: { data: string; mimeType: string }): string[] {
+    const indent = MARGIN + INDENT;
+    const rows = inlineImageRows(
+      image,
+      this.options.width - indent.length - 2,
+      Math.max(6, Math.min(30, Math.floor((this.options.height ?? 24) * 0.6))),
+    );
+    return rows ? ["", ...rows.map((row) => indent + row)] : [];
+  }
+
+  private resultImageRows(info: ToolRenderInfo): string[] {
+    const content = info.result?.content ?? [];
+    return content.flatMap((block) => (block.type === "image" ? this.imageRows(block) : []));
   }
 
   private renderActivity(
@@ -5224,6 +5252,16 @@ function revealKey(item: TranscriptItem): string {
   if (item.kind === "assistant") return `m${item.message.content.length}`;
   if (item.kind === "lines") return `l${item.lines.length}`;
   return "u";
+}
+
+function imagesOf(
+  content: readonly { type: string }[] | string,
+): { data: string; mimeType: string }[] | undefined {
+  if (typeof content === "string") return undefined;
+  const images = content.flatMap((block) =>
+    block.type === "image" ? [block as unknown as { data: string; mimeType: string }] : [],
+  );
+  return images.length > 0 ? images : undefined;
 }
 
 function rawOffsetAtVisible(text: string, target: number): number {

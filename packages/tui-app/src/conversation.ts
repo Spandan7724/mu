@@ -209,7 +209,15 @@ export type TranscriptItem =
       tool?: boolean;
       owner?: string;
     }
-  | { kind: "user"; text: string; pending?: boolean; steered?: boolean; note?: string }
+  | {
+      kind: "user";
+      text: string;
+      pending?: boolean;
+      steered?: boolean;
+      note?: string;
+      // Attached images, which a view that draws images shows under the words.
+      images?: { data: string; mimeType: string }[];
+    }
   | {
       kind: "assistant";
       message: AssistantMessage;

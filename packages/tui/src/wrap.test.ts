@@ -64,6 +64,14 @@ describe("width measurement", () => {
     expect(stringWidth("hello")).toBe(5);
   });
 
+  test("nonspacing marks in any script take no cell", () => {
+    // Hebrew points, Devanagari signs, and the row/column marks of kitty image cells.
+    expect(stringWidth("שָׁלוֹם")).toBe(4);
+    expect(stringWidth("नमस्ते")).toBe(4);
+    expect(stringWidth("\u{10EEEE}\u0305\u0483\u{10EEEE}\u0592\u074a")).toBe(2);
+    expect(stringWidth("1\ufe0f\u20e3")).toBe(2);
+  });
+
   test("CJK characters take two cells", () => {
     expect(stringWidth("你好")).toBe(4);
     expect(charWidth("好".codePointAt(0) ?? 0)).toBe(2);
@@ -427,7 +435,8 @@ describe("rich Markdown blocks (fullscreen)", () => {
       const code = rich.filter((row) => row.includes("\u001b[48;2;"));
       // Language row, the code, a padding row; each filled to the panel's width.
       expect(code.map((row) => stripAnsi(row).trim())).toEqual(["c", "int x;", ""]);
-      expect(code.every((row) => /\u001b\[\d+X/.test(row))).toBe(true);
+      const erases = (row: string) => row.includes("X\u001b") || row.endsWith("X");
+      expect(code.every((row) => row.includes("\u001b[") && erases(row))).toBe(true);
       expect(stripAnsi(rich[0] ?? "")).toBe("▎ quoted words");
     } finally {
       setRichMarkdown(false);

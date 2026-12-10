@@ -29,6 +29,7 @@ import {
   wrapText,
 } from "@mu-agent/tui";
 import type { App, FullscreenFrame } from "./app.ts";
+import { IMAGE_CELL, KittyImages, kittyPlaceholdersSupported, setInlineImages } from "./images.ts";
 import {
   type ColorDepth,
   paletteName,
@@ -247,6 +248,7 @@ export class FullscreenSurface {
     | undefined;
   // Every item opened by ctrl+o.
   private allOpen = false;
+  private images: KittyImages | undefined;
   // Content rows when the view left the bottom; more since then is new output.
   private leftAt: number | undefined;
 
@@ -265,6 +267,11 @@ export class FullscreenSurface {
     setPlainUserText(true);
     setRichMarkdown(true);
     applyAccentToPalette();
+    // Images draw as cells where the terminal supports kitty's placeholders.
+    if (depth === "truecolor" && kittyPlaceholdersSupported(process.env)) {
+      this.images = new KittyImages(process.env.TMUX !== undefined);
+      setInlineImages(this.images);
+    }
     // Secondary text takes a colour on dark backgrounds too, as the theme's faint does.
     setPalette({ dark: { muted: { color: { rgb: [142, 147, 158], ansi256: 246 }, ansi16: "2" } } });
   }
@@ -315,6 +322,11 @@ export class FullscreenSurface {
   // Leaves the alternate screen; `after` (the resume hint) lands on the main screen.
   finish(after = ""): void {
     this.cancel();
+    if (this.images) {
+      if (this.started) this.terminal.write(this.images.release());
+      setInlineImages(undefined);
+      this.images = undefined;
+    }
     setSoftWrapMarks(false);
     setPlainUserText(false);
     setRichMarkdown(false);
@@ -351,6 +363,9 @@ export class FullscreenSurface {
       windowHeight: kind ? windowHeight : Math.max(8, height - 8),
     });
     this.state = state;
+    // Images the rows just placed reach the terminal before the cells that show them.
+    const images = this.images?.takeTransmissions();
+    if (images) this.terminal.write(images);
     this.screen.paint((frame) => this.draw(frame, state));
   }
 
@@ -1622,7 +1637,7 @@ export class FullscreenSurface {
   }
 
   private copySelection(): void {
-    const text = this.view.selectedText();
+    const text = this.view.selectedText().replace(IMAGE_CELL, "");
     if (!text) return;
     this.terminal.write(clipboardSequence(text));
     this.notice = {

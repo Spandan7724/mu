@@ -24,9 +24,14 @@ function isCombining(code: number): boolean {
     (code >= 0xfe00 && code <= 0xfe0f) || // variation selectors
     (code >= 0xfe20 && code <= 0xfe2f) ||
     code === 0x200d || // zero-width joiner
-    code === 0x200b
+    code === 0x200b ||
+    // Every other nonspacing or enclosing mark: Hebrew points, Arabic harakat,
+    // Devanagari signs, and the diacritics kitty's image placeholders carry.
+    (code > 0x036f && MARK.test(String.fromCodePoint(code)))
   );
 }
+
+const MARK = /^[\p{Mn}\p{Me}]$/u;
 
 // East Asian Wide and Fullwidth characters, from Unicode's own table.
 function isWide(code: number): boolean {
@@ -45,8 +50,9 @@ function isWide(code: number): boolean {
 export function charWidth(codePoint: number): number {
   if (codePoint === 0x09) return 4;
   if (codePoint < 0x20 || (codePoint >= 0x7f && codePoint < 0xa0)) return 0;
-  if (isCombining(codePoint)) return 0;
+  // Marks are never wide, so the common wide case skips the mark test.
   if (isWide(codePoint)) return 2;
+  if (isCombining(codePoint)) return 0;
   return codePoint >= FIRST_EMOJI_PRESENTATION &&
     EMOJI_PRESENTATION.test(String.fromCodePoint(codePoint))
     ? 2

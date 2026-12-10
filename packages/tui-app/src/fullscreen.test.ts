@@ -3,6 +3,7 @@ import type { AgentEvent } from "@mu-agent/core";
 import { HeadlessTerminal, type InputEvent, setSoftWrapMarks, Terminal } from "@mu-agent/tui";
 import { App } from "./app.ts";
 import { FullscreenSurface } from "./fullscreen.ts";
+import { KittyImages, setInlineImages } from "./images.ts";
 import { codingRenderers, RendererRegistry, subagentRenderers } from "./index.ts";
 
 const started: Terminal[] = [];
@@ -473,5 +474,67 @@ describe("fullscreen surface", () => {
     expect(screen.styleAt(x, y).fg).toBeUndefined();
     // The band runs past the text, to the end of the page.
     expect(screen.styleAt(50, y).bg).toBeDefined();
+  });
+
+  test("an attached image draws as image cells where the terminal shows them", () => {
+    // A 64×32 PNG header: enough for its size.
+    const bytes = Buffer.alloc(33);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes, 0);
+    bytes.write("IHDR", 12, "latin1");
+    bytes.writeUInt32BE(64, 16);
+    bytes.writeUInt32BE(32, 20);
+    const image = { type: "image", mimeType: "image/png", data: bytes.toString("base64") };
+    const message = {
+      type: "message_end",
+      message: {
+        role: "user",
+        content: [{ type: "text", text: "look [image 1 · 64×32]" }, image],
+        timestamp: 1,
+      },
+    } as unknown as AgentEvent;
+
+    const plain = setup(60, 20);
+    plain.app.handleEvent(message);
+    expect(plain.show().join("\n")).toContain("look [image 1 · 64×32]");
+    expect(plain.show().join("\n")).not.toContain("\u{10EEEE}");
+
+    const images = new KittyImages();
+    setInlineImages(images);
+    try {
+      const { app, show } = setup(60, 20);
+      app.handleEvent(message);
+      const lines = show();
+      const cells = lines.filter((line) => line.includes("\u{10EEEE}"));
+      // 64 pixels at about 9 a column is 8 columns; half as many rows as its shape.
+      expect(cells.length).toBe(2);
+      expect(images.takeTransmissions()).toContain("c=8,r=2");
+    } finally {
+      setInlineImages(undefined);
+    }
+  });
+
+  test("a tool's image result shows when its call is open", () => {
+    const bytes = Buffer.alloc(33);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes, 0);
+    bytes.writeUInt32BE(90, 16);
+    bytes.writeUInt32BE(36, 20);
+    const events = tool("shot");
+    const end = events[1] as unknown as { result: { content: unknown[] } };
+    end.result.content.push({
+      type: "image",
+      mimeType: "image/png",
+      data: bytes.toString("base64"),
+    });
+    setInlineImages(new KittyImages());
+    try {
+      const { app, show } = setup(60, 20);
+      for (const event of events) app.handleEvent(event);
+      const count = () => show().filter((line) => line.includes("\u{10EEEE}")).length;
+      expect(count()).toBe(0);
+      app.setAllExpanded(true);
+      expect(count()).toBe(2);
+    } finally {
+      setInlineImages(undefined);
+    }
   });
 });
