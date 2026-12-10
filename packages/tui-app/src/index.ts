@@ -10,6 +10,7 @@ export {
   CURSOR,
   charWidth,
   detectTerminalBackground,
+  FrameScreenRenderer,
   FullScreenRenderer,
   graphemes,
   highlightCode,

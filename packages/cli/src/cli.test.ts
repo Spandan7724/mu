@@ -107,6 +107,16 @@ describe("parseArgs", () => {
     expect(HELP_TEXT).toContain("--no-instructions");
   });
 
+  test("the fullscreen surface is chosen per invocation and only for the app", () => {
+    expect(parseArgs(["--fullscreen"]).fullscreen).toBe(true);
+    expect(parseArgs(["--inline"]).fullscreen).toBe(false);
+    expect(parseArgs([]).fullscreen).toBeUndefined();
+    expect(parseArgs(["-p", "hi", "--fullscreen"]).errors).toContain(
+      "--fullscreen and --inline work with the interactive app only",
+    );
+    expect(HELP_TEXT).toContain("--fullscreen");
+  });
+
   test("checkpoints can be turned off for one invocation", () => {
     expect(parseArgs(["--no-checkpoints"]).noCheckpoints).toBe(true);
     expect(parseArgs([]).noCheckpoints).toBe(false);

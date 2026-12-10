@@ -10,11 +10,13 @@ import {
   detectTerminalBackground,
   diffCell,
   diffLinesFromHunks,
+  FrameScreenRenderer,
   FullScreenRenderer,
   formatCwdForFooter,
   formatKeybindings,
   hyperlink,
   InputDecoder,
+  type InputEvent,
   nodeBackgroundProbeIo,
   type PickerRequest,
   type RenderFrame,
@@ -305,7 +307,7 @@ export function startNewInteractiveSession(
     App,
     "setModel" | "setThinking" | "handleEvent" | "replaceTranscript" | "banner" | "renderFrame"
   >,
-  renderer: Pick<FullScreenRenderer, "clear" | "renderNow">,
+  renderer: Pick<FullScreenRenderer | FrameScreenRenderer, "clear" | "renderNow">,
 ): string {
   agent.newSession();
   app.setModel(agent.modelRef, agent.contextWindow);
@@ -408,7 +410,11 @@ export async function runInteractive(
   const registry = createRendererRegistry(profile, extensions.renderers, process.cwd());
   const depth = muColorDepth();
   let app: App;
-  const renderer = new FullScreenRenderer(terminal);
+  const userConfig = await loadUserConfig(undefined, () => {});
+  const fullscreen = args.fullscreen ?? userConfig.fullscreen === true;
+  const renderer = fullscreen
+    ? new FrameScreenRenderer(terminal)
+    : new FullScreenRenderer(terminal);
   let stopGitBranch = () => {};
   let exiting = false;
   let activeRun: Promise<void> | undefined;
@@ -451,7 +457,7 @@ export async function runInteractive(
     cwd: formatCwdForFooter(process.cwd(), process.env.HOME ?? process.env.USERPROFILE),
     contextWindow: agent.contextWindow,
     thinkingLevels: agent.thinkingLevels,
-    showThinking: (await loadUserConfig(undefined, () => {})).showThinking !== false,
+    showThinking: userConfig.showThinking !== false,
     registry,
     callbacks: {
       onSubmit: (text, content) => {
@@ -2011,7 +2017,12 @@ export async function runInteractive(
     }
   }, SPINNER_INTERVAL_MS);
 
-  const decoder = new InputDecoder();
+  const decoder = new InputDecoder({ mouse: fullscreen });
+  // The fullscreen surface takes the wheel, drags and focus changes; the rest is the app's.
+  const handleInput = (event: InputEvent) => {
+    if (renderer instanceof FrameScreenRenderer && renderer.handleInput(event)) return;
+    app.handleInput(event);
+  };
   process.stdin.setEncoding("utf8");
 
   // A lone ESC (or ESC [, ESC O) is held to disambiguate it from an escape
@@ -2022,7 +2033,7 @@ export async function runInteractive(
     if (escapeTimer) clearTimeout(escapeTimer);
     escapeTimer = setTimeout(() => {
       const events = decoder.flushPending();
-      for (const event of events) app.handleInput(event);
+      for (const event of events) handleInput(event);
       if (events.length > 0) paintInput();
     }, 30);
   };
@@ -2036,12 +2047,12 @@ export async function runInteractive(
     ctrlCHintTimer = setTimeout(paint, CTRL_C_EXIT_WINDOW_MS + 10);
   };
 
-  for (const event of decoder.push(backgroundProbe?.leftover ?? "")) app.handleInput(event);
+  for (const event of decoder.push(backgroundProbe?.leftover ?? "")) handleInput(event);
   paint();
 
   try {
     for await (const chunk of process.stdin) {
-      for (const event of decoder.push(String(chunk))) app.handleInput(event);
+      for (const event of decoder.push(String(chunk))) handleInput(event);
       if (decoder.pending.length > 0) scheduleEscapeFlush();
       if (app.ctrlCPending) scheduleCtrlCHintClear();
       paintInput();
@@ -2066,16 +2077,21 @@ export async function runInteractive(
     unsubscribe();
     clearInterval(spinnerTimer);
     stopResize();
-    const transcript = app.renderTranscript("main");
-    const finalFrame: RenderFrame = {
-      transcript,
-      managed: sessionResumable
-        ? terminalRows(["", formatResumeHint(agent.sessionId, depth), ""], terminal.columns)
-        : [],
-      dirtyFrom: transcript.length,
-    };
-    renderer.renderNow(finalFrame);
-    renderer.stop();
+    if (renderer instanceof FrameScreenRenderer) {
+      // Fullscreen leaves the conversation on the alternate screen: only the hint stays.
+      renderer.finish(sessionResumable ? `${formatResumeHint(agent.sessionId, depth)}\n` : "");
+    } else {
+      const transcript = app.renderTranscript("main");
+      const finalFrame: RenderFrame = {
+        transcript,
+        managed: sessionResumable
+          ? terminalRows(["", formatResumeHint(agent.sessionId, depth), ""], terminal.columns)
+          : [],
+        dirtyFrom: transcript.length,
+      };
+      renderer.renderNow(finalFrame);
+      renderer.stop();
+    }
     terminal.restore();
   }
   return 0;

@@ -11,6 +11,7 @@ export * from "./sanitize.ts";
 export * from "./screen.ts";
 export * from "./screen-ansi.ts";
 export * from "./screen-buffer.ts";
+export * from "./screen-frames.ts";
 export * from "./screen-headless.ts";
 export * from "./screen-layout.ts";
 export * from "./screen-scroll.ts";

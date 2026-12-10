@@ -29,6 +29,8 @@ export interface UserConfig {
   skills?: SkillStates;
   // False hides thinking blocks in the TUI; what the model is sent is unchanged.
   showThinking?: boolean | undefined;
+  // True starts the interactive app fullscreen; --fullscreen / --inline override it.
+  fullscreen?: boolean | undefined;
   [key: string]: unknown;
 }
 
@@ -69,6 +71,7 @@ const userConfigSchema = z
       .optional(),
     skills: z.record(z.string().min(1), z.enum(["on", "manual", "off"])).optional(),
     showThinking: z.boolean().optional(),
+    fullscreen: z.boolean().optional(),
   })
   .loose();
 
