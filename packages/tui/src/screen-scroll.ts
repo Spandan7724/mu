@@ -79,6 +79,11 @@ export class ScrollView {
     this.height = height;
   }
 
+  // The content row on each screen row of the last paint.
+  get paintedRows(): readonly { id: string; row: number }[] {
+    return this.painted;
+  }
+
   get atBottom(): boolean {
     return this.following;
   }

@@ -274,4 +274,27 @@ describe("fullscreen surface", () => {
     } as AgentEvent);
     expect(show().at(-1)).toContain("ctx 24%");
   });
+
+  test("scrolling shifts the pane on the terminal instead of rewriting it", () => {
+    const { app, show, send, written, screen, surface } = setup();
+    converse(app, 40);
+    show();
+    send({ type: "scroll", direction: "up", column: 5, row: 5 });
+    surface.renderNow();
+    const frame = written.splice(0).join("");
+    const bytes = frame.length;
+    screen.write(frame);
+    const lines = screen.lines();
+    expect(frame).toContain("\u001b[3T");
+    // The shift plus the rows that came in, not the whole pane (~2 KB at 80×24).
+    expect(bytes).toBeLessThan(600);
+    const numbers = lines
+      .map((line) => /question (\d+)/.exec(line)?.[1])
+      .filter((n): n is string => n !== undefined)
+      .map(Number);
+    expect(numbers.length).toBeGreaterThan(5);
+    numbers.forEach((n, i) => {
+      if (i > 0) expect(n).toBe((numbers[i - 1] as number) + 1);
+    });
+  });
 });

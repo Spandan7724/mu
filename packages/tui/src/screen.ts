@@ -27,6 +27,9 @@ export class Frame {
   private regions: { region: HitRegion; layer: number }[] = [];
   private layer = 0;
   cursor: { x: number; y: number } | undefined;
+  // Rows top..bottom moved up by `delta` since the last frame (down when negative):
+  // the renderer shifts them on the terminal and writes only what then differs.
+  scroll: { top: number; bottom: number; delta: number } | undefined;
 
   constructor(readonly buffer: ScreenBuffer) {}
 
@@ -141,7 +144,26 @@ export class ScreenRenderer {
     const frame = new Frame(buffer);
     draw(frame);
     frame.compose();
-    let body = diffScreens(this.previous, buffer);
+    let body = "";
+    const shift = frame.scroll;
+    const previous = this.previous;
+    if (
+      shift &&
+      previous &&
+      previous.width === buffer.width &&
+      previous.height === buffer.height &&
+      shift.delta !== 0 &&
+      shift.top >= 0 &&
+      shift.bottom < buffer.height &&
+      Math.abs(shift.delta) <= shift.bottom - shift.top
+    ) {
+      // Scroll the region on the terminal (blank rows come in with the default pen),
+      // then reset the margins; the diff repaints only rows that differ after it.
+      const n = Math.abs(shift.delta);
+      body += `\u001b[0m\u001b[${shift.top + 1};${shift.bottom + 1}r\u001b[${n}${shift.delta > 0 ? "S" : "T"}\u001b[r`;
+      previous.shiftRows(shift.top, shift.bottom, shift.delta);
+    }
+    body += diffScreens(this.previous, buffer);
     this.previous = buffer;
     this.last = frame;
     // The hidden cursor waits at the caret, where input methods open their window.

@@ -122,6 +122,26 @@ export class ScreenBuffer {
     return this.clips.at(-1) ?? { x: 0, y: 0, width: this.width, height: this.height };
   }
 
+  // Moves rows top..bottom (inclusive) up by `delta` (down when negative), as a terminal
+  // scroll region does; rows that come in are blank.
+  shiftRows(top: number, bottom: number, delta: number): void {
+    const w = this.width;
+    const count = bottom - top + 1;
+    if (delta === 0 || count <= 0) return;
+    const n = Math.min(Math.abs(delta), count);
+    if (delta > 0) {
+      this.chars.copyWithin(top * w, (top + n) * w, (bottom + 1) * w);
+      this.styles.copyWithin(top * w, (top + n) * w, (bottom + 1) * w);
+      this.chars.fill(" ", (bottom + 1 - n) * w, (bottom + 1) * w);
+      this.styles.fill(0, (bottom + 1 - n) * w, (bottom + 1) * w);
+    } else {
+      this.chars.copyWithin((top + n) * w, top * w, (bottom + 1 - n) * w);
+      this.styles.copyWithin((top + n) * w, top * w, (bottom + 1 - n) * w);
+      this.chars.fill(" ", top * w, (top + n) * w);
+      this.styles.fill(0, top * w, (top + n) * w);
+    }
+  }
+
   pushClip(rect: Rect): void {
     this.clips.push(intersect(this.clip, rect));
   }

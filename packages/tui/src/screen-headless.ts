@@ -12,12 +12,14 @@ export class HeadlessTerminal {
   cursorVisible = true;
   readonly modes = new Set<string>();
   private pen: CellStyle = {};
+  private margins = { top: 0, bottom: 0 };
 
   constructor(
     readonly width: number,
     readonly height: number,
   ) {
     this.screen = new ScreenBuffer(width, height, this.table);
+    this.margins = { top: 0, bottom: height - 1 };
   }
 
   write(data: string): void {
@@ -71,7 +73,18 @@ export class HeadlessTerminal {
         this.cursor = { x: (col ?? 1) - 1, y: (row ?? 1) - 1 };
       } else if (final === "J" && params === "2")
         this.screen.fill({ x: 0, y: 0, width: this.width, height: this.height });
-      else if (final === "h" || final === "l") {
+      else if (final === "r") {
+        // Scroll margins; setting them moves the cursor home.
+        const [top, bottom] = params.split(";").map((p) => Number(p) || 0);
+        this.margins = {
+          top: top ? top - 1 : 0,
+          bottom: bottom ? bottom - 1 : this.height - 1,
+        };
+        this.cursor = { x: 0, y: 0 };
+      } else if (final === "S" || final === "T") {
+        const n = Number(params) || 1;
+        this.screen.shiftRows(this.margins.top, this.margins.bottom, final === "S" ? n : -n);
+      } else if (final === "h" || final === "l") {
         if (params === "?25") this.cursorVisible = final === "h";
         else if (params.startsWith("?"))
           for (const mode of params.slice(1).split(";")) {

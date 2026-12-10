@@ -138,6 +138,7 @@ export class FullscreenSurface {
   private sideScroll = 0;
   private live: readonly string[] = [];
   private paneItems: { rows: readonly string[]; count: number } | undefined;
+  private lastPaneRect: Rect | undefined;
   private info:
     | {
         title: string;
@@ -324,7 +325,18 @@ export class FullscreenSurface {
       this.paneItems = { rows: t.rows, count: t.ids.length };
       this.view.setItems(items);
     }
+    const before = this.view.paintedRows;
+    const sameRect = sameRect_(this.lastPaneRect, this.paneRect);
     this.view.paint(f.buffer, this.paneRect, this.screen.ansi);
+    this.lastPaneRect = { ...this.paneRect };
+    // Content that moved by whole rows is shifted on the terminal, not rewritten.
+    const delta = sameRect ? rowShift(before, this.view.paintedRows) : 0;
+    if (delta !== 0)
+      f.scroll = {
+        top: this.paneRect.y,
+        bottom: this.paneRect.y + this.paneRect.height - 1,
+        delta,
+      };
     f.region(this.paneRect, "pane");
     this.drawScrollbar(f.buffer, this.view.metrics());
   }
@@ -1256,6 +1268,37 @@ export class FullscreenSurface {
     };
     setTimeout(() => this.requestRender(), 2_050);
   }
+}
+
+function sameRect_(a: Rect | undefined, b: Rect): boolean {
+  return !!a && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+}
+
+// How many rows the pane's content moved up since the last paint (down when negative),
+// or 0 when the two paints do not line up by a shift: then the diff does the work.
+function rowShift(
+  before: readonly { id: string; row: number }[],
+  after: readonly { id: string; row: number }[],
+): number {
+  if (before.length === 0 || after.length === 0) return 0;
+  const same = (a?: { id: string; row: number }, b?: { id: string; row: number }) =>
+    !!a && !!b && a.id === b.id && a.row === b.row;
+  let delta = before.findIndex((row) => same(row, after[0]));
+  if (delta <= 0) {
+    const down = after.findIndex((row) => same(row, before[0]));
+    if (down <= 0) return 0;
+    delta = -down;
+  }
+  // Most of the overlap has to agree; streamed rows at the end may differ.
+  let overlap = 0;
+  let agree = 0;
+  for (let i = 0; i < after.length; i++) {
+    const old = before[i + delta];
+    if (!old) continue;
+    overlap++;
+    if (same(old, after[i])) agree++;
+  }
+  return overlap > 0 && agree * 2 >= overlap ? delta : 0;
 }
 
 function contains(r: Rect, x: number, y: number): boolean {

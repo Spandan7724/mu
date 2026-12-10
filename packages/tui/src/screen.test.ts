@@ -113,6 +113,44 @@ describe("diff writer", () => {
     }
   });
 
+  test("scroll hints shift the region and the screen still replays exactly", () => {
+    const random = seeded(11);
+    const width = 24;
+    const height = 10;
+    const written: string[] = [];
+    const terminal = new Terminal({
+      write: (d) => void written.push(d),
+      columns: width,
+      rows: height,
+      isTty: true,
+    });
+    terminal.start();
+    const renderer = new ScreenRenderer(terminal, 0);
+    renderer.start();
+    const term = new HeadlessTerminal(width, height);
+    let content = Array.from({ length: 40 }, (_, i) => `line ${i} ${"界".repeat(i % 3)}`);
+    let top = 0;
+    try {
+      for (let frame = 0; frame < 80; frame++) {
+        // Some frames truly scroll, some hint a shift that is wrong; both must end exact.
+        const move = Math.floor(random() * 7) - 3;
+        top = Math.max(0, Math.min(content.length - 8, top + move));
+        if (random() < 0.2) content = content.map((line) => `${line}!`);
+        const truthful = random() < 0.7;
+        const shown = renderer.paint((f) => {
+          for (let y = 0; y < 8; y++) f.buffer.text(0, y, content[top + y] ?? "");
+          f.buffer.text(0, 9, `status ${frame}`);
+          const delta = truthful ? move : Math.floor(random() * 5) - 2;
+          if (delta !== 0) f.scroll = { top: 0, bottom: 7, delta };
+        });
+        term.write(written.splice(0).join(""));
+        expectShows(term, shown.buffer);
+      }
+    } finally {
+      terminal.restore();
+    }
+  });
+
   test("an unchanged screen writes nothing, one cell writes a few bytes", () => {
     const a = new ScreenBuffer(80, 24);
     a.text(0, 0, "hello");
