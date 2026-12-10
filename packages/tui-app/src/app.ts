@@ -166,6 +166,7 @@ export interface FullscreenFrame {
     branch?: string | undefined;
     // Files this session has changed, once known.
     changes?: { files: number; added: number; removed: number } | undefined;
+    // A fraction of the window (0–1), as usage events report it.
     contextPercent: number;
     contextWindow: number;
     costUsd: number;

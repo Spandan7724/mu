@@ -256,4 +256,21 @@ describe("fullscreen surface", () => {
     key("escape");
     expect(show().join("\n")).not.toContain("esc close");
   });
+
+  test("the context gauge reads the usage fraction as a percentage", () => {
+    const { app, show } = setup();
+    app.handleEvent({
+      type: "usage_updated",
+      sessionTotals: {
+        inputTokens: 1,
+        outputTokens: 1,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        costUsd: 0,
+      },
+      contextTokens: 7_900,
+      contextPercent: 0.241,
+    } as AgentEvent);
+    expect(show().at(-1)).toContain("ctx 24%");
+  });
 });

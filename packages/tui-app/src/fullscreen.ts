@@ -484,7 +484,8 @@ export class FullscreenSurface {
               : t.faint;
       facts.push(one(mode.label, tone));
     }
-    const ctx = s.facts.contextPercent;
+    // A fraction of the window, as the footer reports it.
+    const ctx = s.facts.contextPercent * 100;
     facts.push(one(`ctx ${Math.round(ctx)}%`, ctx >= 80 ? t.err : ctx >= 60 ? t.mutate : t.faint));
     const running = s.facts.running.subagents + s.facts.running.shells;
     if (running > 0) facts.push(one(`${running} running ↓`, { ...t.task, bold: true }, "running"));
