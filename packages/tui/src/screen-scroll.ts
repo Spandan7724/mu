@@ -141,6 +141,15 @@ export class ScrollView {
     this.layout();
   }
 
+  // Puts an item's first row at the top (or rests on the bottom when it is near the end).
+  scrollTo(id: string): void {
+    const index = this.indexById.get(id);
+    if (index === undefined) return;
+    this.following = false;
+    this.anchor = { id, index, offset: 0 };
+    this.layout();
+  }
+
   // Anchors at the current top, so a view leaving follow mode stays where it is.
   private pinTop(): void {
     const first = this.layout()[0];

@@ -131,6 +131,83 @@ export type AppMode =
   | "tasks";
 export type ConversationSource = "main" | "side";
 
+// What the fullscreen view draws: the app's state in parts rather than rows, so it can
+// lay out the conversation, composer, status line and floating windows itself.
+export interface FullscreenFrame {
+  mode: AppMode;
+  source: ConversationSource;
+  // No conversation yet: the welcome screen.
+  welcome: boolean;
+  // Rows of the transcript at the app's width; `starts[i]` is the first row of item i,
+  // `ids[i]` a stable id for it.
+  transcript: {
+    rows: readonly string[];
+    starts: readonly number[];
+    ids: readonly string[];
+    // Indexes of the user's turns, for jumping between prompts.
+    users: readonly number[];
+  };
+  // In review: the selectable rows (live work included) and the selected row.
+  review?: { rows: string[]; selected: number };
+  live: string[];
+  composer: {
+    // Editor rows without the margin; the caret is the software cursor in them.
+    rows: string[];
+    title?: string;
+    empty: boolean;
+    focused: boolean;
+  };
+  // Run state, notices and key hints for the status line's left end.
+  status: string;
+  facts: {
+    model: string;
+    thinking: string;
+    cwd: string;
+    branch?: string | undefined;
+    contextPercent: number;
+    contextWindow: number;
+    costUsd: number;
+    running: { subagents: number; shells: number };
+    permissionMode?: { label: string; tone?: PermissionModeTone | undefined } | undefined;
+    side: boolean;
+  };
+  menu?: {
+    kind: "commands" | "mentions" | "picker";
+    title?: string;
+    query: string;
+    items: readonly SelectItem[];
+    selected: number;
+    keys: string[];
+    // Typing filters it, so its size stays put while the list changes.
+    filterable: boolean;
+  };
+  prompt?: { title: string; rows: string[] };
+  approval?: { rows: string[] };
+  tasks?: { rows: string[] };
+  // A subagent's or shell's window: its rows, how far it is scrolled up from the end,
+  // the message editor when the subagent takes messages, and its keys.
+  window?: {
+    kind: "subagent" | "shell";
+    title: string;
+    state?: string;
+    rows: string[];
+    scroll: number;
+    editor?: string[];
+    note?: string;
+    keys: string;
+  };
+  // The side conversation (/btw) while it is the active one: its rows at window width.
+  side?: { rows: string[] };
+  held?: string;
+}
+
+// Sizes the fullscreen view gives the parts it floats.
+export interface FullscreenSizes {
+  floatWidth: number;
+  windowWidth: number;
+  windowHeight: number;
+}
+
 export interface PickerRequest {
   title: string;
   items: SelectItem[];
@@ -1614,6 +1691,358 @@ export class App {
     };
   }
 
+  // The app's state for the fullscreen view; see FullscreenFrame.
+  fullscreenFrame(sizes: FullscreenSizes): FullscreenFrame {
+    const { depth } = this.ctx;
+    this.settleTasks();
+    const window = this.itemWindow;
+    let windowPart: FullscreenFrame["window"];
+    if (window) {
+      windowPart = this.atSize(sizes.windowWidth, sizes.windowHeight, () =>
+        this.fullscreenWindow(window),
+      );
+    }
+    // A window's frame borrows the event view; the rest reads the conversation shown.
+    const previous = this.eventView;
+    this.eventView = this.activeSource === "side" && this.side ? this.side : this.main;
+    try {
+      return {
+        ...this.fullscreenParts(sizes, depth),
+        ...(windowPart ? { window: windowPart } : {}),
+      };
+    } finally {
+      this.eventView = previous;
+    }
+  }
+
+  private fullscreenParts(sizes: FullscreenSizes, depth: ColorDepth): FullscreenFrame {
+    const search = this.activitySearch;
+    let review: FullscreenFrame["review"];
+    if (this.mode === "activity") {
+      if (
+        search &&
+        !search.editing &&
+        (search.transcriptVersion !== this.transcriptVersion || search.width !== this.options.width)
+      )
+        this.refreshActivitySearch(search);
+      const match = search && !search.editing ? search.matches[search.matchIndex] : undefined;
+      const rows =
+        search && match
+          ? search.rows.map((line, index) =>
+              index === match.row ? this.highlightSearchMatch(line, match) : line,
+            )
+          : this.reviewRows(Math.max(6, (this.options.height ?? 24) - 12));
+      const pointer = styleText(GLYPHS.pointer, { accent: true, bold: true }, depth);
+      review = { rows, selected: match?.row ?? rows.findIndex((line) => line.includes(pointer)) };
+    }
+    // The pane always shows the main conversation; a side one floats over it.
+    let side: FullscreenFrame["side"];
+    if (this.activeSource === "side" && this.side && this.mode !== "activity")
+      side = {
+        rows: this.atSize(sizes.windowWidth, sizes.windowHeight, () => [
+          ...this.transcriptRows(),
+          ...this.liveRows(),
+        ]),
+      };
+    const active = this.eventView;
+    this.eventView = this.main;
+    const paneShown = this.mode !== "activity" || this.activeSource === "side";
+    const rows = paneShown ? this.transcriptRows() : [];
+    const entries = this.transcriptCache?.entries ?? [];
+    const starts = paneShown ? entries.map((entry) => entry.start) : [];
+    const ids = paneShown ? this.transcript.map((item) => this.itemId(item)) : [];
+    const users = paneShown
+      ? this.transcript.flatMap((item, index) => (item.kind === "user" ? [index] : []))
+      : [];
+    const live = paneShown ? this.liveRows() : [];
+    const welcome =
+      !this.running &&
+      this.pendingInputs.length === 0 &&
+      !this.transcript.some((item) => item.kind !== "lines");
+    this.eventView = active;
+
+    const editorWidth = composerContentWidth(this.options.width) + MARGIN.length;
+    const strip = (line: string) => (line.startsWith(MARGIN) ? line.slice(MARGIN.length) : line);
+    const searching = this.mode === "activity" && search?.showing;
+    const composerRows = searching
+      ? search.editor.render(editorWidth, depth, search.editing, {
+          marker: styleText("/", { accent: true, bold: true }, depth),
+        })
+      : this.editor.render(
+          editorWidth,
+          depth,
+          this.mode === "composing" || this.mode === "select" || this.mode === "mention",
+          this.isShellMode
+            ? {
+                marker: styleText("$", { toolExec: true, bold: true }, depth),
+                firstLineHiddenPrefix: 1,
+              }
+            : {},
+        );
+    const title = searching
+      ? "search transcript"
+      : this.isShellMode
+        ? "shell"
+        : this.activeSource === "side"
+          ? "side conversation · not saved"
+          : undefined;
+
+    let menu: FullscreenFrame["menu"];
+    if (this.mode === "select" || this.mode === "mention") {
+      menu = {
+        kind: this.mode === "select" ? "commands" : "mentions",
+        query:
+          this.mode === "select" ? this.editor.text : this.editor.text.slice(this.mentionStart),
+        items: this.commandList.list,
+        selected: this.commandList.selectedIndex,
+        keys: ["↑↓ select", "tab complete", "enter run", "esc close"],
+        filterable: true,
+      };
+      if (this.mode === "mention") menu.keys = ["↑↓ select", "tab/enter insert", "esc close"];
+    } else if (this.mode === "picker" && this.picker) {
+      menu = {
+        kind: "picker",
+        title: this.picker.title,
+        query: this.picker.filterable ? this.pickerQuery : "",
+        items: this.commandList.list,
+        selected: this.commandList.selectedIndex,
+        keys: [
+          "↑↓ select",
+          this.picker.onToggle ? "space toggle" : "enter choose",
+          ...(this.picker.onDelete
+            ? [this.pickerDeleteValue ? "del again confirm" : "del delete"]
+            : []),
+          ...(this.picker.onBack ? ["← back"] : []),
+          "esc close",
+        ],
+        filterable: this.picker.filterable === true,
+      };
+    }
+    let prompt: FullscreenFrame["prompt"];
+    if (this.mode === "prompt" && this.prompt) {
+      const width = sizes.floatWidth;
+      prompt = {
+        title: this.prompt.title,
+        rows: (this.prompt.secret
+          ? this.promptEditor.renderMasked(width, depth)
+          : this.promptEditor.render(width, depth)
+        ).map(strip),
+      };
+    }
+    let approval: FullscreenFrame["approval"];
+    const front = this.approvals[0];
+    if (this.mode === "approval" && front) {
+      const request = front.request;
+      const preview = request.preview;
+      approval = {
+        rows: approvalOverlay(
+          {
+            title: `${front.source === "side" ? "side · " : ""}${request.description}`,
+            ...(preview?.kind === "diff"
+              ? {
+                  diff: {
+                    path: preview.file.path,
+                    added: preview.file.added,
+                    removed: preview.file.removed,
+                    lines: diffLinesFromHunks(preview.file.hunks),
+                  },
+                }
+              : preview?.kind === "fields"
+                ? { sections: preview.sections }
+                : { preview: preview?.kind === "text" ? preview.lines : [request.pattern] }),
+            maxPreviewRows: Math.max(3, Math.min(20, (this.options.height ?? 24) - 14)),
+            selectedIndex: this.approvalIndex,
+            rules: request.allowRules ?? [
+              { permission: request.permission, pattern: request.pattern },
+            ],
+            reason: this.denyReason,
+          },
+          sizes.floatWidth,
+          depth,
+        ).map(strip),
+      };
+    }
+    const tasks =
+      this.mode === "tasks"
+        ? { rows: this.tasksPanel(sizes.floatWidth + MARGIN.length).map(strip) }
+        : undefined;
+
+    const sep = ` ${GLYPHS.separator} `;
+    let status = "";
+    if (this.mode === "activity") {
+      status =
+        search?.showing && search.editing
+          ? "type query · enter search · esc cancel"
+          : search?.showing
+            ? `${search.matches.length === 0 ? "no matches" : `${search.matchIndex + 1}/${search.matches.length}`}${sep}n/N next/previous${sep}esc close search`
+            : this.stopArmedFor
+              ? `x again to stop${sep}other keys cancel`
+              : `↑↓ select${sep}→/enter expand${sep}← collapse${sep}/ search${sep}esc close`;
+      status = styleText(status, { dim: true }, depth);
+    } else if (this.running) {
+      const elapsed = formatDuration(Date.now() - this.runStartedAt);
+      const controls = this.compacting ? `enter queue${sep}esc cancel` : this.runningControls();
+      status = `${this.spinner.render(depth)}${styleText(` working ${elapsed}${this.stallHint()}${sep}${controls}`, { dim: true }, depth)}`;
+    } else if (this.view.awaitingUser) {
+      status = `${styleText(`◆ ${this.view.awaitingUser}`, { toolMutate: true }, depth)}${styleText(`${sep}reply when done`, { dim: true }, depth)}`;
+    } else if (this.ctrlCPending) {
+      status = styleText("press ctrl+c again to exit", { dim: true }, depth);
+    } else if (this.isShellMode) {
+      status = styleText(`enter run${sep}esc cancel`, { dim: true }, depth);
+    }
+    const held =
+      this.view.heldNotices > 0 && !this.running
+        ? `${this.view.heldNotices === 1 ? "1 background result waits" : `${this.view.heldNotices} background results wait`} for your next message`
+        : undefined;
+    const footerData = this.footerData;
+    return {
+      mode: this.mode,
+      source: this.activeSource,
+      welcome,
+      transcript: { rows, starts, ids, users },
+      ...(review ? { review } : {}),
+      live,
+      composer: {
+        rows: composerRows.map(strip),
+        ...(title ? { title } : {}),
+        empty: !searching && this.editor.text.length === 0,
+        focused:
+          !this.itemWindow &&
+          this.mode !== "approval" &&
+          this.mode !== "tasks" &&
+          (this.mode !== "activity" || search?.editing === true),
+      },
+      status,
+      facts: {
+        model: footerData.model,
+        thinking: this.thinkingLevel,
+        cwd: footerData.cwd,
+        branch: footerData.status,
+        contextPercent: footerData.contextPercent ?? 0,
+        contextWindow: footerData.contextWindow ?? 0,
+        costUsd: footerData.costUsd ?? 0,
+        running: this.runningCounts(),
+        permissionMode: this.view.permissionMode,
+        side: this.side !== undefined,
+      },
+      ...(menu ? { menu } : {}),
+      ...(prompt ? { prompt } : {}),
+      ...(approval ? { approval } : {}),
+      ...(tasks ? { tasks } : {}),
+      ...(held ? { held } : {}),
+      ...(side ? { side } : {}),
+    };
+  }
+
+  private fullscreenWindow(window: ItemWindow): NonNullable<FullscreenFrame["window"]> {
+    const { depth, width } = this.ctx;
+    const sep = ` ${GLYPHS.separator} `;
+    const strip = (line: string) => (line.startsWith(MARGIN) ? line.slice(MARGIN.length) : line);
+    if (window.kind === "subagent") {
+      this.syncSubagentWindow(window);
+      const rows = [...this.transcriptRows(), ...this.liveRows()];
+      const editor = window.view?.editor;
+      const takes = !window.ended && this.options.callbacks.onMessageSubagent !== undefined;
+      const others = this.runningSubagents().filter((item) => item.id !== window.id).length;
+      const keys = [
+        ...(takes ? ["enter send"] : []),
+        ...(others > 0 ? ["ctrl+←/→ other subagents"] : []),
+        "pgup/pgdn scroll",
+        editor && !editor.isEmpty ? "esc clear" : "esc back",
+      ].join(sep);
+      return {
+        kind: "subagent",
+        title: this.windowTitle(window),
+        rows,
+        scroll: window.scroll,
+        ...(takes && editor
+          ? { editor: editor.render(width - 2, depth).map(strip) }
+          : { note: "takes no messages" }),
+        keys,
+      };
+    }
+    const task = this.windowTask;
+    const exit = task?.exit;
+    const elapsed = formatDuration(Date.now() - (task?.startedAt ?? Date.now()));
+    const state = !exit
+      ? `running ${elapsed}`
+      : `${exit.status === "killed" ? "killed" : `exit ${exit.exitCode ?? "?"}`}${sep}${elapsed}`;
+    const keys = [
+      ...(!exit && this.options.callbacks.onStopBackground
+        ? [this.stopArmedFor === window.id ? "x again to stop" : "x stop"]
+        : []),
+      "pgup/pgdn scroll",
+      "esc back",
+    ].join(sep);
+    return {
+      kind: "shell",
+      title: styleText(
+        sanitizeUntrusted(window.description),
+        { toolExec: true, bold: true },
+        depth,
+      ),
+      state: styleText(state, { dim: true }, depth),
+      rows: shellLogRows(task ? taskOutputLines(task) : [], width),
+      scroll: window.scroll,
+      keys,
+    };
+  }
+
+  // Renders at another size, for a part the fullscreen view floats.
+  private atSize<T>(width: number, height: number, render: () => T): T {
+    const saved = { width: this.options.width, height: this.options.height };
+    this.options.width = width;
+    this.options.height = height;
+    try {
+      return render();
+    } finally {
+      this.options.width = saved.width;
+      if (saved.height === undefined) delete this.options.height;
+      else this.options.height = saved.height;
+    }
+  }
+
+  private itemIds = new WeakMap<TranscriptItem, string>();
+  private nextItemId = 0;
+
+  private itemId(item: TranscriptItem): string {
+    if (item.kind === "tool" || item.kind === "activity") return item.id;
+    let id = this.itemIds.get(item);
+    if (!id) {
+      id = `item:${this.nextItemId++}`;
+      this.itemIds.set(item, id);
+    }
+    return id;
+  }
+
+  // Expands or collapses the item at a transcript index (a click on its header).
+  toggleItem(index: number, source: ConversationSource = this.activeSource): boolean {
+    const view = source === "side" ? this.side : this.main;
+    const item = view?.transcript[index];
+    if (!view || !item || (item.kind !== "tool" && item.kind !== "activity")) return false;
+    item.expanded = !item.expanded;
+    if (item.kind === "activity") for (const tool of item.tools) tool.expanded = item.expanded;
+    const previous = this.eventView;
+    this.eventView = view;
+    this.transcriptChangedFrom(index);
+    this.eventView = previous;
+    return true;
+  }
+
+  // The fullscreen view clamps a window's scroll to what its height can show.
+  setWindowScroll(rows: number): void {
+    if (this.itemWindow) this.itemWindow.scroll = Math.max(0, rows);
+  }
+
+  get openWindowKind(): "subagent" | "shell" | undefined {
+    return this.itemWindow?.kind;
+  }
+
+  // Selects a menu row (a click), as the arrow keys would.
+  selectMenuItem(index: number): void {
+    this.commandList.select(index);
+  }
+
   renderTranscript(source: ConversationSource = this.activeSource): string[] {
     const previous = this.eventView;
     this.eventView = source === "side" ? this.side : this.main;
@@ -1987,14 +2416,11 @@ export class App {
   }
 
   // The live activity and composer region, rebuilt from state on every paint.
-  private renderManaged(): string[] {
-    this.settleTasks();
+  // The live region above the composer: streaming text, running tools, compaction
+  // progress and queued input, spaced against the transcript's tail.
+  private liveRows(): string[] {
     const { width, depth } = this.ctx;
     const lines: string[] = [];
-    const composerLines: string[] = [];
-    const composerWidth = composerContentWidth(width);
-    const height = this.options.height ?? 24;
-
     // In review the live blocks are part of the review rows instead.
     const live = this.mode === "activity" ? [] : this.liveBlocks();
     if (this.compacting && this.compactionStage && this.mode !== "activity") {
@@ -2056,6 +2482,18 @@ export class App {
       previous = block.spacing;
     }
     if (previous || this.mode === "activity") lines.push("");
+    return lines;
+  }
+
+  private renderManaged(): string[] {
+    this.settleTasks();
+    const { width, depth } = this.ctx;
+    const lines: string[] = [];
+    const composerLines: string[] = [];
+    const composerWidth = composerContentWidth(width);
+    const height = this.options.height ?? 24;
+
+    lines.push(...this.liveRows());
 
     if (this.view.heldNotices > 0 && !this.running) {
       const count = this.view.heldNotices;

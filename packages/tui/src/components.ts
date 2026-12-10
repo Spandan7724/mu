@@ -355,6 +355,14 @@ export class SelectList {
     return this.index;
   }
 
+  get list(): readonly SelectItem[] {
+    return this.items;
+  }
+
+  select(index: number): void {
+    if (index >= 0 && index < this.items.length) this.index = index;
+  }
+
   setItems(items: SelectItem[], selectedValue?: string): void {
     this.items = items;
     const selected =

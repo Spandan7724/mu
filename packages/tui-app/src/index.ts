@@ -10,7 +10,6 @@ export {
   CURSOR,
   charWidth,
   detectTerminalBackground,
-  FrameScreenRenderer,
   FullScreenRenderer,
   graphemes,
   highlightCode,
@@ -88,6 +87,7 @@ export {
   SelectList,
   Spinner,
 } from "./components.ts";
+export { FullscreenSurface } from "./fullscreen.ts";
 export type { Keybinding, KeybindingGroup } from "./keybindings.ts";
 export { formatKeybindings, KEYBINDING_GROUPS } from "./keybindings.ts";
 export { mcpRenderers } from "./mcp-renderers.ts";

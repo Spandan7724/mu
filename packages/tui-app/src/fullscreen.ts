@@ -1,0 +1,1095 @@
+// The fullscreen surface: mu's conversation on the alternate screen, drawn from the
+// app's state (App.fullscreenFrame) with the screen engine (D106). The app keeps every
+// state machine and key binding; this view lays the parts out (conversation pane,
+// composer box, status line, floating menus and windows) and adds the mouse.
+
+import {
+  BLOCK_CURSOR_ON,
+  type CellStyle,
+  clipboardSequence,
+  type Frame,
+  graphemes,
+  graphemeWidth,
+  type InputEvent,
+  type Rect,
+  type ScreenBuffer,
+  ScreenRenderer,
+  ScrollView,
+  type SelectItem,
+  scrollbarThumb,
+  stringWidth,
+  type Terminal,
+  terminalBackground,
+  truncateToWidth,
+} from "@mu-agent/tui";
+import type { App, FullscreenFrame } from "./app.ts";
+import { type ColorDepth, paletteName, type RGB, stripAnsi, styleText } from "./style.ts";
+
+const WHEEL_ROWS = 3;
+const DRAFT_MIN = 3;
+const DRAFT_MAX = 8;
+const MARK = ["█▀▄▀█ █ █", "█ ▀ █ █▄█"];
+
+// ── colour ───────────────────────────────────────────────────────────────────────────
+
+function oklch(l: number, c: number, h: number): RGB {
+  const a = c * Math.cos((h * Math.PI) / 180);
+  const b = c * Math.sin((h * Math.PI) / 180);
+  const l_ = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m_ = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s_ = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const lin = [
+    4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_,
+    -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_,
+    -0.0041960863 * l_ - 0.7034186147 * m_ + 1.707614701 * s_,
+  ];
+  const [r, g, bl] = lin.map((v) => {
+    const x = Math.max(0, Math.min(1, v));
+    return Math.round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055));
+  });
+  return [r ?? 0, g ?? 0, bl ?? 0];
+}
+
+function cube(v: number): number {
+  return v < 48 ? 0 : v < 115 ? 1 : Math.min(5, Math.floor((v - 35) / 40));
+}
+
+interface Theme {
+  depth: ColorDepth;
+  text: CellStyle;
+  faint: CellStyle;
+  frame: CellStyle;
+  accent: CellStyle;
+  user: CellStyle;
+  link: CellStyle;
+  task: CellStyle;
+  mutate: CellStyle;
+  ok: CellStyle;
+  err: CellStyle;
+  highlight: CellStyle;
+  badge: CellStyle;
+}
+
+function makeTheme(depth: ColorDepth): Theme {
+  const light = paletteName() === "light";
+  const bg = terminalBackground();
+  // A cell colour for an OKLCH role, or the ANSI slot below 256 colours.
+  const color = (rgbValue: RGB, slot: number): number | undefined => {
+    const [r, g, b] = rgbValue;
+    if (depth === "truecolor") return 0x1000000 | (r << 16) | (g << 8) | b;
+    if (depth === "ansi256") return 16 + 36 * cube(r) + 6 * cube(g) + cube(b);
+    if (depth === "ansi16") return slot;
+    return undefined;
+  };
+  const role = (hue: number, slot: number, bold = false): CellStyle => {
+    const fg = color(oklch(light ? 0.52 : 0.8, 0.13, hue), slot);
+    return { ...(fg !== undefined ? { fg } : {}), ...(bold ? { bold: true } : {}) };
+  };
+  const ink = bg ? color(bg, 0) : light ? color([255, 255, 255], 15) : color([20, 20, 24], 0);
+  const gold = color(oklch(light ? 0.72 : 0.8, 0.11, 82), 3);
+  const highlight: CellStyle =
+    depth === "none" || gold === undefined || ink === undefined
+      ? { inverse: true }
+      : { bg: gold, fg: ink };
+  return {
+    depth,
+    text: {},
+    faint: { dim: true },
+    frame: depth === "none" ? {} : { fg: color(light ? [60, 60, 70] : [225, 228, 232], 7) },
+    accent: role(178, 6),
+    user: role(205, 5),
+    link: role(250, 4),
+    task: role(318, 5),
+    mutate: role(62, 3),
+    ok: role(148, 2),
+    err: role(25, 1),
+    highlight,
+    badge: { inverse: true },
+  };
+}
+
+// ── surface ──────────────────────────────────────────────────────────────────────────
+
+interface Point {
+  id: string;
+  row: number;
+  col: number;
+}
+
+// Takes the place of the inline renderer: the CLI calls the same methods, and every
+// paint reads the app directly instead of the inline frame.
+export class FullscreenSurface {
+  private screen: ScreenRenderer;
+  private theme: Theme;
+  private view = new ScrollView();
+  private versions = new WeakMap<readonly string[], number>();
+  private nextVersion = 0;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private started = false;
+  private state: FullscreenFrame | undefined;
+  private paneRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  private composerRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  private menuRect: Rect | undefined;
+  private menuTop = 0;
+  private menuHeight: number | undefined;
+  private sideScroll = 0;
+  private sideMax = 0;
+  private reviewTop = 0;
+  private dragging = false;
+  private pressedAt: { x: number; y: number; time: number; count: number } | undefined;
+  private notice: { text: string; until: number } | undefined;
+  // Content rows when the view left the bottom; more since then is new output.
+  private leftAt: number | undefined;
+
+  constructor(
+    private terminal: Terminal,
+    private app: () => App,
+    depth: ColorDepth,
+    private throttleMs = 16,
+  ) {
+    this.screen = new ScreenRenderer(terminal, throttleMs);
+    this.theme = makeTheme(depth);
+  }
+
+  // ── renderer interface used by the CLI ──
+
+  render(_frame?: unknown): void {
+    this.requestRender();
+  }
+
+  requestRender(_produce?: unknown): void {
+    if (this.timer) return;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      this.paint();
+    }, this.throttleMs);
+  }
+
+  renderNow(_frame?: unknown): void {
+    this.cancel();
+    this.paint();
+  }
+
+  clear(): void {
+    this.cancel();
+    this.view = new ScrollView();
+    this.screen.invalidate();
+  }
+
+  get lineCount(): number {
+    return this.state?.transcript.rows.length ?? 0;
+  }
+
+  stop(): void {
+    this.cancel();
+  }
+
+  // Leaves the alternate screen; `after` (the resume hint) lands on the main screen.
+  finish(after = ""): void {
+    this.cancel();
+    if (this.started) this.screen.stop(after);
+    else if (after) this.terminal.write(after);
+    this.started = false;
+  }
+
+  private cancel(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+
+  // ── painting ──
+
+  private paint(): void {
+    const app = this.app();
+    const width = this.terminal.columns;
+    const height = this.terminal.rows;
+    // The pane leaves the last column to the scrollbar.
+    app.setSize(Math.max(20, width - 1), height);
+    if (!this.started) {
+      this.started = true;
+      this.screen.start();
+    }
+    const kind = app.openWindowKind;
+    const windowWidth = Math.max(30, Math.floor(width * (kind === "shell" ? 0.8 : 0.86)) - 4);
+    const windowHeight = Math.max(8, Math.floor(height * (kind === "shell" ? 0.75 : 0.85)) - 2);
+    const state = app.fullscreenFrame({
+      floatWidth: Math.max(30, Math.min(width - 8, 96)),
+      windowWidth: kind ? windowWidth : Math.max(30, Math.floor(width * 0.75) - 4),
+      windowHeight: kind ? windowHeight : Math.max(8, height - 8),
+    });
+    this.state = state;
+    this.screen.paint((frame) => this.draw(frame, state));
+  }
+
+  private span(text: string, style: CellStyle): { text: string; style: number } {
+    return { text, style: this.screen.style(style) };
+  }
+
+  private ansi(buffer: ScreenBuffer, x: number, y: number, line: string, base = 0): number {
+    return buffer.spans(x, y, this.screen.ansi.get(line, base));
+  }
+
+  private draw(f: Frame, s: FullscreenFrame): void {
+    const { width, height } = f.buffer;
+    const b = f.buffer;
+    const draft = Math.max(DRAFT_MIN, Math.min(DRAFT_MAX, s.composer.rows.length));
+    const statusY = height - 1;
+    const boxHeight = draft + 2;
+    const boxY = Math.max(0, statusY - boxHeight);
+    const heldY = s.held ? boxY - 1 : boxY;
+    this.composerRect = { x: 1, y: boxY, width: Math.max(10, width - 2), height: boxHeight };
+    this.paneRect = { x: 0, y: 0, width: Math.max(1, width - 1), height: Math.max(1, heldY) };
+
+    if (s.welcome && !s.review) this.drawWelcome(b, this.paneRect);
+    else if (s.review) this.drawReview(f, s.review);
+    else this.drawPane(f, s);
+
+    if (s.held)
+      b.text(3, heldY, truncateToWidth(s.held, width - 4), this.screen.style(this.theme.faint));
+    this.drawComposer(f, s, this.composerRect, !s.side);
+    this.drawStatus(b, s, statusY);
+
+    this.menuRect = undefined;
+    if (!s.menu) this.menuHeight = undefined;
+    if (!s.side) this.sideScroll = 0;
+    if (s.side) this.drawSide(f, s);
+    if (s.menu) this.drawMenu(f, s.menu);
+    if (s.prompt) this.drawPrompt(f, s.prompt);
+    if (s.tasks) this.drawTasks(f, s.tasks.rows);
+    if (s.window) this.drawWindow(f, s.window);
+    if (s.approval) this.drawApproval(f, s.approval.rows);
+    this.drawBadge(f);
+  }
+
+  private version(rows: readonly string[]): number {
+    let v = this.versions.get(rows);
+    if (v === undefined) {
+      v = this.nextVersion++;
+      this.versions.set(rows, v);
+    }
+    return v;
+  }
+
+  private drawPane(f: Frame, s: FullscreenFrame): void {
+    const t = s.transcript;
+    const version = this.version(t.rows);
+    const items = t.ids.map((id, i) => {
+      const start = t.starts[i] ?? 0;
+      const end = t.starts[i + 1] ?? t.rows.length;
+      return { id, version, render: () => t.rows.slice(start, end) };
+    });
+    const live = s.live;
+    if (live.length > 0)
+      items.push({ id: "live", version: this.version(live), render: () => live });
+    this.view.setItems(items);
+    this.view.paint(f.buffer, this.paneRect, this.screen.ansi);
+    f.region(this.paneRect, "pane");
+    this.drawScrollbar(f.buffer, this.view.metrics());
+  }
+
+  private drawScrollbar(b: ScreenBuffer, m: { total: number; top: number; height: number }): void {
+    const x = this.paneRect.x + this.paneRect.width;
+    if (m.total <= m.height) return;
+    const thumb = scrollbarThumb(m.total, m.top, m.height, this.paneRect.height);
+    const on = this.screen.style(this.theme.accent);
+    const off = this.screen.style(this.theme.faint);
+    for (let y = 0; y < this.paneRect.height; y++) {
+      const inThumb = y >= thumb.start && y < thumb.start + thumb.size;
+      b.text(x, y, inThumb ? "┃" : "│", inThumb ? on : off);
+    }
+  }
+
+  private drawReview(f: Frame, review: { rows: string[]; selected: number }): void {
+    const h = this.paneRect.height;
+    const max = Math.max(0, review.rows.length - h);
+    if (review.selected >= 0) {
+      if (review.selected < this.reviewTop) this.reviewTop = review.selected;
+      if (review.selected >= this.reviewTop + h) this.reviewTop = review.selected - h + 1;
+    }
+    this.reviewTop = Math.max(0, Math.min(max, this.reviewTop));
+    const rows = review.rows.slice(this.reviewTop, this.reviewTop + h);
+    rows.forEach((row, y) => {
+      this.ansi(f.buffer, 0, y, row);
+    });
+    f.region(this.paneRect, "review");
+    this.drawScrollbar(f.buffer, { total: review.rows.length, top: this.reviewTop, height: h });
+  }
+
+  private drawWelcome(b: ScreenBuffer, rect: Rect): void {
+    const y = Math.max(0, Math.floor(rect.height / 2) - 3);
+    const accent = this.screen.style({ ...this.theme.accent, bold: true });
+    for (const [i, row] of MARK.entries())
+      b.text(Math.floor((rect.width - stringWidth(row)) / 2), y + i, row, accent);
+    const t = this.theme;
+    const hints = [
+      this.span("/", { ...t.accent, bold: true }),
+      this.span(" commands   ", t.faint),
+      this.span("@", { ...t.link, bold: true }),
+      this.span(" files   ", t.faint),
+      this.span("!", { ...t.mutate, bold: true }),
+      this.span(" shell   ", t.faint),
+      this.span("ctrl+o", { ...t.task, bold: true }),
+      this.span(" review", t.faint),
+    ];
+    const w = hints.reduce((sum, h) => sum + stringWidth(h.text), 0);
+    b.spans(Math.max(0, Math.floor((rect.width - w) / 2)), y + 4, hints);
+  }
+
+  // A rounded frame; labels sit on the edges.
+  private frame(
+    b: ScreenBuffer,
+    r: Rect,
+    style: CellStyle,
+    labels: { topLeft?: string; topRight?: string; bottomLeft?: string } = {},
+  ): void {
+    if (r.width < 4 || r.height < 2) return;
+    const s = this.screen.style(style);
+    const right = r.x + r.width - 1;
+    const bottom = r.y + r.height - 1;
+    b.text(r.x, r.y, `╭${"─".repeat(r.width - 2)}╮`, s);
+    b.text(r.x, bottom, `╰${"─".repeat(r.width - 2)}╯`, s);
+    for (let y = r.y + 1; y < bottom; y++) {
+      b.text(r.x, y, "│", s);
+      b.text(right, y, "│", s);
+    }
+    const room = r.width - 6;
+    if (labels.topRight && room > 4) {
+      const text = ` ${truncateToWidth(labels.topRight, room)} `;
+      this.ansi(b, right - 1 - stringWidth(text), r.y, text);
+    }
+    if (labels.topLeft && room > 4) {
+      const text = ` ${truncateToWidth(labels.topLeft, labels.topRight ? Math.floor(room / 2) : room)} `;
+      this.ansi(b, r.x + 2, r.y, text);
+    }
+    if (labels.bottomLeft && room > 4) {
+      const text = ` ${truncateToWidth(labels.bottomLeft, room)} `;
+      this.ansi(b, r.x + 2, bottom, text);
+    }
+  }
+
+  private drawComposer(f: Frame, s: FullscreenFrame, r: Rect, active: boolean): void {
+    const depth = this.theme.depth;
+    const focused = active && s.composer.focused && s.menu?.kind !== "picker" && !s.prompt;
+    const title =
+      active && s.composer.title
+        ? styleText(s.composer.title, { accent: true, bold: true }, depth)
+        : undefined;
+    this.editorBox(f, r, active ? s.composer.rows : [], focused, {
+      topRight: styleText(`${s.facts.model} · ${s.facts.thinking}`, { dim: !focused }, depth),
+      ...(title ? { topLeft: title } : {}),
+      bottomLeft: styleText(s.facts.cwd, { dim: true }, depth),
+    });
+    if (s.composer.empty && focused && s.welcome)
+      f.buffer.text(r.x + 5, r.y + 1, "ask mu anything", this.screen.style(this.theme.faint));
+    f.region(r, "composer");
+  }
+
+  // A rounded box holding editor rows; the caret row stays in view.
+  private editorBox(
+    f: Frame,
+    r: Rect,
+    rows: readonly string[],
+    focused: boolean,
+    labels: { topLeft?: string; topRight?: string; bottomLeft?: string },
+  ): void {
+    const b = f.buffer;
+    b.fill(r);
+    this.frame(b, r, focused ? this.theme.frame : this.theme.faint, labels);
+    const inner = { x: r.x + 2, y: r.y + 1, width: r.width - 4, height: r.height - 2 };
+    const caretRow = rows.findIndex((row) => row.includes(BLOCK_CURSOR_ON));
+    const start = Math.max(0, Math.min(rows.length - inner.height, caretRow - inner.height + 1));
+    b.pushClip(inner);
+    rows.slice(start, start + inner.height).forEach((row, i) => {
+      this.ansi(b, inner.x, inner.y + i, row);
+    });
+    b.popClip();
+    if (focused && caretRow >= start && caretRow < start + inner.height) {
+      const row = rows[caretRow] ?? "";
+      f.cursor = {
+        x: inner.x + stringWidth(row.slice(0, row.indexOf(BLOCK_CURSOR_ON))),
+        y: inner.y + caretRow - start,
+      };
+    }
+  }
+
+  // Rows ending `scroll` rows above the last; returns the largest useful scroll.
+  private body(b: ScreenBuffer, r: Rect, rows: readonly string[], scroll: number): number {
+    const max = Math.max(0, rows.length - r.height);
+    const up = Math.min(scroll, max);
+    const end = rows.length - up;
+    b.pushClip(r);
+    rows.slice(Math.max(0, end - r.height), end).forEach((row, i) => {
+      this.ansi(b, r.x, r.y + i, row);
+    });
+    b.popClip();
+    if (up > 0) {
+      const badge = ` ↓ ${up} newer rows `;
+      b.text(
+        r.x + r.width - stringWidth(badge),
+        r.y + r.height - 1,
+        badge,
+        this.screen.style(this.theme.badge),
+      );
+    }
+    return max;
+  }
+
+  private drawStatus(b: ScreenBuffer, s: FullscreenFrame, y: number): void {
+    const t = this.theme;
+    const width = b.width;
+    const facts: { text: string; style: CellStyle }[] = [];
+    const mode = s.facts.permissionMode;
+    if (mode) {
+      const tone =
+        mode.tone === "restrictive"
+          ? t.link
+          : mode.tone === "unrestricted"
+            ? t.err
+            : mode.tone === "permissive"
+              ? t.mutate
+              : t.faint;
+      facts.push({ text: mode.label, style: tone });
+    }
+    const ctx = s.facts.contextPercent;
+    facts.push({
+      text: `ctx ${Math.round(ctx)}%`,
+      style: ctx >= 80 ? t.err : ctx >= 60 ? t.mutate : t.faint,
+    });
+    const running = s.facts.running.subagents + s.facts.running.shells;
+    if (running > 0) facts.push({ text: `${running} running ↓`, style: { ...t.task, bold: true } });
+    if (s.facts.side && s.source === "main") facts.push({ text: "ctrl+b side", style: t.accent });
+    const branch = s.facts.branch;
+    if (branch) facts.push({ text: branch, style: t.faint });
+    facts.push({ text: `$${s.facts.costUsd.toFixed(2)}`, style: t.faint });
+    const left = s.status;
+    const leftWidth = stringWidth(stripAnsi(left));
+    // Lowest priority facts go first when the row is too narrow; mode and gauge stay.
+    const keep = Math.min(2, facts.length);
+    while (facts.length > keep) {
+      const w = facts.reduce((sum, fact) => sum + stringWidth(fact.text) + 2, 0);
+      if (w + leftWidth + 4 <= width) break;
+      facts.pop();
+    }
+    const spans = facts.flatMap((fact, i) => [
+      ...(i > 0 ? [this.span("  ", {})] : []),
+      this.span(fact.text, fact.style),
+    ]);
+    const factsWidth = spans.reduce((sum, sp) => sum + stringWidth(sp.text), 0);
+    const factsX = Math.max(2, width - factsWidth - 2);
+    b.pushClip({ x: 2, y, width: Math.max(0, factsX - 3), height: 1 });
+    this.ansi(b, 2, y, left);
+    b.popClip();
+    b.spans(factsX, y, spans);
+  }
+
+  // ── floating windows ──
+
+  private place(w: number, h: number, where: "pane" | "composer" | "status"): Rect {
+    const width = Math.min(w, this.paneRect.width + 1 - 2);
+    const height = Math.max(3, h);
+    if (where === "pane") {
+      const height2 = Math.min(height, Math.max(3, this.paneRect.height - 2));
+      return {
+        x: Math.floor((this.paneRect.width + 1 - width) / 2),
+        y: Math.max(0, Math.floor((this.paneRect.height - height2) / 2)),
+        width,
+        height: height2,
+      };
+    }
+    const bottom =
+      where === "status" ? this.composerRect.y + this.composerRect.height : this.composerRect.y;
+    const height2 = Math.min(height, Math.max(3, bottom));
+    const x =
+      where === "status"
+        ? Math.max(0, this.paneRect.width + 1 - width - 1)
+        : Math.floor((this.paneRect.width + 1 - width) / 2);
+    return { x, y: Math.max(0, bottom - height2), width, height: height2 };
+  }
+
+  private drawMenu(f: Frame, menu: NonNullable<FullscreenFrame["menu"]>): void {
+    const total = this.paneRect.width + 1;
+    const large = menu.kind === "commands" || menu.kind === "picker";
+    const w =
+      menu.kind === "mentions"
+        ? Math.min(72, total - 4)
+        : Math.max(
+            50,
+            Math.min(total - 4, Math.floor(total * (menu.kind === "commands" ? 0.6 : 0.64))),
+          );
+    const detail = menu.items.some((item) => item.detail) ? 1 : 0;
+    // A filterable menu keeps the height it opened with while typing narrows it.
+    const fits = Math.max(4, menu.items.length) + 5 + detail;
+    const page = Math.min(28, this.paneRect.height - 2);
+    const h = menu.filterable ? Math.min(page, Math.max(fits, this.menuHeight ?? 0)) : fits;
+    this.menuHeight = h;
+    const rect = this.place(w, h, large ? "pane" : "composer");
+    this.menuRect = rect;
+    f.float({
+      rect,
+      z: 2,
+      paint: (b, r) => {
+        this.drawMenuBody(b, r, menu);
+        f.region(r, "menu");
+      },
+    });
+  }
+
+  private drawMenuBody(b: ScreenBuffer, r: Rect, menu: NonNullable<FullscreenFrame["menu"]>): void {
+    const t = this.theme;
+    this.frame(b, r, t.frame);
+    const inner = { x: r.x + 2, y: r.y + 1, width: r.width - 4, height: r.height - 2 };
+    const command =
+      menu.kind === "commands" ? "/" : menu.kind === "mentions" ? "@" : (menu.title ?? "");
+    const query =
+      menu.kind === "commands"
+        ? menu.query.replace(/^\//, "")
+        : menu.kind === "mentions"
+          ? menu.query.replace(/^@/, "")
+          : menu.query;
+    const noun = menu.kind === "mentions" ? "file" : menu.kind === "commands" ? "command" : "item";
+    const fact = `${menu.items.length} ${noun}${menu.items.length === 1 ? "" : "s"}`;
+    let x = b.spans(inner.x, inner.y, [
+      this.span(command, { ...t.accent, bold: true }),
+      this.span(query ? ` ${query}` : " ", t.text),
+    ]);
+    if (menu.kind !== "picker" || query)
+      x = b.text(x, inner.y, " ", this.screen.style({ inverse: true }));
+    if (menu.kind !== "picker")
+      b.text(inner.x + inner.width - stringWidth(fact), inner.y, fact, this.screen.style(t.faint));
+    const listTop = inner.y + 2;
+    const listHeight = Math.max(1, inner.height - 4);
+    const items = menu.items;
+    if (menu.selected < this.menuTop) this.menuTop = menu.selected;
+    if (menu.selected >= this.menuTop + listHeight - (items[menu.selected]?.detail ? 1 : 0))
+      this.menuTop = menu.selected - listHeight + 1 + (items[menu.selected]?.detail ? 1 : 0);
+    this.menuTop = Math.max(0, Math.min(this.menuTop, Math.max(0, items.length - listHeight)));
+    if (items.length === 0) b.text(inner.x, listTop, "no matches", this.screen.style(t.faint));
+    const nameWidth = Math.min(
+      items.some((item) => item.description) ? Math.floor(inner.width * 0.4) : inner.width - 8,
+      Math.max(8, ...items.map((item) => stringWidth(item.label) + (item.mark ? 2 : 0))),
+    );
+    let y = listTop;
+    for (let i = this.menuTop; i < items.length && y < listTop + listHeight; i++) {
+      const item = items[i] as SelectItem;
+      this.drawMenuRow(
+        b,
+        { x: r.x + 1, y, width: r.width - 2, height: 1 },
+        item,
+        i === menu.selected,
+        nameWidth,
+      );
+      y++;
+      if (i === menu.selected && item.detail && y < listTop + listHeight) {
+        b.text(
+          inner.x + 2,
+          y,
+          truncateToWidth(item.detail, inner.width - 2),
+          this.screen.style(t.faint),
+        );
+        y++;
+      }
+    }
+    const keys = menu.keys.join(" · ");
+    b.text(
+      inner.x,
+      r.y + r.height - 2,
+      truncateToWidth(keys, inner.width),
+      this.screen.style(t.faint),
+    );
+  }
+
+  private drawMenuRow(
+    b: ScreenBuffer,
+    row: Rect,
+    item: SelectItem,
+    selected: boolean,
+    nameWidth: number,
+  ): void {
+    const t = this.theme;
+    const base = selected ? t.highlight : {};
+    if (selected) b.fill(row, this.screen.style(t.highlight));
+    const x0 = row.x + 1;
+    let x = x0;
+    const on = (style: CellStyle) =>
+      selected ? { ...t.highlight, ...(style.bold ? { bold: true } : {}) } : style;
+    if (item.mark) {
+      x = b.text(x, row.y, item.mark.glyph, this.screen.style(on({})));
+      x = b.text(x, row.y, " ", this.screen.style(base));
+    }
+    const name = truncateToWidth(item.label, Math.max(4, nameWidth - (x - x0)));
+    b.text(
+      x,
+      row.y,
+      name,
+      this.screen.style(on({ bold: !item.muted, ...(item.muted ? t.faint : {}) })),
+    );
+    const tag = item.tag?.text ?? "";
+    const tagWidth = tag ? stringWidth(tag) + 1 : 0;
+    const descX = x0 + nameWidth + 2;
+    const room = row.x + row.width - 1 - tagWidth - descX;
+    if (item.description && room > 4)
+      b.text(
+        descX,
+        row.y,
+        truncateToWidth(item.description, room - 1),
+        this.screen.style(on(t.faint)),
+      );
+    if (tag)
+      b.text(row.x + row.width - 1 - stringWidth(tag), row.y, tag, this.screen.style(on(t.link)));
+  }
+
+  private drawPrompt(f: Frame, prompt: NonNullable<FullscreenFrame["prompt"]>): void {
+    const rect = this.place(
+      Math.min(80, this.paneRect.width - 2),
+      prompt.rows.length + 5,
+      "composer",
+    );
+    f.float({
+      rect,
+      z: 3,
+      paint: (b, r) => {
+        const t = this.theme;
+        this.frame(b, r, t.frame);
+        b.text(
+          r.x + 2,
+          r.y + 1,
+          truncateToWidth(prompt.title, r.width - 4),
+          this.screen.style({ ...t.accent, bold: true }),
+        );
+        prompt.rows.forEach((row, i) => {
+          this.ansi(b, r.x + 2, r.y + 2 + i, row);
+        });
+        b.text(
+          r.x + 2,
+          r.y + r.height - 2,
+          "enter submit · esc cancel",
+          this.screen.style(t.faint),
+        );
+        const caretRow = prompt.rows.findIndex((row) => row.includes(BLOCK_CURSOR_ON));
+        if (caretRow >= 0) {
+          const row = prompt.rows[caretRow] ?? "";
+          f.cursor = {
+            x: r.x + 2 + stringWidth(row.slice(0, row.indexOf(BLOCK_CURSOR_ON))),
+            y: r.y + 2 + caretRow,
+          };
+        }
+        f.region(r, "prompt");
+      },
+    });
+  }
+
+  private drawTasks(f: Frame, panel: string[]): void {
+    // The panel's own rules give way to the float's frame; its tab row becomes the title.
+    const plain = (row: string) => stripAnsi(row).trim();
+    const tabs = panel[0] && plain(panel[0]).startsWith("─") ? panel[0] : undefined;
+    const rows = panel.filter((row, i) => !(i === 0 && tabs) && !/^─*$/.test(plain(row)));
+    const title = tabs ? tabs.replace(/─+/g, "").trim() : "running";
+    const w = Math.min(
+      this.paneRect.width - 2,
+      4 + Math.max(40, ...rows.map((row) => stringWidth(stripAnsi(row).trimEnd()))),
+    );
+    const rect = this.place(w, rows.length + 2, "status");
+    f.float({
+      rect,
+      z: 2,
+      paint: (b, r) => {
+        this.frame(b, r, this.theme.frame, { topLeft: title });
+        b.pushClip({ x: r.x + 1, y: r.y + 1, width: r.width - 2, height: r.height - 2 });
+        rows.forEach((row, i) => {
+          this.ansi(b, r.x + 2, r.y + 1 + i, row);
+        });
+        b.popClip();
+        f.region(r, "tasks");
+      },
+    });
+  }
+
+  private drawWindow(f: Frame, win: NonNullable<FullscreenFrame["window"]>): void {
+    const width = this.paneRect.width + 1;
+    const height = f.buffer.height;
+    const w = Math.floor(width * (win.kind === "shell" ? 0.8 : 0.86));
+    const h = Math.floor(height * (win.kind === "shell" ? 0.75 : 0.85));
+    const rect = this.place(w, h, "pane");
+    f.float({
+      rect,
+      z: 2,
+      paint: (b, r) => {
+        const t = this.theme;
+        this.frame(b, r, t.frame, {
+          topLeft: win.title,
+          ...(win.state ? { topRight: win.state } : {}),
+          bottomLeft: styleText(win.keys, { dim: true }, t.depth),
+        });
+        const draft = win.editor ? Math.max(DRAFT_MIN, Math.min(DRAFT_MAX, win.editor.length)) : 0;
+        const box = win.editor ? draft + 2 : win.note ? 1 : 0;
+        const inner = {
+          x: r.x + 2,
+          y: r.y + 1,
+          width: r.width - 4,
+          height: Math.max(1, r.height - 2 - box),
+        };
+        const max = this.body(b, inner, win.rows, win.scroll);
+        if (win.scroll > max) this.app().setWindowScroll(max);
+        if (win.editor)
+          this.editorBox(
+            f,
+            { x: r.x + 1, y: r.y + r.height - 1 - box, width: r.width - 2, height: box },
+            win.editor,
+            true,
+            { topRight: styleText("message the subagent", { dim: true }, t.depth) },
+          );
+        else if (win.note)
+          b.text(inner.x, r.y + r.height - 2, win.note, this.screen.style(t.faint));
+        f.region(r, "window");
+      },
+    });
+  }
+
+  private drawSide(f: Frame, s: FullscreenFrame): void {
+    const side = s.side;
+    if (!side) return;
+    const width = this.paneRect.width + 1;
+    const w = Math.max(40, Math.floor(width * 0.75));
+    const rect = {
+      x: Math.max(0, width - w - 1),
+      y: 0,
+      width: Math.min(w, width),
+      height: Math.max(10, f.buffer.height - 1),
+    };
+    f.float({
+      rect,
+      z: 1,
+      paint: (b, r) => {
+        const t = this.theme;
+        this.frame(b, r, t.frame, {
+          topLeft: styleText(
+            "side conversation · not saved",
+            { accent: true, bold: true },
+            t.depth,
+          ),
+          bottomLeft: styleText("esc close · ctrl+b back to main", { dim: true }, t.depth),
+        });
+        const draft = Math.max(DRAFT_MIN, Math.min(DRAFT_MAX, s.composer.rows.length));
+        const box = {
+          x: r.x + 1,
+          y: r.y + r.height - draft - 3,
+          width: r.width - 2,
+          height: draft + 2,
+        };
+        const inner = { x: r.x + 1, y: r.y + 1, width: r.width - 2, height: box.y - r.y - 1 };
+        this.sideMax = this.body(b, inner, side.rows, this.sideScroll);
+        this.sideScroll = Math.min(this.sideScroll, this.sideMax);
+        const focused = s.composer.focused && !s.menu && !s.prompt;
+        this.editorBox(f, box, s.composer.rows, focused, {
+          topRight: styleText(`${s.facts.model} · ${s.facts.thinking}`, { dim: !focused }, t.depth),
+        });
+        f.region(r, "side");
+      },
+    });
+  }
+
+  private drawApproval(f: Frame, rows: string[]): void {
+    const width = this.paneRect.width + 1;
+    const w = Math.min(width - 4, Math.max(60, ...rows.map((row) => stringWidth(row) + 4)));
+    const h = Math.min(f.buffer.height - 2, rows.length + 2);
+    const rect = {
+      x: Math.floor((width - w) / 2),
+      y: Math.max(0, Math.floor((f.buffer.height - 1 - h) / 2)),
+      width: w,
+      height: h,
+    };
+    f.float({
+      rect,
+      z: 4,
+      backdrop: true,
+      paint: (b, r) => {
+        this.frame(b, r, this.theme.frame);
+        const inner = { x: r.x + 2, y: r.y + 1, width: r.width - 4, height: r.height - 2 };
+        b.pushClip(inner);
+        rows.slice(0, inner.height).forEach((row, i) => {
+          this.ansi(b, inner.x, inner.y + i, row);
+        });
+        b.popClip();
+        f.region(r, "approval");
+      },
+    });
+  }
+
+  private drawBadge(f: Frame): void {
+    const notice = this.notice && this.notice.until > Date.now() ? this.notice.text : undefined;
+    const s = this.state;
+    const total = (s?.transcript.rows.length ?? 0) + (s?.live.length ?? 0);
+    if (s?.review || s?.welcome || this.view.atBottom) this.leftAt = undefined;
+    else this.leftAt ??= total;
+    const fresh = this.leftAt !== undefined && total > this.leftAt;
+    const text = notice ?? (fresh ? "new output ↓ · ctrl+end" : undefined);
+    if (!text || this.paneRect.height < 2) return;
+    const badge = ` ${text} `;
+    const w = stringWidth(badge);
+    const rect = {
+      x: Math.max(0, this.paneRect.width - w - 1),
+      y: this.paneRect.height - 1,
+      width: w,
+      height: 1,
+    };
+    f.float({
+      rect,
+      z: 5,
+      paint: (b, r) => void b.text(r.x, r.y, badge, this.screen.style(this.theme.badge)),
+    });
+  }
+
+  // ── input ──
+
+  // True when the surface handled the event itself; the rest goes to the app.
+  handleInput(event: InputEvent): boolean {
+    const app = this.app();
+    const s = this.state;
+    if (event.type === "focus") return true;
+    if (event.type === "scroll")
+      return this.wheel(event.direction, event.column - 1, event.row - 1);
+    if (event.type === "mouse") return this.mouse(event);
+    if (event.type !== "key") return false;
+    const k = event.key;
+    const composing = s && (s.mode === "composing" || s.mode === "select") && !s.window && !s.side;
+    if (k.name === "pageup" && composing) return this.scrollPane(-(this.paneRect.height - 2));
+    if (k.name === "pagedown" && composing) return this.scrollPane(this.paneRect.height - 2);
+    if (k.ctrl && k.name === "end" && composing) {
+      this.view.scrollToBottom();
+      this.requestRender();
+      return true;
+    }
+    if (k.ctrl && k.name === "home" && composing) {
+      this.view.scrollToTop();
+      this.requestRender();
+      return true;
+    }
+    if (k.ctrl && (k.name === "up" || k.name === "down") && s && composing)
+      return this.jumpPrompt(s, k.name);
+    if (k.ctrl && k.name === "f" && s?.mode === "composing" && !s.window) {
+      app.handleInput({ type: "key", key: { name: "o", ctrl: true, alt: false, shift: false } });
+      app.handleInput({
+        type: "key",
+        key: { name: "/", ctrl: false, alt: false, shift: false, text: "/" },
+      });
+      this.requestRender();
+      return true;
+    }
+    return false;
+  }
+
+  private scrollPane(rows: number): boolean {
+    this.view.scrollBy(rows);
+    this.requestRender();
+    return true;
+  }
+
+  private jumpPrompt(s: FullscreenFrame, direction: "up" | "down"): boolean {
+    const t = s.transcript;
+    const top = this.view.layout()[0]?.id;
+    const current = top ? t.ids.indexOf(top) : t.ids.length;
+    const target =
+      direction === "up"
+        ? [...t.users].reverse().find((index) => index < current)
+        : t.users.find((index) => index > current);
+    if (target === undefined) {
+      if (direction === "down") this.view.scrollToBottom();
+    } else {
+      const id = t.ids[target];
+      if (id) this.view.scrollTo(id);
+    }
+    this.requestRender();
+    return true;
+  }
+
+  private key(name: string): void {
+    this.app().handleInput({ type: "key", key: { name, ctrl: false, alt: false, shift: false } });
+  }
+
+  private wheel(direction: "up" | "down", x: number, y: number): boolean {
+    const s = this.state;
+    const inMenu = this.menuRect && contains(this.menuRect, x, y);
+    if (s?.menu && inMenu) {
+      this.key(direction);
+      this.requestRender();
+      return true;
+    }
+    // Windows and full-screen review scroll in the app.
+    if (s?.window) return false;
+    if (s?.side) {
+      const step = direction === "up" ? WHEEL_ROWS : -WHEEL_ROWS;
+      this.sideScroll = Math.max(0, Math.min(this.sideMax, this.sideScroll + step));
+      this.requestRender();
+      return true;
+    }
+    if (s?.review) {
+      this.reviewTop = Math.max(
+        0,
+        this.reviewTop + (direction === "up" ? -WHEEL_ROWS : WHEEL_ROWS),
+      );
+      this.requestRender();
+      return true;
+    }
+    return this.scrollPane(direction === "up" ? -WHEEL_ROWS : WHEEL_ROWS);
+  }
+
+  private mouse(event: Extract<InputEvent, { type: "mouse" }>): boolean {
+    const app = this.app();
+    const s = this.state;
+    const x = event.column - 1;
+    const y = event.row - 1;
+    const hit = this.screen.hitTest(x, y);
+    if (event.action === "press" && event.button === "left") {
+      const now = Date.now();
+      const last = this.pressedAt;
+      const count =
+        last && last.x === x && last.y === y && now - last.time < 400 ? last.count + 1 : 1;
+      this.pressedAt = { x, y, time: now, count };
+      if (s?.menu && hit === "menu" && this.menuRect) {
+        this.clickMenu(s.menu, y);
+        return true;
+      }
+      // A click outside a picker closes it; approvals wait for an answer.
+      if (
+        (s?.menu || s?.prompt || s?.tasks) &&
+        hit !== "menu" &&
+        hit !== "prompt" &&
+        hit !== "tasks"
+      ) {
+        this.key("escape");
+        this.requestRender();
+        return true;
+      }
+      if (hit === "composer" && s) {
+        this.placeCaret(s, x, y);
+        return true;
+      }
+      if (hit === "pane") {
+        const point = this.view.pointAt(x, y);
+        if (point) {
+          if (count === 2) this.view.selection = wordAt(this.view, point);
+          else if (count >= 3) this.view.selection = lineAt(this.view, point);
+          else {
+            this.view.selection = { anchor: point, head: point };
+            this.dragging = true;
+          }
+          if (count >= 2) this.copySelection();
+          this.requestRender();
+        }
+        return true;
+      }
+      return hit !== undefined && hit !== "";
+    }
+    if (event.action === "drag" && this.dragging && this.view.selection) {
+      if (y < this.paneRect.y) this.view.scrollBy(-1);
+      if (y >= this.paneRect.y + this.paneRect.height) this.view.scrollBy(1);
+      const point = this.view.pointAt(x, Math.max(0, Math.min(this.paneRect.height - 1, y)));
+      if (point) this.view.selection = { anchor: this.view.selection.anchor, head: point };
+      this.requestRender();
+      return true;
+    }
+    if (event.action === "release" && this.dragging) {
+      this.dragging = false;
+      const sel = this.view.selection;
+      if (sel && samePoint(sel.anchor, sel.head)) {
+        // A click: expand or collapse the item under it.
+        this.view.selection = undefined;
+        const index = s?.transcript.ids.indexOf(sel.anchor.id) ?? -1;
+        if (index >= 0 && app.toggleItem(index, "main")) this.view.reveal(sel.anchor.id);
+      } else this.copySelection();
+      this.requestRender();
+      return true;
+    }
+    return event.action !== "move";
+  }
+
+  private clickMenu(menu: NonNullable<FullscreenFrame["menu"]>, y: number): void {
+    const r = this.menuRect;
+    if (!r) return;
+    const listTop = r.y + 3;
+    let row = listTop;
+    for (let i = this.menuTop; i < menu.items.length; i++) {
+      const rows = i === menu.selected && menu.items[i]?.detail ? 2 : 1;
+      if (y >= row && y < row + rows) {
+        this.app().selectMenuItem(i);
+        this.key("return");
+        this.requestRender();
+        return;
+      }
+      row += rows;
+    }
+  }
+
+  private placeCaret(s: FullscreenFrame, x: number, y: number): void {
+    const editor = this.app().editor;
+    const lines = editor.text.split("\n");
+    // Only a draft whose rows are its lines maps a cell to an offset.
+    if (s.composer.rows.length !== lines.length) return;
+    const caretRow = s.composer.rows.findIndex((row) => row.includes(BLOCK_CURSOR_ON));
+    const inner = this.composerRect.height - 2;
+    const start = Math.max(0, Math.min(lines.length - inner, caretRow - inner + 1));
+    const row = start + (y - this.composerRect.y - 1);
+    if (row < 0 || row >= lines.length) return;
+    const col = x - (this.composerRect.x + 2) - 2;
+    let offset = lines.slice(0, row).reduce((sum, line) => sum + line.length + 1, 0);
+    let width = 0;
+    for (const g of graphemes(lines[row] ?? "")) {
+      const w = graphemeWidth(g);
+      if (width + w > col) break;
+      width += w;
+      offset += g.length;
+    }
+    editor.setOffset(offset);
+    this.requestRender();
+  }
+
+  private copySelection(): void {
+    const text = this.view.selectedText();
+    if (!text) return;
+    this.terminal.write(clipboardSequence(text));
+    this.notice = {
+      text: `copied ${text.length.toLocaleString()} characters`,
+      until: Date.now() + 2_000,
+    };
+    setTimeout(() => this.requestRender(), 2_050);
+  }
+}
+
+function contains(r: Rect, x: number, y: number): boolean {
+  return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+}
+
+function samePoint(a: Point, b: Point): boolean {
+  return a.id === b.id && a.row === b.row && a.col === b.col;
+}
+
+function rowText(view: ScrollView, point: Point): string {
+  const saved = view.selection;
+  view.selection = { anchor: { ...point, col: 0 }, head: { ...point, col: 10_000 } };
+  const text = view.selectedText();
+  view.selection = saved;
+  return text;
+}
+
+function wordAt(view: ScrollView, point: Point): ScrollView["selection"] {
+  const text = rowText(view, point);
+  let col = 0;
+  let start = 0;
+  let end = 0;
+  for (const g of graphemes(text)) {
+    const w = graphemeWidth(g);
+    const word = /\S/.test(g);
+    if (!word) {
+      if (col >= point.col) break;
+      start = col + w;
+    }
+    col += w;
+    end = col;
+  }
+  return { anchor: { ...point, col: start }, head: { ...point, col: Math.max(start, end - 1) } };
+}
+
+function lineAt(view: ScrollView, point: Point): ScrollView["selection"] {
+  const width = stringWidth(rowText(view, point));
+  return { anchor: { ...point, col: 0 }, head: { ...point, col: Math.max(0, width - 1) } };
+}

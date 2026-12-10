@@ -10,8 +10,8 @@ import {
   detectTerminalBackground,
   diffCell,
   diffLinesFromHunks,
-  FrameScreenRenderer,
   FullScreenRenderer,
+  FullscreenSurface,
   formatCwdForFooter,
   formatKeybindings,
   hyperlink,
@@ -307,7 +307,7 @@ export function startNewInteractiveSession(
     App,
     "setModel" | "setThinking" | "handleEvent" | "replaceTranscript" | "banner" | "renderFrame"
   >,
-  renderer: Pick<FullScreenRenderer | FrameScreenRenderer, "clear" | "renderNow">,
+  renderer: { clear(): void; renderNow(frame: RenderFrame): void },
 ): string {
   agent.newSession();
   app.setModel(agent.modelRef, agent.contextWindow);
@@ -412,9 +412,10 @@ export async function runInteractive(
   let app: App;
   const userConfig = await loadUserConfig(undefined, () => {});
   const fullscreen = args.fullscreen ?? userConfig.fullscreen === true;
-  const renderer = fullscreen
-    ? new FrameScreenRenderer(terminal)
-    : new FullScreenRenderer(terminal);
+  // Fullscreen draws from the app itself, so it ignores the inline frames passed to it.
+  const surface = fullscreen ? new FullscreenSurface(terminal, () => app, depth) : undefined;
+  const renderer = surface ?? new FullScreenRenderer(terminal);
+  const renderNow = () => (surface ? surface.renderNow() : renderer.renderNow(app.renderFrame()));
   let stopGitBranch = () => {};
   let exiting = false;
   let activeRun: Promise<void> | undefined;
@@ -1191,7 +1192,7 @@ export async function runInteractive(
   // Provider streams often deliver several deltas in one frame interval; an
   // eager app.renderScreen() here would parse and wrap every discarded state.
   const paint = () => renderer.requestRender(() => app.renderFrame());
-  const paintInput = () => renderer.renderNow(app.renderFrame());
+  const paintInput = renderNow;
   // `render` draws the same rows at another width; pass it for output laid out to the width.
   const commitLines = (
     lines: string[],
@@ -2006,7 +2007,7 @@ export async function runInteractive(
   const stopResize = terminal.onResize(() => {
     app.setSize(terminal.columns, terminal.rows);
     agent.resize(terminal.columns, terminal.rows);
-    renderer.renderNow(app.renderFrame());
+    renderNow();
   });
   agent.resize(terminal.columns, terminal.rows);
 
@@ -2020,7 +2021,7 @@ export async function runInteractive(
   const decoder = new InputDecoder({ mouse: fullscreen });
   // The fullscreen surface takes the wheel, drags and focus changes; the rest is the app's.
   const handleInput = (event: InputEvent) => {
-    if (renderer instanceof FrameScreenRenderer && renderer.handleInput(event)) return;
+    if (surface?.handleInput(event)) return;
     app.handleInput(event);
   };
   process.stdin.setEncoding("utf8");
@@ -2077,9 +2078,9 @@ export async function runInteractive(
     unsubscribe();
     clearInterval(spinnerTimer);
     stopResize();
-    if (renderer instanceof FrameScreenRenderer) {
+    if (surface) {
       // Fullscreen leaves the conversation on the alternate screen: only the hint stays.
-      renderer.finish(sessionResumable ? `${formatResumeHint(agent.sessionId, depth)}\n` : "");
+      surface.finish(sessionResumable ? `${formatResumeHint(agent.sessionId, depth)}\n` : "");
     } else {
       const transcript = app.renderTranscript("main");
       const finalFrame: RenderFrame = {
