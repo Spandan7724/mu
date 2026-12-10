@@ -143,7 +143,7 @@ describe("fullscreen surface", () => {
     const box = lines.findIndex((line) => line.startsWith(" ╭"));
     expect(lines[box]).toContain("fake/fake-1 · ");
     expect(lines[box + 4]).toContain("╰─ ~/code/mu");
-    expect(lines.at(-1)).toContain("ctx 0%");
+    expect(lines.at(-1)).toContain("ctx – of 272k");
     // The caret waits in the composer.
     expect(screen.cursor.y).toBe(box + 1);
   });
@@ -456,8 +456,16 @@ describe("fullscreen surface", () => {
   });
 
   test("the status line shows the context window's size beside its use", () => {
-    const { show } = setup(100, 24);
-    expect(show().at(-1)).toContain("ctx 0% of 272k");
+    const { app, show } = setup(100, 24);
+    // Nothing is measured before the first request: only the window is known.
+    expect(show().at(-1)).toContain("ctx – of 272k");
+    app.handleEvent({
+      type: "usage_updated",
+      sessionTotals: { inputTokens: 0, outputTokens: 0 },
+      contextTokens: 27_200,
+      contextPercent: 0.1,
+    } as unknown as AgentEvent);
+    expect(show().at(-1)).toContain("ctx 10% of 272k");
   });
 
   test("the user's words are in the terminal's own colour, on a band to the row's end", () => {

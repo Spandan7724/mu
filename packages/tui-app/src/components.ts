@@ -65,6 +65,8 @@ export interface FooterData {
   cwd: string;
   model: string;
   contextPercent?: number;
+  // Tokens in the context at the last request; 0 until one is measured.
+  contextTokens?: number;
   contextWindow?: number;
   inputTokens?: number;
   outputTokens?: number;

@@ -26,6 +26,7 @@ import {
   type Terminal,
   terminalBackground,
   truncateToWidth,
+  withoutSoftWrapMarks,
   wrapText,
 } from "@mu-agent/tui";
 import type { App, FullscreenFrame } from "./app.ts";
@@ -201,6 +202,15 @@ interface Point {
 
 // Takes the place of the inline renderer: the CLI calls the same methods, and every
 // paint reads the app directly instead of the inline frame.
+// The selected item's detail, wrapped to the menu: at most three rows.
+function detailRows(item: SelectItem | undefined, width: number): string[] {
+  if (!item?.detail || width < 8) return [];
+  const rows = wrapText(item.detail, width).map(withoutSoftWrapMarks);
+  return rows.length <= 3
+    ? rows
+    : [...rows.slice(0, 2), truncateToWidth(rows.slice(2).join(" "), width)];
+}
+
 export class FullscreenSurface {
   private screen: ScreenRenderer;
   private theme: Theme;
@@ -794,11 +804,15 @@ export class FullscreenSurface {
       facts.push(one(mode.label, tone));
     }
     // A fraction of the window, as the footer reports it.
-    const ctx = s.facts.contextPercent * 100;
+    const measured = s.facts.contextPercent;
+    const ctx = (measured ?? 0) * 100;
     const window = s.facts.contextWindow;
     const size = window ? ` of ${compactTokens(window)}` : "";
     facts.push(
-      one(`ctx ${Math.round(ctx)}%${size}`, ctx >= 80 ? t.err : ctx >= 60 ? t.mutate : t.faint),
+      one(
+        `ctx ${measured === undefined ? "–" : `${Math.round(ctx)}%`}${size}`,
+        ctx >= 80 ? t.err : ctx >= 60 ? t.mutate : t.faint,
+      ),
     );
     const running = s.facts.running.subagents + s.facts.running.shells;
     if (running > 0) facts.push(one(`${running} running ↓`, { ...t.task, bold: true }, "running"));
@@ -883,14 +897,22 @@ export class FullscreenSurface {
       0,
       ...menu.items.map((item) => stringWidth(item.tag?.text ?? "") + 2),
     );
-    const wanted = 6 + groupWidth + nameWidth + 2 + descWidth + tagWidth;
+    const titleWidth = menu.kind === "picker" ? stringWidth(menu.title ?? "") + 16 : 0;
+    // A short detail on one row; a long one over two.
+    const longestDetail = Math.max(0, ...menu.items.map((item) => stringWidth(item.detail ?? "")));
+    const detailWidth = longestDetail <= 100 ? longestDetail : Math.ceil(longestDetail / 2);
+    const wanted = Math.max(
+      6 + groupWidth + nameWidth + 2 + descWidth + tagWidth,
+      titleWidth,
+      detailWidth + 8,
+    );
     const w = previews
       ? total - 4
       : menu.kind === "mentions"
         ? Math.min(72, total - 4)
         : Math.max(50, Math.min(total - 4, Math.max(Math.min(120, wanted), this.menuWidth ?? 0)));
     this.menuWidth = menu.filterable ? w : undefined;
-    const detail = menu.items.some((item) => item.detail) ? 1 : 0;
+    const detail = Math.max(0, ...menu.items.map((item) => detailRows(item, w - 6).length));
     // A filterable menu keeps the height it opened with while typing narrows it.
     // Frame, query, a blank, the list, the row under it (thinking stops or a long
     // description) and the keys.
@@ -935,7 +957,10 @@ export class FullscreenSurface {
     const noun = menu.kind === "mentions" ? "file" : menu.kind === "commands" ? "command" : "item";
     const fact = `${menu.items.length} ${noun}${menu.items.length === 1 ? "" : "s"}`;
     let x = b.spans(inner.x, inner.y, [
-      this.span(command, { ...t.accent, bold: true }),
+      this.span(truncateToWidth(command, Math.max(1, inner.width - 12)), {
+        ...t.accent,
+        bold: true,
+      }),
       this.span(query ? ` ${query}` : " ", t.text),
     ]);
     let caret: { x: number; y: number } | undefined;
@@ -962,8 +987,9 @@ export class FullscreenSurface {
       r = { ...r, width: split };
     }
     if (menu.selected < this.menuTop) this.menuTop = menu.selected;
-    if (menu.selected >= this.menuTop + listHeight - (items[menu.selected]?.detail ? 1 : 0))
-      this.menuTop = menu.selected - listHeight + 1 + (items[menu.selected]?.detail ? 1 : 0);
+    const selectedDetail = detailRows(items[menu.selected], inner.width - 2).length;
+    if (menu.selected >= this.menuTop + listHeight - selectedDetail)
+      this.menuTop = menu.selected - listHeight + 1 + selectedDetail;
     this.menuTop = Math.max(0, Math.min(this.menuTop, Math.max(0, items.length - listHeight)));
     if (items.length === 0) b.text(inner.x, listTop, "no matches", this.screen.style(t.faint));
     // Grouped commands: the group's name heads its first row, in a column of its own.
@@ -1001,14 +1027,12 @@ export class FullscreenSurface {
         nameWidth,
       );
       y++;
-      if (i === menu.selected && item.detail && y < listTop + listHeight) {
-        b.text(
-          inner.x + 2,
-          y,
-          truncateToWidth(item.detail, inner.width - 2),
-          this.screen.style(t.faint),
-        );
-        y++;
+      if (i === menu.selected) {
+        for (const line of detailRows(item, inner.width - 2)) {
+          if (y >= listTop + listHeight) break;
+          b.text(inner.x + 2, y, line, this.screen.style(t.faint));
+          y++;
+        }
       }
     }
     const levels = items[menu.selected]?.levels;
@@ -1060,7 +1084,7 @@ export class FullscreenSurface {
       if (y >= r.y + r.height) break;
       const style = turn.who === "you" ? { ...t.user, bold: true } : { ...t.accent, bold: true };
       b.text(r.x, y, turn.who, this.screen.style(style));
-      for (const line of wrapText(turn.text, Math.max(10, r.width - 5))) {
+      for (const line of wrapText(turn.text, Math.max(10, r.width - 5)).map(withoutSoftWrapMarks)) {
         if (y >= r.y + r.height) break;
         b.text(r.x + 5, y, line, this.screen.style(t.text));
         y++;
@@ -1575,7 +1599,7 @@ export class FullscreenSurface {
     const listTop = r.y + 3;
     let row = listTop;
     for (let i = this.menuTop; i < menu.items.length; i++) {
-      const rows = i === menu.selected && menu.items[i]?.detail ? 2 : 1;
+      const rows = 1 + (i === menu.selected ? detailRows(menu.items[i], r.width - 6).length : 0);
       if (y >= row && y < row + rows) {
         this.app().selectMenuItem(i);
         this.key("return");

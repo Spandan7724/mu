@@ -166,7 +166,7 @@ export interface FullscreenFrame {
     // Files this session has changed, once known.
     changes?: { files: number; added: number; removed: number } | undefined;
     // A fraction of the window (0–1), as usage events report it.
-    contextPercent: number;
+    contextPercent: number | undefined;
     contextWindow: number;
     costUsd: number;
     running: { subagents: number; shells: number };
@@ -880,6 +880,7 @@ export class App {
       cwd: this.main.footerData.cwd,
       model,
       contextPercent: 0,
+      contextTokens: 0,
       contextWindow,
       inputTokens: 0,
       outputTokens: 0,
@@ -929,6 +930,7 @@ export class App {
       ...this.footerData,
       model,
       contextPercent: 0,
+      contextTokens: 0,
       ...(contextWindow !== undefined ? { contextWindow } : {}),
     };
     this.eventView = previous;
@@ -1412,6 +1414,7 @@ export class App {
         this.footerData = {
           ...this.footerData,
           contextPercent: event.contextPercent,
+          contextTokens: event.contextTokens,
           inputTokens: event.sessionTotals.inputTokens,
           outputTokens: event.sessionTotals.outputTokens,
           costUsd: event.sessionTotals.costUsd ?? 0,
@@ -1932,7 +1935,9 @@ export class App {
         cwd: footerData.cwd,
         branch: footerData.status,
         changes: this.changes,
-        contextPercent: footerData.contextPercent ?? 0,
+        // Undefined until a request measures it: the window alone is known.
+        contextPercent:
+          (footerData.contextTokens ?? 0) > 0 ? (footerData.contextPercent ?? 0) : undefined,
         contextWindow: footerData.contextWindow ?? 0,
         costUsd: footerData.costUsd ?? 0,
         running: this.runningCounts(),
@@ -4821,6 +4826,10 @@ export class App {
         return;
       }
       case "backspace": {
+        if (key.alt || key.ctrl) {
+          this.editor.deleteWordBefore();
+          return;
+        }
         const before = this.editor.textBeforeCursor;
         const marker = [...this.images.keys()].find((known) => before.endsWith(known));
         if (marker) this.editor.spliceBeforeCursor(this.editor.offset - marker.length, "");
@@ -4841,9 +4850,13 @@ export class App {
           this.options.callbacks.onDetach();
           return;
         }
-        this.editor.move("left");
+        if (key.ctrl || key.alt) this.editor.moveWord("left");
+        else this.editor.move("left");
         return;
       case "right":
+        if (key.ctrl || key.alt) this.editor.moveWord("right");
+        else this.editor.move("right");
+        return;
       case "home":
       case "end":
         this.editor.move(key.name);
@@ -4852,6 +4865,19 @@ export class App {
         this.editor.insert(" ");
         return;
       default:
+        if (key.ctrl && !key.alt) {
+          // Readline's line edits.
+          if (key.name === "u") this.editor.deleteToLineStart();
+          else if (key.name === "k") this.editor.deleteToLineEnd();
+          else if (key.name === "w") this.editor.deleteWordBefore();
+          else if (key.name === "a") this.editor.move("home");
+          else if (key.name === "e") this.editor.move("end");
+          return;
+        }
+        if (key.alt && (key.name === "b" || key.name === "f")) {
+          this.editor.moveWord(key.name === "b" ? "left" : "right");
+          return;
+        }
         if (key.alt || key.ctrl) return;
         if (key.text) {
           this.editor.insert(key.text);

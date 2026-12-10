@@ -1107,6 +1107,11 @@ const ROLE_HELP: Record<SubagentKind, string[]> = {
   recall: ["Past sessions, not current files. Must say “Ask Recall about X.”"],
 };
 
+// How to ask for a subagent role, in the user's words.
+export function subagentRoleHelp(kind: SubagentKind): readonly string[] {
+  return ROLE_HELP[kind];
+}
+
 export interface SubagentRoutesStyle {
   heading?: string;
   name?: (kind: SubagentKind, text: string) => string;

@@ -161,7 +161,7 @@ export type {
   MarkdownCommandRun,
 } from "./markdown-commands.ts";
 export { loadMarkdownCommands, parseMarkdownCommand, toCommand } from "./markdown-commands.ts";
-export type { McpExtensionOptions } from "./mcp.ts";
+export type { McpAction, McpCommandData, McpExtensionOptions } from "./mcp.ts";
 export { mcpExtension } from "./mcp.ts";
 
 export type {

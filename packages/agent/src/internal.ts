@@ -46,4 +46,4 @@ export {
   structuredOutputTool,
 } from "./structured-output.ts";
 export type { SubagentRoutesStyle } from "./subagents.ts";
-export { formatSubagentRoutes, subagentThinking } from "./subagents.ts";
+export { formatSubagentRoutes, subagentRoleHelp, subagentThinking } from "./subagents.ts";

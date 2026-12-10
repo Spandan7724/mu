@@ -65,6 +65,14 @@ function nextGraphemeOffset(line: string, offset: number): number {
   return line.length;
 }
 
+// Where the word ending at or before `col` starts: spaces, then non-spaces.
+function wordStart(line: string, col: number): number {
+  let start = col;
+  while (start > 0 && /\s/.test(line[start - 1] ?? "")) start--;
+  while (start > 0 && !/\s/.test(line[start - 1] ?? "")) start--;
+  return start;
+}
+
 // Multi-line editor with history. Paste never submits — that is the decoder's
 // job, but the editor must accept embedded newlines without treating them as
 // a submit either.
@@ -188,6 +196,55 @@ export class Editor {
       this.lines.splice(this.row, 1);
       this.row -= 1;
     }
+  }
+
+  // Readline's line edits: what is cut stays within the cursor's line.
+  deleteToLineStart(): void {
+    if (this.col === 0) return this.backspace();
+    this.historyIndex = this.history.length;
+    const line = this.lines[this.row] ?? "";
+    this.lines[this.row] = line.slice(this.col);
+    this.col = 0;
+  }
+
+  deleteToLineEnd(): void {
+    const line = this.lines[this.row] ?? "";
+    if (this.col === line.length) {
+      // At the end of a line, the line break goes, joining the next line.
+      if (this.row < this.lines.length - 1) {
+        this.historyIndex = this.history.length;
+        this.lines[this.row] = line + (this.lines[this.row + 1] ?? "");
+        this.lines.splice(this.row + 1, 1);
+      }
+      return;
+    }
+    this.historyIndex = this.history.length;
+    this.lines[this.row] = line.slice(0, this.col);
+  }
+
+  // The word before the cursor and the spaces after it, as readline's ctrl+w.
+  deleteWordBefore(): void {
+    if (this.col === 0) return this.backspace();
+    this.historyIndex = this.history.length;
+    const line = this.lines[this.row] ?? "";
+    const start = wordStart(line, this.col);
+    this.lines[this.row] = line.slice(0, start) + line.slice(this.col);
+    this.col = start;
+  }
+
+  moveWord(direction: "left" | "right"): void {
+    this.historyIndex = this.history.length;
+    const line = this.lines[this.row] ?? "";
+    if (direction === "left") {
+      if (this.col === 0) return this.move("left");
+      this.col = wordStart(line, this.col);
+      return;
+    }
+    if (this.col === line.length) return this.move("right");
+    let col = this.col;
+    while (col < line.length && /\s/.test(line[col] ?? "")) col++;
+    while (col < line.length && !/\s/.test(line[col] ?? "")) col++;
+    this.col = col;
   }
 
   move(direction: "left" | "right" | "up" | "down" | "home" | "end"): void {

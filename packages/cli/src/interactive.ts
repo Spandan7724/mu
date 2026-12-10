@@ -46,6 +46,8 @@ import {
   loadImageFile,
   loadMarkdownCommands,
   type MarkdownCommandRun,
+  type McpAction,
+  type McpCommandData,
   type ModelInfo,
   type PermissionMode,
   type ProfileSideAccess,
@@ -69,6 +71,7 @@ import {
   formatSubagentRoutes,
   prepareImage,
   providerConfig,
+  subagentRoleHelp,
   subagentThinking,
   thinkingEffort,
   usageDelta,
@@ -1621,6 +1624,44 @@ export async function runInteractive(
     app.openPicker(picker);
   }
 
+  // Fullscreen /mcp: a server, then what to do with it; the outcome prints as /mcp's does.
+  const MCP_ACTIONS: Record<McpAction, string> = {
+    approve: "trust this project's server and let it start",
+    reconnect: "connect now and fetch its tools",
+    disable: "stop it and keep it off (saved in your config)",
+    enable: "turn it back on (saved in your config)",
+  };
+  function openMcpServers(servers: McpCommandData["servers"], selected?: string): void {
+    app.openPicker({
+      title: "MCP servers · enter for actions",
+      filterable: servers.length > 8,
+      ...(selected ? { selected } : {}),
+      items: servers.map((server) => ({
+        label: server.name,
+        value: server.name,
+        description: `${server.status} · ${server.tools}`,
+        detail: server.error ? `${server.where} · error: ${server.error}` : server.where,
+        ...(server.status === "disabled" ? { muted: true } : {}),
+      })),
+      onChoose: (name) => {
+        const server = servers.find((candidate) => candidate.name === name);
+        if (!server || server.actions.length === 0) return;
+        app.openPicker({
+          title: `${name} · ${server.status}`,
+          items: server.actions.map((action) => ({
+            label: action,
+            value: action,
+            description: MCP_ACTIONS[action],
+          })),
+          onChoose: (action) => void runCommand(`/mcp ${action} ${name}`),
+          onBack: () => openMcpServers(servers, name),
+        });
+        paint();
+      },
+    });
+    paint();
+  }
+
   // /subagents opens this under its listing: role, then model, then reasoning. Routing
   // reads the saved choice on every call, so nothing else needs to be told. Choices are
   // the coding profile's own; other profiles keep their default routing.
@@ -1631,11 +1672,14 @@ export async function runInteractive(
     if (specialists.length === 0) return;
     const anySet = Object.keys(readSubagentPins(pinProfile)).length > 0;
     app.openPicker({
-      title: "change a subagent's model · esc close",
+      title: surface
+        ? "subagents · ask mu for them in plain language · enter changes the model"
+        : "change a subagent's model · esc close",
       items: [
         ...specialists.map((route) => ({
           label: route.kind,
           value: route.kind,
+          ...(surface ? { detail: subagentRoleHelp(route.kind).join(" ") } : {}),
           description: [
             route.model,
             route.thinkingLevel,
@@ -2074,6 +2118,7 @@ export async function runInteractive(
       | MarkdownCommandRun
       | SubagentsCommandData
       | SkillsCommandData
+      | McpCommandData
       | undefined;
     if (data?.kind === "checkpoint") {
       if (data.action === "undo" && data.prompt !== undefined) {
@@ -2081,6 +2126,12 @@ export async function runInteractive(
       } else if (data.action === "redo") {
         app.editor.setText("");
       }
+      // Fullscreen draws the conversation as the session now has it: an undone
+      // exchange leaves the view, a redone one comes back.
+      if (surface && source === "main")
+        app.replaceTranscript(agent.session.messagesAt(), app.banner(), (width) =>
+          app.banner(width),
+        );
       const render = (width: number) => renderCheckpointCommand(data, width, depth);
       commitLines(render(terminal.columns), source, render);
       refreshChanges();
@@ -2163,8 +2214,11 @@ export async function runInteractive(
       // Standalone compaction reports its durable boundary through AgentEvent;
       // avoid printing the same outcome twice in the interactive transcript.
     } else if (data?.kind === "subagents") {
-      commitLines(formatSubagentsOutput(data, depth), source);
+      // Fullscreen's picker carries each role's help; inline prints it above the picker.
+      if (!surface) commitLines(formatSubagentsOutput(data, depth), source);
       openSubagentRoles(data.routes, source);
+    } else if (data?.kind === "mcp" && surface && data.servers.length > 0) {
+      openMcpServers(data.servers);
     } else if (data?.kind === "skills" && data.skills.length > 0) {
       openSkillStates(data.skills, source);
     } else if (result.message && surface && parsed?.name === "instructions") {

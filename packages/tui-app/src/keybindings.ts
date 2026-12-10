@@ -45,6 +45,10 @@ export const KEYBINDING_GROUPS: KeybindingGroup[] = [
         description: "insert a newline, on terminals that report the modifier",
       },
       { keys: "\\ then enter", description: "insert a newline — works on every terminal" },
+      { keys: "ctrl+u · ctrl+k", description: "delete to the start · end of the line" },
+      { keys: "ctrl+w · alt+backspace", description: "delete the word before the cursor" },
+      { keys: "ctrl+a · ctrl+e", description: "move to the start · end of the line" },
+      { keys: "alt+← · alt+→", description: "move a word back · forward (ctrl+← → too)" },
       {
         keys: "tab",
         description:
@@ -107,6 +111,10 @@ export const FULLSCREEN_KEYBINDING_GROUPS: KeybindingGroup[] = [
         description: "a new line (ctrl+enter and alt+enter too, where the terminal reports them)",
       },
       { keys: "\\ enter", description: "a new line on every terminal" },
+      { keys: "ctrl+u · ctrl+k", description: "cut to the line's start · to its end" },
+      { keys: "ctrl+w · alt+⌫", description: "cut the word before the cursor" },
+      { keys: "ctrl+a · ctrl+e", description: "the line's start · its end" },
+      { keys: "alt+← alt+→", description: "a word back · forward (ctrl too)" },
       { keys: "alt+↑", description: "edit the most recently queued message" },
       { keys: "/", description: "the command palette, at the start of a line" },
       { keys: "@", description: "mention a file" },

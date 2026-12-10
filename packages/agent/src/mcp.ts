@@ -161,6 +161,22 @@ interface ServerState {
   error?: string | undefined;
 }
 
+export type McpAction = "approve" | "enable" | "disable" | "reconnect";
+
+// /mcp's listing as data, for a view that lets the user pick a server and an action.
+export interface McpCommandData {
+  kind: "mcp";
+  servers: {
+    name: string;
+    status: string;
+    tools: string;
+    where: string;
+    error?: string;
+    // What /mcp <action> <name> can do for this server now.
+    actions: McpAction[];
+  }[];
+}
+
 export interface McpExtensionOptions {
   // How the application introduces itself to servers.
   client: { name: string; version: string };
@@ -554,6 +570,26 @@ export function mcpExtension(options: McpExtensionOptions): Extension {
     return lines.join("\n");
   };
 
+  const commandData = (): McpCommandData => ({
+    kind: "mcp",
+    servers: [...states.values()].map((state) => {
+      const { spec } = state;
+      const line = statusLine(state);
+      const actions: McpAction[] = [];
+      if (spec.scope === "project" && needsApproval(spec)) actions.push("approve");
+      if (spec.enabled && !needsApproval(spec)) actions.push("reconnect");
+      if (options.userFile) actions.push(spec.enabled ? "disable" : "enable");
+      return {
+        name: spec.name,
+        status: line.status,
+        tools: line.tools,
+        where: line.where,
+        ...(line.error && line.status === "failed" ? { error: line.error } : {}),
+        actions,
+      };
+    }),
+  });
+
   const runCommand = async (ctx: CommandContext) => {
     const [action = "", name = ""] = ctx.args.trim().split(/\s+/);
     if (!action) return report();
@@ -653,7 +689,11 @@ export function mcpExtension(options: McpExtensionOptions): Extension {
       api.registerCommand({
         name: "mcp",
         description: "List MCP servers; approve, enable, disable or reconnect one",
-        run: async (ctx) => ({ handled: true, message: await runCommand(ctx) }),
+        run: async (ctx) => ({
+          handled: true,
+          message: await runCommand(ctx),
+          ...(ctx.args.trim() ? {} : { data: commandData() }),
+        }),
       });
 
       if (![...states.values()].some((state) => state.spec.exposure === "open")) return;
