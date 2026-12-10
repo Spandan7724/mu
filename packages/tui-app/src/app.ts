@@ -148,8 +148,6 @@ export interface FullscreenFrame {
     // Indexes of the user's turns, for jumping between prompts.
     users: readonly number[];
   };
-  // In review: the selectable rows (live work included) and the selected row.
-  review?: { rows: string[]; selected: number };
   live: string[];
   composer: {
     // Editor rows without the margin; the caret is the software cursor in them.
@@ -1753,25 +1751,6 @@ export class App {
   }
 
   private fullscreenParts(sizes: FullscreenSizes, depth: ColorDepth): FullscreenFrame {
-    const search = this.activitySearch;
-    let review: FullscreenFrame["review"];
-    if (this.mode === "activity") {
-      if (
-        search &&
-        !search.editing &&
-        (search.transcriptVersion !== this.transcriptVersion || search.width !== this.options.width)
-      )
-        this.refreshActivitySearch(search);
-      const match = search && !search.editing ? search.matches[search.matchIndex] : undefined;
-      const rows =
-        search && match
-          ? search.rows.map((line, index) =>
-              index === match.row ? this.highlightSearchMatch(line, match) : line,
-            )
-          : this.reviewRows(Math.max(6, (this.options.height ?? 24) - 12));
-      const pointer = styleText(GLYPHS.pointer, { accent: true, bold: true }, depth);
-      review = { rows, selected: match?.row ?? rows.findIndex((line) => line.includes(pointer)) };
-    }
     // The pane always shows the main conversation; a side one floats over it.
     let side: FullscreenFrame["side"];
     if (this.activeSource === "side" && this.side && this.mode !== "activity")
@@ -1813,29 +1792,22 @@ export class App {
 
     const editorWidth = composerContentWidth(this.options.width) + MARGIN.length;
     const strip = (line: string) => (line.startsWith(MARGIN) ? line.slice(MARGIN.length) : line);
-    const searching = this.mode === "activity" && search?.showing;
-    const composerRows = searching
-      ? search.editor.render(editorWidth, depth, search.editing, {
-          marker: styleText("/", { accent: true, bold: true }, depth),
-        })
-      : this.editor.render(
-          editorWidth,
-          depth,
-          this.mode === "composing" || this.mode === "select" || this.mode === "mention",
-          this.isShellMode
-            ? {
-                marker: styleText("$", { toolExec: true, bold: true }, depth),
-                firstLineHiddenPrefix: 1,
-              }
-            : {},
-        );
-    const title = searching
-      ? "search transcript"
-      : this.isShellMode
-        ? "shell"
-        : this.activeSource === "side"
-          ? "side conversation · not saved"
-          : undefined;
+    const composerRows = this.editor.render(
+      editorWidth,
+      depth,
+      this.mode === "composing" || this.mode === "select" || this.mode === "mention",
+      this.isShellMode
+        ? {
+            marker: styleText("$", { toolExec: true, bold: true }, depth),
+            firstLineHiddenPrefix: 1,
+          }
+        : {},
+    );
+    const title = this.isShellMode
+      ? "shell"
+      : this.activeSource === "side"
+        ? "side conversation · not saved"
+        : undefined;
 
     let menu: FullscreenFrame["menu"];
     if (this.mode === "select" || this.mode === "mention") {
@@ -1946,17 +1918,12 @@ export class App {
       source: this.activeSource,
       welcome,
       transcript: { rows, starts, ids, users },
-      ...(review ? { review } : {}),
       live,
       composer: {
         rows: composerRows.map(strip),
         ...(title ? { title } : {}),
-        empty: !searching && this.editor.text.length === 0,
-        focused:
-          !this.itemWindow &&
-          this.mode !== "approval" &&
-          this.mode !== "tasks" &&
-          (this.mode !== "activity" || search?.editing === true),
+        empty: this.editor.text.length === 0,
+        focused: !this.itemWindow && this.mode !== "approval" && this.mode !== "tasks",
       },
       status,
       facts: {
@@ -4342,6 +4309,8 @@ export class App {
   }
 
   private openActivity(): void {
+    // Fullscreen finds and opens in the pane itself (ctrl+f, ctrl+o).
+    if (this.options.fullscreen) return;
     // Review's own order: a running background call sits at its `started` row.
     const previous = this.mode;
     this.mode = "activity";

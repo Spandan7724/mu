@@ -231,7 +231,6 @@ export class FullscreenSurface {
       }
     | undefined;
   private sideMax = 0;
-  private reviewTop = 0;
   private dragging = false;
   private pressedAt: { x: number; y: number; time: number; count: number } | undefined;
   private notice: { text: string; until: number } | undefined;
@@ -388,8 +387,7 @@ export class FullscreenSurface {
     this.composerRect = { x: 1, y: boxY, width: Math.max(10, width - 2), height: boxHeight };
     this.paneRect = { x: 0, y: 0, width: Math.max(1, width - 1), height: Math.max(1, heldY) };
 
-    if (s.welcome && !s.review) this.drawWelcome(b, this.paneRect);
-    else if (s.review) this.drawReview(f, s.review);
+    if (s.welcome) this.drawWelcome(b, this.paneRect);
     else {
       this.drawPane(f, s);
       if (this.find) this.drawMatches(f, s);
@@ -651,22 +649,6 @@ export class FullscreenSurface {
     }
   }
 
-  private drawReview(f: Frame, review: { rows: string[]; selected: number }): void {
-    const h = this.paneRect.height;
-    const max = Math.max(0, review.rows.length - h);
-    if (review.selected >= 0) {
-      if (review.selected < this.reviewTop) this.reviewTop = review.selected;
-      if (review.selected >= this.reviewTop + h) this.reviewTop = review.selected - h + 1;
-    }
-    this.reviewTop = Math.max(0, Math.min(max, this.reviewTop));
-    const rows = review.rows.slice(this.reviewTop, this.reviewTop + h);
-    rows.forEach((row, y) => {
-      this.ansi(f.buffer, 0, y, row);
-    });
-    f.region(this.paneRect, "review");
-    this.drawScrollbar(f.buffer, { total: review.rows.length, top: this.reviewTop, height: h });
-  }
-
   private drawWelcome(b: ScreenBuffer, rect: Rect): void {
     const y = Math.max(0, Math.floor(rect.height / 2) - 3);
     const accent = this.screen.style({ ...this.theme.accent, bold: true });
@@ -680,8 +662,8 @@ export class FullscreenSurface {
       this.span(" files   ", t.faint),
       this.span("!", { ...t.mutate, bold: true }),
       this.span(" shell   ", t.faint),
-      this.span("ctrl+o", { ...t.task, bold: true }),
-      this.span(" review", t.faint),
+      this.span("ctrl+f", { ...t.task, bold: true }),
+      this.span(" find", t.faint),
     ];
     const w = hints.reduce((sum, h) => sum + stringWidth(h.text), 0);
     b.spans(Math.max(0, Math.floor((rect.width - w) / 2)), y + 4, hints);
@@ -1359,7 +1341,7 @@ export class FullscreenSurface {
     const notice = this.notice && this.notice.until > Date.now() ? this.notice.text : undefined;
     const s = this.state;
     const total = (s?.transcript.rows.length ?? 0) + (s?.live.length ?? 0);
-    if (s?.review || s?.welcome || this.view.atBottom) this.leftAt = undefined;
+    if (s?.welcome || this.view.atBottom) this.leftAt = undefined;
     else this.leftAt ??= total;
     const fresh = this.leftAt !== undefined && total > this.leftAt;
     const text = notice ?? (fresh ? "new output ↓ · ctrl+end" : undefined);
@@ -1494,15 +1476,6 @@ export class FullscreenSurface {
       const step =
         direction === "up" ? wheelRows(this.paneRect.height) : -wheelRows(this.paneRect.height);
       this.sideScroll = Math.max(0, Math.min(this.sideMax, this.sideScroll + step));
-      this.requestRender();
-      return true;
-    }
-    if (s?.review) {
-      this.reviewTop = Math.max(
-        0,
-        this.reviewTop +
-          (direction === "up" ? -wheelRows(this.paneRect.height) : wheelRows(this.paneRect.height)),
-      );
       this.requestRender();
       return true;
     }
