@@ -14,6 +14,7 @@ import {
   type Rect,
   type ScreenBuffer,
   ScreenRenderer,
+  type ScrollItem,
   ScrollView,
   type SelectItem,
   scrollbarThumb,
@@ -134,6 +135,8 @@ export class FullscreenSurface {
   private menuTop = 0;
   private menuHeight: number | undefined;
   private sideScroll = 0;
+  private live: readonly string[] = [];
+  private paneItems: { rows: readonly string[]; count: number } | undefined;
   private info:
     | {
         title: string;
@@ -185,6 +188,7 @@ export class FullscreenSurface {
   clear(): void {
     this.cancel();
     this.view = new ScrollView();
+    this.paneItems = undefined;
     this.screen.invalidate();
   }
 
@@ -285,16 +289,27 @@ export class FullscreenSurface {
 
   private drawPane(f: Frame, s: FullscreenFrame): void {
     const t = s.transcript;
-    const version = this.version(t.rows);
-    const items = t.ids.map((id, i) => {
-      const start = t.starts[i] ?? 0;
-      const end = t.starts[i + 1] ?? t.rows.length;
-      return { id, version, render: () => t.rows.slice(start, end) };
-    });
-    const live = s.live;
-    if (live.length > 0)
-      items.push({ id: "live", version: this.version(live), render: () => live });
-    this.view.setItems(items);
+    // The item list changes only with the transcript; the live rows are one item at the
+    // end that reads them as they are now.
+    this.live = s.live;
+    if (this.paneItems?.rows !== t.rows || this.paneItems.count !== t.ids.length) {
+      const version = this.version(t.rows);
+      const items: ScrollItem[] = t.ids.map((id, i) => {
+        const start = t.starts[i] ?? 0;
+        const end = t.starts[i + 1] ?? t.rows.length;
+        return { id, version, estimate: end - start, render: () => t.rows.slice(start, end) };
+      });
+      const surface = this;
+      items.push({
+        id: "live",
+        get version() {
+          return surface.version(surface.live);
+        },
+        render: () => surface.live,
+      });
+      this.paneItems = { rows: t.rows, count: t.ids.length };
+      this.view.setItems(items);
+    }
     this.view.paint(f.buffer, this.paneRect, this.screen.ansi);
     f.region(this.paneRect, "pane");
     this.drawScrollbar(f.buffer, this.view.metrics());

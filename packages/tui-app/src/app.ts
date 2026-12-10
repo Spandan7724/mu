@@ -1752,10 +1752,24 @@ export class App {
     const rows = paneShown ? this.transcriptRows() : [];
     const entries = this.transcriptCache?.entries ?? [];
     const starts = paneShown ? entries.map((entry) => entry.start) : [];
-    const ids = paneShown ? this.transcript.map((item) => this.itemId(item)) : [];
-    const users = paneShown
-      ? this.transcript.flatMap((item, index) => (item.kind === "user" ? [index] : []))
-      : [];
+    let index = this.itemIndex;
+    if (
+      paneShown &&
+      (index?.transcript !== this.transcript ||
+        index.version !== this.transcriptVersion ||
+        index.length !== this.transcript.length)
+    ) {
+      index = {
+        transcript: this.transcript,
+        version: this.transcriptVersion,
+        length: this.transcript.length,
+        ids: this.transcript.map((item) => this.itemId(item)),
+        users: this.transcript.flatMap((item, i) => (item.kind === "user" ? [i] : [])),
+      };
+      this.itemIndex = index;
+    }
+    const ids = paneShown && index ? index.ids : [];
+    const users = paneShown && index ? index.users : [];
     const live = paneShown ? this.liveRows() : [];
     const welcome =
       !this.running &&
@@ -2006,6 +2020,15 @@ export class App {
   }
 
   private itemIds = new WeakMap<TranscriptItem, string>();
+  private itemIndex:
+    | {
+        transcript: readonly TranscriptItem[];
+        version: number;
+        length: number;
+        ids: string[];
+        users: number[];
+      }
+    | undefined;
   private nextItemId = 0;
 
   private itemId(item: TranscriptItem): string {
