@@ -1057,6 +1057,19 @@ describe("components", () => {
     ]);
   });
 
+  test("markdown takes the whole closing citation list whatever separates it", () => {
+    const moved = (text: string) => visible(renderMarkdown(text, 80, "none"));
+    for (const separator of [", ", " · ", "; ", " | ", " — ", " and ", " "]) {
+      expect(moved(`Claim. \`a/x.ts:1\`${separator}\`b/y.ts:2\`${separator}\`a/x.ts:9\``)).toEqual([
+        "Claim.",
+        "↳ a/x.ts:1, :9 · b/y.ts:2",
+      ]);
+    }
+    expect(moved("Claim (`a/x.ts:1` · `b/y.ts:2`).")).toEqual(["Claim.", "↳ a/x.ts:1 · b/y.ts:2"]);
+    expect(moved("Run `bun test` · `a/x.ts:1`")).toEqual(["Run bun test", "↳ a/x.ts:1"]);
+    expect(moved("`a/x.ts:1` · `b/y.ts:2`")).toEqual(["a/x.ts:1 · b/y.ts:2"]);
+  });
+
   test("markdown leaves code that only ends a paragraph alone", () => {
     expect(visible(renderMarkdown("Install it with `bun add zod`", 80, "none"))).toEqual([
       "Install it with bun add zod",

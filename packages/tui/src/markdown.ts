@@ -28,24 +28,54 @@ const INLINE_PATTERNS = [
 
 // A `path:line` code span is evidence for a claim, not part of it.
 const CITATION = /^[\w@.~/-]*[\w-]\.\w+:\d+(?:[-–]\d+)?(?::\d+)?$/;
-const CITATION_SPAN = /`([^`\s]+)`/g;
-const TRAILING_CITATIONS = /\s*\(?((?:`[^`\s]+`\s*,?\s*)+)\)?(\.?)\s*$/;
+// Models list citations with whatever separator they like: commas, `·`, `;`, `|`, dashes, "and".
+const SEPARATOR_CHARACTERS = ",;·•|/&–—";
+const DANGLING_SEPARATOR = /\s*(?:[,;·•|/&–—]|\band)\s*$/;
+
+// Where the separator before `end` starts, if one stands there (whitespace alone counts).
+function separatorStart(text: string, end: number): number {
+  let at = end;
+  while (at > 0 && /\s/.test(text[at - 1] ?? "")) at--;
+  if (SEPARATOR_CHARACTERS.includes(text[at - 1] ?? "\u0000")) at--;
+  else if (text.slice(Math.max(0, at - 4), at) === " and") at -= 3;
+  while (at > 0 && /\s/.test(text[at - 1] ?? "")) at--;
+  return at;
+}
 
 // Splits the citations ending a paragraph or item from its text, grouped per file in
-// first-cited order: `a.ts:1, :9 · b.ts:4`.
+// first-cited order: `a.ts:1, :9 · b.ts:4`. Scans back from the end, so a long paragraph
+// costs one pass however many code spans it holds.
 function splitCitations(text: string): { body: string; citations?: string } {
-  const run = TRAILING_CITATIONS.exec(text);
-  if (!run || run.index === 0) return { body: text };
-  const spans = [...(run[1] ?? "").matchAll(CITATION_SPAN)].map((match) => match[1] ?? "");
-  if (spans.length === 0 || !spans.every((span) => CITATION.test(span))) return { body: text };
+  let end = text.trimEnd().length;
+  const stop = text[end - 1] === ".";
+  if (stop) end--;
+  const close = text[end - 1] === ")" || text[end - 1] === "]" ? text[end - 1] : undefined;
+  if (close) end--;
+  const spans: string[] = [];
+  let start = end;
+  for (let at = end; text[at - 1] === "`"; ) {
+    const open = text.lastIndexOf("`", at - 2);
+    const span = text.slice(open + 1, at - 1);
+    if (open < 0 || !CITATION.test(span)) break;
+    spans.unshift(span);
+    start = open;
+    at = separatorStart(text, open);
+  }
+  if (spans.length === 0) return { body: text };
+  let before = text.slice(0, start).trimEnd();
+  if (close) {
+    if (!before.endsWith(close === ")" ? "(" : "[")) return { body: text };
+    before = before.slice(0, -1);
+  }
+  let body = before.replace(DANGLING_SEPARATOR, "").trimEnd();
+  if (!body) return { body: text };
   const files = new Map<string, string[]>();
   for (const span of spans) {
     const at = span.search(/:\d/);
     const file = span.slice(0, at);
     files.set(file, [...(files.get(file) ?? []), span.slice(at + 1)]);
   }
-  let body = text.slice(0, run.index);
-  if (run[2] && !/[.!?:;]$/.test(body)) body += ".";
+  if (stop && !/[.!?:;]$/.test(body)) body += ".";
   return {
     body,
     citations: [...files].map(([file, lines]) => `${file}:${lines.join(", :")}`).join(" · "),
