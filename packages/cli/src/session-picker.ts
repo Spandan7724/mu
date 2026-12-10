@@ -6,6 +6,48 @@ export interface ResumePickerItem {
   label: string;
   value: string;
   description?: string;
+  // The latest exchange: the last prompt and the reply after it.
+  preview?: { who: string; text: string }[];
+}
+
+const PREVIEW_CHARS = 1_200;
+
+function messageText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter((block): block is { type: "text"; text: string } => block?.type === "text")
+    .map((block) => block.text)
+    .join("\n")
+    .trim();
+}
+
+export function sessionPreview(
+  tree: SessionTree | undefined,
+): { who: string; text: string }[] | undefined {
+  const path = tree?.activePath() ?? [];
+  const messages = path.flatMap((entry) => (entry.type === "message" ? [entry.message] : []));
+  let lastUser = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message?.role === "user" && messageText(message.content)) {
+      lastUser = i;
+      break;
+    }
+  }
+  if (lastUser === -1) return undefined;
+  const reply = messages
+    .slice(lastUser + 1)
+    .filter((message) => message.role === "assistant")
+    .map((message) => messageText(message.content))
+    .filter(Boolean)
+    .at(-1);
+  const clip = (text: string) =>
+    text.length > PREVIEW_CHARS ? `${text.slice(0, PREVIEW_CHARS)}…` : text;
+  return [
+    { who: "you", text: clip(messageText(messages[lastUser]?.content)) },
+    ...(reply ? [{ who: "mu", text: clip(reply) }] : []),
+  ];
 }
 
 interface DatedResumePickerItem {
@@ -57,10 +99,14 @@ export async function resumePickerItems(
       try {
         const tree = await store.load(sessionId);
         return {
-          item: {
-            label: sessionPickerLabel(tree, sessionId),
-            value: sessionId,
-          },
+          item: (() => {
+            const preview = sessionPreview(tree);
+            return {
+              label: sessionPickerLabel(tree, sessionId),
+              value: sessionId,
+              ...(preview ? { preview } : {}),
+            };
+          })(),
           createdAt: sessionCreatedAt(tree),
           position,
           ...(tree?.header?.forkedFrom ? { forkedFrom: tree.header.forkedFrom.sessionId } : {}),

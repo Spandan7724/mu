@@ -337,6 +337,9 @@ export interface SelectItem {
   detail?: string;
   // Dim label when not selected (an item that is switched off).
   muted?: boolean;
+  // Text about the selected item that a surface with room shows beside the list
+  // (the fullscreen /resume shows a session's latest exchange): who spoke and what.
+  preview?: readonly { who: string; text: string }[];
 }
 
 export class SelectList {

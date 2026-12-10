@@ -21,6 +21,7 @@ import {
   type Terminal,
   terminalBackground,
   truncateToWidth,
+  wrapText,
 } from "@mu-agent/tui";
 import type { App, FullscreenFrame } from "./app.ts";
 import { type ColorDepth, paletteName, type RGB, stripAnsi, styleText } from "./style.ts";
@@ -541,8 +542,11 @@ export class FullscreenSurface {
   private drawMenu(f: Frame, menu: NonNullable<FullscreenFrame["menu"]>): void {
     const total = this.paneRect.width + 1;
     const large = menu.kind === "commands" || menu.kind === "picker";
-    const w =
-      menu.kind === "mentions"
+    // A menu with previews (/resume) is large: nearly the whole screen.
+    const previews = menu.items.some((item) => item.preview);
+    const w = previews
+      ? total - 4
+      : menu.kind === "mentions"
         ? Math.min(72, total - 4)
         : Math.max(
             50,
@@ -552,7 +556,11 @@ export class FullscreenSurface {
     // A filterable menu keeps the height it opened with while typing narrows it.
     const fits = Math.max(4, menu.items.length) + 5 + detail;
     const page = Math.min(28, this.paneRect.height - 2);
-    const h = menu.filterable ? Math.min(page, Math.max(fits, this.menuHeight ?? 0)) : fits;
+    const h = previews
+      ? this.paneRect.height - 2
+      : menu.filterable
+        ? Math.min(page, Math.max(fits, this.menuHeight ?? 0))
+        : fits;
     this.menuHeight = h;
     const rect = this.place(w, h, large ? "pane" : "composer");
     this.menuRect = rect;
@@ -566,7 +574,12 @@ export class FullscreenSurface {
     });
   }
 
-  private drawMenuBody(b: ScreenBuffer, r: Rect, menu: NonNullable<FullscreenFrame["menu"]>): void {
+  private drawMenuBody(
+    b: ScreenBuffer,
+    rect: Rect,
+    menu: NonNullable<FullscreenFrame["menu"]>,
+  ): void {
+    let r = rect;
     const t = this.theme;
     this.frame(b, r, t.frame);
     const inner = { x: r.x + 2, y: r.y + 1, width: r.width - 4, height: r.height - 2 };
@@ -591,6 +604,19 @@ export class FullscreenSurface {
     const listTop = inner.y + 2;
     const listHeight = Math.max(1, inner.height - 4);
     const items = menu.items;
+    // With room, the selected item's preview takes the right part of the menu.
+    const preview = items[menu.selected]?.preview;
+    if (preview && r.width >= 100) {
+      const split = Math.floor(r.width * 0.45);
+      const divider = this.screen.style(t.faint);
+      for (let y = listTop; y < listTop + listHeight; y++) b.text(r.x + split, y, "│", divider);
+      this.drawPreview(
+        b,
+        { x: r.x + split + 2, y: listTop, width: r.width - split - 4, height: listHeight },
+        preview,
+      );
+      r = { ...r, width: split };
+    }
     if (menu.selected < this.menuTop) this.menuTop = menu.selected;
     if (menu.selected >= this.menuTop + listHeight - (items[menu.selected]?.detail ? 1 : 0))
       this.menuTop = menu.selected - listHeight + 1 + (items[menu.selected]?.detail ? 1 : 0);
@@ -628,6 +654,26 @@ export class FullscreenSurface {
       truncateToWidth(keys, inner.width),
       this.screen.style(t.faint),
     );
+  }
+
+  private drawPreview(
+    b: ScreenBuffer,
+    r: Rect,
+    preview: readonly { who: string; text: string }[],
+  ): void {
+    const t = this.theme;
+    let y = r.y;
+    for (const turn of preview) {
+      if (y >= r.y + r.height) break;
+      const style = turn.who === "you" ? { ...t.user, bold: true } : { ...t.accent, bold: true };
+      b.text(r.x, y, turn.who, this.screen.style(style));
+      for (const line of wrapText(turn.text, Math.max(10, r.width - 5))) {
+        if (y >= r.y + r.height) break;
+        b.text(r.x + 5, y, line, this.screen.style(t.text));
+        y++;
+      }
+      y++;
+    }
   }
 
   private drawMenuRow(

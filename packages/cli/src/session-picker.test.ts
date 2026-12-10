@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { MemorySessionStore, SESSION_VERSION, SessionTree, userMessage } from "@mu-agent/core";
-import { normalizeSessionTitle, resumePickerItems, sessionPickerLabel } from "./session-picker.ts";
+import {
+  normalizeSessionTitle,
+  resumePickerItems,
+  sessionPickerLabel,
+  sessionPreview,
+} from "./session-picker.ts";
 
 function session(
   id: string,
@@ -18,6 +23,10 @@ function session(
   if (firstPrompt !== undefined) tree.appendMessage(userMessage(firstPrompt));
   return tree;
 }
+
+// The listing tests compare labels and order; previews have their own tests.
+const withoutPreview = (items: { preview?: unknown }[]) =>
+  items.map(({ preview: _preview, ...item }) => item);
 
 describe("resume picker labels", () => {
   test("normalizes entered titles", () => {
@@ -55,7 +64,7 @@ describe("resume picker labels", () => {
     await store.save("session-a", session("session-a", "same prompt"));
     await store.save("session-b", session("session-b", "same prompt"));
 
-    expect(await resumePickerItems(store)).toEqual([
+    expect(withoutPreview(await resumePickerItems(store))).toEqual([
       { label: "same prompt", value: "session-a" },
       { label: "same prompt", value: "session-b" },
     ]);
@@ -96,7 +105,7 @@ describe("resume picker labels", () => {
     });
     await store.save("orphan", orphan);
 
-    expect(await resumePickerItems(store)).toEqual([
+    expect(withoutPreview(await resumePickerItems(store))).toEqual([
       { label: "orphan", value: "orphan", description: "forked from deleted" },
       { label: "explain ts", value: "child", description: "forked from explain js" },
       { label: "explain js", value: "parent" },
@@ -112,5 +121,28 @@ describe("resume picker labels", () => {
     });
 
     expect(items).toEqual([{ label: "broken-session", value: "broken-session" }]);
+  });
+});
+
+describe("resume preview", () => {
+  test("shows the last prompt and the reply after it", () => {
+    const tree = session("session-a", "first prompt");
+    tree.appendMessage(userMessage("latest prompt"));
+    tree.appendMessage({
+      role: "assistant",
+      content: [{ type: "text", text: "the answer" }],
+      model: "fake/fake-1",
+      usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      stopReason: "end",
+      timestamp: 1,
+    });
+    expect(sessionPreview(tree)).toEqual([
+      { who: "you", text: "latest prompt" },
+      { who: "mu", text: "the answer" },
+    ]);
+  });
+
+  test("has nothing without a prompt", () => {
+    expect(sessionPreview(session("session-a"))).toBeUndefined();
   });
 });
