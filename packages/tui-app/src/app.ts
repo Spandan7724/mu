@@ -9,7 +9,6 @@ import type {
   AgentMessage,
   AssistantMessage,
   CheckpointDiffFile,
-  CompactionProgress,
   PermissionModeTone,
   PermissionRequest,
   ToolResultMessage,
@@ -58,6 +57,27 @@ import {
   SelectList,
   Spinner,
 } from "./components.ts";
+import {
+  type ActivityTool,
+  appendTaskOutput,
+  backgroundSubagentDetails,
+  backgroundTaskDetails,
+  type ConversationState,
+  conversationState,
+  firstStringArg,
+  hasAssistantDisplay,
+  hasAssistantText,
+  isSubagentTool,
+  LIVE_TOOL_OUTPUT_LINES,
+  LIVE_TOOL_TAIL_LINES,
+  type LiveSubagent,
+  type LiveTask,
+  LiveToolOutput,
+  type PendingInput,
+  type PendingTool,
+  SUBAGENT_TOOL_NAMES,
+  type TranscriptItem,
+} from "./conversation.ts";
 import {
   type ActivityKind,
   diffLineCounts,
@@ -196,23 +216,6 @@ export interface AppOptions {
   registry?: RendererRegistry;
 }
 
-interface LiveTask {
-  taskId: string;
-  command: string;
-  startedAt: number;
-  tail: string[];
-  partial: string;
-  retainedChars: number;
-  omittedLines: number;
-  omittedChars: number;
-  exit?: Extract<AgentEvent, { type: "task_exited" }>;
-}
-
-interface PendingInput {
-  kind: QueuedInputKind;
-  text: string;
-}
-
 function taskOutputLines(task: LiveTask): string[] {
   const lines = [...task.tail, ...(task.partial.length > 0 ? [task.partial] : [])];
   if (task.omittedLines === 0 && task.omittedChars === 0) return lines;
@@ -249,38 +252,6 @@ function expandedTaskOutputLines(task: LiveTask): string[] {
   ];
 }
 
-// A bash result describing a task it just spawned, rather than a command it ran
-// to completion. `exitCode` is what separates the two.
-function backgroundTaskDetails(details: unknown): { taskId: string } | undefined {
-  if (typeof details !== "object" || details === null) return undefined;
-  const record = details as { background?: unknown; taskId?: unknown; exitCode?: unknown };
-  if (record.background !== true || typeof record.taskId !== "string") return undefined;
-  return record.exitCode === undefined ? { taskId: record.taskId } : undefined;
-}
-
-function firstStringArg(args: unknown, keys: string[]): string | undefined {
-  if (typeof args !== "object" || args === null) return undefined;
-  for (const key of keys) {
-    const value = (args as Record<string, unknown>)[key];
-    if (typeof value === "string" && value.trim()) return value;
-  }
-  return undefined;
-}
-
-function backgroundSubagentDetails(details: unknown): { subagentId: string } | undefined {
-  if (typeof details !== "object" || details === null) return undefined;
-  const record = details as { type?: unknown; subagentId?: unknown };
-  return record.type === "subagent-background" && typeof record.subagentId === "string"
-    ? { subagentId: record.subagentId }
-    : undefined;
-}
-
-interface LiveSubagent {
-  startedAt: number;
-  progress?: SubagentProgressState;
-  ended?: Extract<AgentEvent, { type: "subagent_ended" }>;
-}
-
 // A subagent's or a background shell's own screen, opened from the panel.
 interface ItemWindow {
   kind: "subagent" | "shell";
@@ -297,15 +268,6 @@ interface ItemWindow {
 }
 
 const IMAGE_MARKER = /\[image \d+ · \d+×\d+\]/g;
-// Guardrails against a runaway process, independent of core's much tighter
-// model-facing token budget. Both dimensions matter: a line count alone still
-// permits a small number of enormous lines to exhaust the TUI.
-const TASK_RETAINED_LINES = 50_000;
-const TASK_RETAINED_CHARS = 5_000_000;
-const TASK_RETAINED_LINE_CHARS = 10_000;
-const TASK_PARTIAL_CHARS = 2_000;
-const LIVE_TOOL_OUTPUT_LINES = 50;
-const LIVE_TOOL_TAIL_LINES = 4;
 const REVIEW_WHEEL_ROWS = 3;
 // An opened unfinished item in review leaves this many rows of the screen to
 // the rows above it, so its header stays in view as it grows.
@@ -315,39 +277,6 @@ export const BACKGROUND_HINT_MS = 5_000;
 const PENDING_INPUT_ROWS = 3;
 const STALL_HINT_MS = 45_000;
 
-function appendTaskOutput(task: LiveTask, chunk: string): void {
-  const parts = `${task.partial}${chunk}`.split(/\r\n|\n|\r/);
-  task.partial = parts.pop() ?? "";
-  if (task.partial.length > TASK_PARTIAL_CHARS) {
-    task.omittedChars += task.partial.length - TASK_PARTIAL_CHARS;
-    task.partial = `…${task.partial.slice(-(TASK_PARTIAL_CHARS - 1))}`;
-  }
-  for (const part of parts) {
-    if (part.length <= TASK_RETAINED_LINE_CHARS) {
-      task.tail.push(part);
-      task.retainedChars += part.length;
-      continue;
-    }
-    task.omittedChars += part.length - TASK_RETAINED_LINE_CHARS;
-    const retained = `…${part.slice(-(TASK_RETAINED_LINE_CHARS - 1))}`;
-    task.tail.push(retained);
-    task.retainedChars += retained.length;
-  }
-  let dropped = Math.max(0, task.tail.length - TASK_RETAINED_LINES);
-  let retainedChars = task.retainedChars;
-  for (let index = 0; index < dropped; index++) {
-    retainedChars -= task.tail[index]?.length ?? 0;
-  }
-  while (dropped < task.tail.length && retainedChars + task.partial.length > TASK_RETAINED_CHARS) {
-    retainedChars -= task.tail[dropped]?.length ?? 0;
-    dropped++;
-  }
-  if (dropped > 0) {
-    task.tail.splice(0, dropped);
-    task.retainedChars = retainedChars;
-    task.omittedLines += dropped;
-  }
-}
 const MIN_STREAMING_PREVIEW_CHARS = 8_000;
 const MAX_STREAMING_PREVIEW_CHARS = 16_000;
 const STREAMING_VIEWPORTS = 2;
@@ -403,98 +332,6 @@ function openFenceAtEnd(text: string): MarkdownFence | undefined {
   return open;
 }
 
-class LiveToolOutput {
-  private lines: string[] = [];
-  private partial = "";
-  private omitted = 0;
-  private afterCarriageReturn = false;
-
-  append(chunk: string): void {
-    for (const char of chunk) {
-      if (char === "\n" && this.afterCarriageReturn) {
-        this.afterCarriageReturn = false;
-        continue;
-      }
-      if (char === "\n" || char === "\r") {
-        this.finishLine();
-        this.afterCarriageReturn = char === "\r";
-        continue;
-      }
-      this.afterCarriageReturn = false;
-      this.partial += char;
-      if (this.partial.length > TASK_PARTIAL_CHARS) {
-        this.partial = `…${this.partial.slice(-(TASK_PARTIAL_CHARS - 1))}`;
-      }
-    }
-  }
-
-  display(maxLines: number): string[] {
-    const retained = [...this.lines, ...(this.partial.length > 0 ? [this.partial] : [])];
-    const total = this.omitted + retained.length;
-    if (total <= maxLines) return retained;
-    const visibleCount = Math.max(1, maxLines - 1);
-    const visible = retained.slice(-visibleCount);
-    const hidden = total - visible.length;
-    return [`… ${hidden} earlier lines · ctrl+o to expand`, ...visible];
-  }
-
-  // The newest non-blank lines, the first row giving way to a count of the lines above
-  // once there are more; nothing until output exists.
-  tail(rows: number): string[] | undefined {
-    const retained = [...this.lines, this.partial];
-    if (this.omitted === 0 && this.lines.length === 0 && this.partial === "") return undefined;
-    const found: number[] = [];
-    for (let index = retained.length - 1; index >= 0 && found.length <= rows; index--) {
-      if ((retained[index] ?? "").trim().length > 0) found.push(index);
-    }
-    if (found.length <= rows && this.omitted === 0) {
-      return found.reverse().map((index) => retained[index] ?? "");
-    }
-    const shown = found.slice(0, rows - 1).reverse();
-    const hidden = this.omitted + (shown[0] ?? retained.length);
-    return [
-      `… ${hidden} earlier lines · ctrl+o to expand`,
-      ...shown.map((index) => retained[index] ?? ""),
-    ];
-  }
-
-  private finishLine(): void {
-    this.lines.push(this.partial);
-    this.partial = "";
-    if (this.lines.length > LIVE_TOOL_OUTPUT_LINES) {
-      const removed = this.lines.length - LIVE_TOOL_OUTPUT_LINES;
-      this.lines.splice(0, removed);
-      this.omitted += removed;
-    }
-  }
-}
-
-type PendingTool = Omit<ToolRenderInfo, "expanded"> & {
-  id: string;
-  expanded: boolean;
-  output: LiveToolOutput;
-  startedAt?: number;
-  // A backgrounded command's tool call returns the moment the process spawns,
-  // but the row it owns stays live until the task itself exits, so its output
-  // lands under the command that produced it instead of floating on its own.
-  taskId?: string;
-  // The same for a subagent started with run_in_background.
-  subagentId?: string;
-  // The agent can move this running call to the background.
-  backgroundable?: boolean;
-  // The call's result, held while a call before it in the same batch still runs.
-  settled?: ToolResultMessage;
-};
-interface ActivityTool {
-  id: string;
-  info: ToolRenderInfo;
-  expanded: boolean;
-  // A thinking-only turn that came between this call and the previous one in
-  // its group, kept here so it does not split the group.
-  thinking?: AssistantMessage;
-  rendered?: { width: number; expanded: boolean; lines: string[] };
-}
-
 type ActivityNode =
   | { id: string; item: TranscriptItem; tool?: ActivityTool; thinking?: number }
   | { id: string; pending: PendingTool }
@@ -520,43 +357,6 @@ interface ActivitySearch {
   matchIndex: number;
   transcriptVersion: number;
   width: number;
-}
-
-type TranscriptItem =
-  // `tool` spaces the lines like a one-row tool, so consecutive ones sit together.
-  // `owner` is the background call a `started` row stands for: in review, while it
-  // runs, the row is that call's selectable row.
-  | { kind: "lines"; lines: string[]; tool?: boolean; owner?: string }
-  | { kind: "user"; text: string; pending?: boolean; steered?: boolean; note?: string }
-  | {
-      kind: "assistant";
-      message: AssistantMessage;
-      // Content indexes of the thinking blocks opened in review.
-      openThinking?: Set<number> | undefined;
-      // Thinking blocks with more to show than their row, at this width.
-      expandable?: { width: number; indexes: Set<number> } | undefined;
-      rendered?: { width: number; lines: string[] } | undefined;
-    }
-  | {
-      kind: "tool";
-      id: string;
-      info: ToolRenderInfo;
-      expanded: boolean;
-      rendered?: { width: number; expanded: boolean; superseded: boolean; lines: string[] };
-    }
-  | {
-      kind: "activity";
-      id: string;
-      activityKind: ActivityKind;
-      group?: string;
-      tools: ActivityTool[];
-      expanded: boolean;
-    };
-
-const SUBAGENT_TOOL_NAMES = new Set(["task", "search", "recall", "counsel"]);
-
-function isSubagentTool(item: TranscriptItem | undefined): boolean {
-  return item?.kind === "tool" && SUBAGENT_TOOL_NAMES.has(item.info.toolName);
 }
 
 // One spacing rule for history, the live region and the seam between them, so a
@@ -612,18 +412,6 @@ function assistantSpacing(
   return { first, last: kinds.at(-1) ?? "speech", rows };
 }
 
-function hasAssistantText(message: AssistantMessage): boolean {
-  return message.content.some((block) => block.type === "text" && block.text.trim().length > 0);
-}
-
-function hasAssistantDisplay(message: AssistantMessage): boolean {
-  return message.content.some(
-    (block) =>
-      (block.type === "thinking" && block.thinking.trim().length > 0) ||
-      (block.type === "text" && block.text.trim().length > 0),
-  );
-}
-
 function webSearchDetail(event: Extract<AgentEvent, { type: "web_search_end" }>): string {
   const action = event.search.action;
   if (action?.type === "search") return action.query ?? action.queries?.join(", ") ?? "web";
@@ -636,29 +424,12 @@ function webSearchDetail(event: Extract<AgentEvent, { type: "web_search_end" }>)
   return "web";
 }
 
-interface ConversationView {
+// The inline view's per-conversation state: the model plus the editor and the
+// caches its row layout keeps.
+interface ConversationView extends ConversationState {
   editor: Editor;
-  running: boolean;
-  // The newest completed tool of the current run, and what the agent is waiting
-  // for from the user if that tool handed the turn over.
-  lastTool: ToolRenderInfo | undefined;
-  awaitingUser: string | undefined;
-  runStartedAt: number;
-  compacting: boolean;
-  compactionStage: "clearing-tool-output" | "summarizing" | "installing" | undefined;
-  compactionProgress: CompactionProgress | undefined;
-  compactionWaitingSince: number;
   // Eased on spinner ticks so repaints for other reasons do not speed it up.
   compactionPercent: number;
-  // When the model call in flight last produced anything (or began), so a
-  // stalled stream can say how long it has been silent.
-  modelQuietSince: number | undefined;
-  // Background results the agent holds for the user's next message after a stop.
-  heldNotices: number;
-  pendingTools: Map<string, PendingTool>;
-  pendingInputs: PendingInput[];
-  transcript: TranscriptItem[];
-  transcriptVersion: number;
   transcriptCache:
     | {
         version: number;
@@ -692,11 +463,6 @@ interface ConversationView {
   selectableDirtyFrom: number | undefined;
   // How many rows an opened unfinished item may show in review.
   reviewBodyRows: number;
-  streaming: string | undefined;
-  // Thinking of the message still streaming, shown as it will be once committed.
-  streamingThinking: { index: number; text: string }[];
-  // Content indexes of that thinking opened in review; they stay open on commit.
-  openLiveThinking: Set<number>;
   streamingCache:
     | {
         text: string;
@@ -705,11 +471,6 @@ interface ConversationView {
         rows: string[];
       }
     | undefined;
-  lastError: string | undefined;
-  footerData: FooterData;
-  thinkingLevel: string;
-  thinkingLevels: string[];
-  permissionMode: { label: string; tone?: PermissionModeTone | undefined } | undefined;
   activitySelection: string | undefined;
   activitySearch: ActivitySearch | undefined;
 }
@@ -719,36 +480,15 @@ function conversationView(
   thinkingLevels: readonly string[],
 ): ConversationView {
   return {
+    ...conversationState(footerData, thinkingLevels),
     editor: new Editor(),
-    running: false,
-    lastTool: undefined,
-    awaitingUser: undefined,
-    runStartedAt: 0,
-    compacting: false,
-    compactionStage: undefined,
-    compactionProgress: undefined,
-    compactionWaitingSince: 0,
     compactionPercent: 0,
-    modelQuietSince: undefined,
-    heldNotices: 0,
-    pendingTools: new Map(),
-    pendingInputs: [],
-    transcript: [],
-    transcriptVersion: 0,
     transcriptCache: undefined,
     transcriptDirtyFrom: undefined,
     selectableCache: undefined,
     selectableDirtyFrom: undefined,
     reviewBodyRows: 0,
-    streaming: undefined,
-    streamingThinking: [],
-    openLiveThinking: new Set(),
     streamingCache: undefined,
-    lastError: undefined,
-    footerData,
-    thinkingLevel: thinkingLevels[0] ?? "off",
-    thinkingLevels: [...thinkingLevels],
-    permissionMode: undefined,
     activitySelection: undefined,
     activitySearch: undefined,
   };
