@@ -647,7 +647,22 @@ export class FullscreenSurface {
         y++;
       }
     }
-    const keys = menu.keys.join(" · ");
+    const levels = items[menu.selected]?.levels;
+    if (levels) {
+      // The selected model's thinking levels as stops; only the chosen one is marked.
+      const stops: { text: string; style: number }[] = [this.span("thinking  ", t.faint)];
+      for (const option of levels.options) {
+        const chosen = option === levels.chosen;
+        stops.push(
+          this.span(chosen ? "● " : "○ ", chosen ? t.accent : t.faint),
+          this.span(`${option}  `, chosen ? { ...t.accent, bold: true } : t.faint),
+        );
+      }
+      b.spans(inner.x, r.y + r.height - 3, stops);
+    }
+    const keys = (levels ? ["↑↓ model", "←→ thinking", "enter use", "esc close"] : menu.keys).join(
+      " · ",
+    );
     b.text(
       inner.x,
       r.y + r.height - 2,
@@ -978,6 +993,14 @@ export class FullscreenSurface {
       return true;
     }
     const composing = s && (s.mode === "composing" || s.mode === "select") && !s.window && !s.side;
+    const levels = s?.menu?.items[s.menu.selected]?.levels;
+    if (levels && (k.name === "left" || k.name === "right") && !k.ctrl && !k.alt) {
+      const index = levels.options.indexOf(levels.chosen);
+      const next = levels.options[index + (k.name === "right" ? 1 : -1)];
+      if (next) levels.choose(next);
+      this.requestRender();
+      return true;
+    }
     if (k.name === "pageup" && composing) return this.scrollPane(-(this.paneRect.height - 2));
     if (k.name === "pagedown" && composing) return this.scrollPane(this.paneRect.height - 2);
     if (k.ctrl && k.name === "end" && composing) {

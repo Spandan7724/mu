@@ -340,6 +340,9 @@ export interface SelectItem {
   // Text about the selected item that a surface with room shows beside the list
   // (the fullscreen /resume shows a session's latest exchange): who spoke and what.
   preview?: readonly { who: string; text: string }[];
+  // Levels the item offers (a model's thinking), for a surface that lets ←→ pick one
+  // in the list: the fullscreen /model draws them as stops under it.
+  levels?: { options: readonly string[]; chosen: string; choose(level: string): void };
 }
 
 export class SelectList {

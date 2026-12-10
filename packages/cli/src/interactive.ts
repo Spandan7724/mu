@@ -20,6 +20,7 @@ import {
   nodeBackgroundProbeIo,
   type PickerRequest,
   type RenderFrame,
+  type SelectItem,
   type Style,
   setTerminalBackground,
   styleText,
@@ -703,12 +704,33 @@ export async function runInteractive(
           }),
           target.modelRef,
         );
-      const rows = (items: ModelPickerItem[]) =>
-        items.map((item) =>
-          item.label === target.modelRef
-            ? modelListRow(item, target.thinking, true)
-            : modelListRow(item, pickerLevel(item, config.thinking?.[item.label]), false),
-        );
+      // Fullscreen picks the level in the list (←→ over stops); inline asks after.
+      const chosenLevels = new Map<string, string>();
+      let listPicker: PickerRequest | undefined;
+      const levelOf = (item: ModelPickerItem) =>
+        chosenLevels.get(item.label) ??
+        (item.label === target.modelRef
+          ? target.thinking
+          : pickerLevel(item, config.thinking?.[item.label]));
+      const rows = (items: ModelPickerItem[]): SelectItem[] =>
+        items.map((item) => {
+          const row = modelListRow(item, levelOf(item), item.label === target.modelRef);
+          const options = item.thinkingLevels ?? [];
+          if (!surface || options.length < 2) return row;
+          return {
+            ...row,
+            levels: {
+              options,
+              chosen: levelOf(item) ?? options[0] ?? "",
+              choose: (level: string) => {
+                chosenLevels.set(item.label, level);
+                if (listPicker)
+                  app.updatePicker(listPicker, { title: listPicker.title, items: rows(items) });
+                paint();
+              },
+            },
+          };
+        });
       const title = (count: number, suffix: string) =>
         `select a model · ${count} available${suffix}`;
 
@@ -773,7 +795,11 @@ export async function runInteractive(
       };
       const choose = (label: string) => {
         const item = items.find((candidate) => candidate.label === label);
-        if (item?.thinkingLevels) openLevels(item);
+        const level = item && surface && item.thinkingLevels ? levelOf(item) : undefined;
+        if (item && level) {
+          if (label !== target.modelRef) void switchModel(label, level);
+          else if (level !== target.thinking) void applyThinking(level as ThinkingLevel, source);
+        } else if (item?.thinkingLevels) openLevels(item);
         else if (label !== target.modelRef) void switchModel(label, undefined);
       };
       const openList = (selected?: string): PickerRequest => {
@@ -786,6 +812,7 @@ export async function runInteractive(
           onBack: () => app.openCommandMenu(),
         };
         app.openPicker(picker);
+        listPicker = picker;
         return picker;
       };
 
