@@ -1,7 +1,8 @@
 import type { AnsiCache } from "./screen-ansi.ts";
 import type { Rect, ScreenBuffer } from "./screen-buffer.ts";
 import { stripAnsi } from "./style.ts";
-import { graphemes, graphemeWidth } from "./width.ts";
+import { graphemes, graphemeWidth, stringWidth } from "./width.ts";
+import { SOFT_WRAP, SOFT_WRAP_SPACE } from "./wrap.ts";
 
 // An item in a scroll view. Its rows depend on the width; `version` changes whenever they
 // may have changed, so cached rows are reused only while it holds.
@@ -260,20 +261,52 @@ export class ScrollView {
     const from = this.indexById.get(range.from.id);
     const to = this.indexById.get(range.to.id);
     if (from === undefined || to === undefined) return "";
-    const out: string[] = [];
+    let out = "";
+    let started = false;
+    // A row a wrap broke joins the next one again (a space where the break took one).
+    let join: string | undefined;
     for (let index = from; index <= to; index++) {
       const lines = this.rows(index);
       const first = index === from ? range.from.row : 0;
       const last = index === to ? range.to.row : lines.length - 1;
       for (let row = first; row <= last && row < lines.length; row++) {
-        const plain = stripAnsi(lines[row] ?? "");
+        const line = lines[row] ?? "";
+        const plain = stripAnsi(line);
         const start = index === from && row === range.from.row ? range.from.col : 0;
         const end =
           index === to && row === range.to.row ? range.to.col + 1 : Number.POSITIVE_INFINITY;
-        out.push(sliceColumns(plain, start, end).trimEnd());
+        const piece = sliceColumns(plain, start, end).trimEnd();
+        if (join !== undefined) out += join + piece.trimStart();
+        else out += (started ? "\n" : "") + piece;
+        started = true;
+        join = line.includes(SOFT_WRAP_SPACE) ? " " : line.includes(SOFT_WRAP) ? "" : undefined;
       }
+      join = undefined;
     }
-    return out.join("\n");
+    return out;
+  }
+
+  // The rows of the wrapped line around a point, from its first character to its last
+  // (no leading indent), for a triple click.
+  lineAround(point: ContentPoint): { anchor: ContentPoint; head: ContentPoint } | undefined {
+    const index = this.indexById.get(point.id);
+    if (index === undefined) return undefined;
+    const lines = this.rows(index);
+    const wrapped = (row: number) => {
+      const line = lines[row] ?? "";
+      return line.includes(SOFT_WRAP_SPACE) || line.includes(SOFT_WRAP);
+    };
+    let first = point.row;
+    while (first > 0 && wrapped(first - 1)) first--;
+    let last = point.row;
+    while (last < lines.length - 1 && wrapped(last)) last++;
+    const head = stripAnsi(lines[first] ?? "");
+    const tail = stripAnsi(lines[last] ?? "").trimEnd();
+    const indent = stringWidth(head) - stringWidth(head.trimStart());
+    return {
+      anchor: { id: point.id, row: first, col: indent },
+      head: { id: point.id, row: last, col: Math.max(0, stringWidth(tail) - 1) },
+    };
   }
 }
 

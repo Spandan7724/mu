@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { AgentEvent } from "@mu-agent/core";
-import { HeadlessTerminal, type InputEvent, Terminal } from "@mu-agent/tui";
+import { HeadlessTerminal, type InputEvent, setSoftWrapMarks, Terminal } from "@mu-agent/tui";
 import { App } from "./app.ts";
 import { FullscreenSurface } from "./fullscreen.ts";
 import { codingRenderers, RendererRegistry, subagentRenderers } from "./index.ts";
@@ -8,6 +8,7 @@ import { codingRenderers, RendererRegistry, subagentRenderers } from "./index.ts
 const started: Terminal[] = [];
 afterEach(() => {
   for (const terminal of started.splice(0)) terminal.restore();
+  setSoftWrapMarks(false);
 });
 
 function setup(width = 80, height = 24) {

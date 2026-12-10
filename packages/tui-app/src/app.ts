@@ -1887,15 +1887,7 @@ export class App {
     const sep = ` ${GLYPHS.separator} `;
     let status = "";
     if (this.mode === "activity") {
-      status =
-        search?.showing && search.editing
-          ? "type query · enter search · esc cancel"
-          : search?.showing
-            ? `${search.matches.length === 0 ? "no matches" : `${search.matchIndex + 1}/${search.matches.length}`}${sep}n/N next/previous${sep}esc close search`
-            : this.stopArmedFor
-              ? `x again to stop${sep}other keys cancel`
-              : `↑↓ select${sep}→/enter expand${sep}← collapse${sep}/ search${sep}esc close`;
-      status = styleText(status, { dim: true }, depth);
+      status = styleText(this.activityHint(), { dim: true }, depth);
     } else if (this.running) {
       const elapsed = formatDuration(Date.now() - this.runStartedAt);
       const controls = this.compacting ? `enter queue${sep}esc cancel` : this.runningControls();
@@ -2645,15 +2637,7 @@ export class App {
     else lines.push(...composerBox(composerLines, width, depth, composerTitle));
 
     const toolHint = "ctrl+o";
-    const search = this.activitySearch;
-    const activityHint =
-      search?.showing && search.editing
-        ? "type query · enter search · esc cancel"
-        : search?.showing
-          ? `${search.matches.length === 0 ? "no matches" : `${search.matchIndex + 1}/${search.matches.length}`} ${GLYPHS.separator} n/N next/previous ${GLYPHS.separator} / new search ${GLYPHS.separator} esc close search`
-          : this.stopArmedFor
-            ? `x again to stop ${GLYPHS.separator} other keys cancel`
-            : `${this.selectedBackgroundCandidate() ? `b background ${GLYPHS.separator} ` : ""}${this.stoppableBackground() && this.options.callbacks.onStopBackground ? `x stop ${GLYPHS.separator} ` : ""}↑↓ select ${GLYPHS.separator} pgup/pgdn jump ${GLYPHS.separator} →/enter expand ${GLYPHS.separator} ← collapse ${GLYPHS.separator} / search ${GLYPHS.separator} ctrl+o/esc close`;
+    const activityHint = this.activityHint();
     if (this.running) {
       const elapsed = formatDuration(Date.now() - this.runStartedAt);
       lines.push(
@@ -2706,6 +2690,18 @@ export class App {
       ),
     );
     return lines;
+  }
+
+  // The review's keys, for both surfaces.
+  private activityHint(): string {
+    const search = this.activitySearch;
+    return search?.showing && search.editing
+      ? "type query · enter search · esc cancel"
+      : search?.showing
+        ? `${search.matches.length === 0 ? "no matches" : `${search.matchIndex + 1}/${search.matches.length}`} ${GLYPHS.separator} n/N next/previous ${GLYPHS.separator} / new search ${GLYPHS.separator} esc close search`
+        : this.stopArmedFor
+          ? `x again to stop ${GLYPHS.separator} other keys cancel`
+          : `${this.selectedBackgroundCandidate() ? `b background ${GLYPHS.separator} ` : ""}${this.stoppableBackground() && this.options.callbacks.onStopBackground ? `x stop ${GLYPHS.separator} ` : ""}↑↓ select ${GLYPHS.separator} pgup/pgdn jump ${GLYPHS.separator} →/enter expand ${GLYPHS.separator} ← collapse ${GLYPHS.separator} / search ${GLYPHS.separator} ctrl+o/esc close`;
   }
 
   // Send keys only matter once there is a draft to send.

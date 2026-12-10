@@ -18,6 +18,7 @@ import {
   ScrollView,
   type SelectItem,
   scrollbarThumb,
+  setSoftWrapMarks,
   stringWidth,
   type Terminal,
   terminalBackground,
@@ -157,13 +158,24 @@ export class FullscreenSurface {
   constructor(
     private terminal: Terminal,
     private app: () => App,
-    depth: ColorDepth,
+    private depth: ColorDepth,
     private throttleMs = 16,
     // Runs a slash command, for the status line's clickable facts.
     private runCommand: (text: string) => void = () => {},
   ) {
     this.screen = new ScreenRenderer(terminal, throttleMs);
     this.theme = makeTheme(depth);
+    // Rows become cells here, so wraps can mark themselves for copying (see wrap.ts).
+    setSoftWrapMarks(true);
+  }
+
+  // The theme follows the terminal's background, which is detected after start-up.
+  private themeKey = "";
+  private refreshTheme(): void {
+    const key = `${paletteName()}:${terminalBackground()?.join(",") ?? ""}`;
+    if (key === this.themeKey) return;
+    this.themeKey = key;
+    this.theme = makeTheme(this.depth);
   }
 
   // ── renderer interface used by the CLI ──
@@ -203,6 +215,7 @@ export class FullscreenSurface {
   // Leaves the alternate screen; `after` (the resume hint) lands on the main screen.
   finish(after = ""): void {
     this.cancel();
+    setSoftWrapMarks(false);
     if (this.started) this.screen.stop(after);
     else if (after) this.terminal.write(after);
     this.started = false;
@@ -216,6 +229,7 @@ export class FullscreenSurface {
   // ── painting ──
 
   private paint(): void {
+    this.refreshTheme();
     const app = this.app();
     const width = this.terminal.columns;
     const height = this.terminal.rows;
@@ -1008,7 +1022,7 @@ export class FullscreenSurface {
       this.requestRender();
       return true;
     }
-    const composing = s && (s.mode === "composing" || s.mode === "select") && !s.window && !s.side;
+    const composing = s && s.mode === "composing" && !s.window && !s.side;
     const levels = s?.menu?.items[s.menu.selected]?.levels;
     if (levels && (k.name === "left" || k.name === "right") && !k.ctrl && !k.alt) {
       const index = levels.options.indexOf(levels.chosen);
@@ -1269,6 +1283,5 @@ function wordAt(view: ScrollView, point: Point): ScrollView["selection"] {
 }
 
 function lineAt(view: ScrollView, point: Point): ScrollView["selection"] {
-  const width = stringWidth(rowText(view, point));
-  return { anchor: { ...point, col: 0 }, head: { ...point, col: Math.max(0, width - 1) } };
+  return view.lineAround(point);
 }

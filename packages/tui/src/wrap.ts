@@ -153,15 +153,33 @@ function takeEdgeFill(line: string): { line: string; fill: string } {
   return { line: rest, fill: active && `${active}${erase}${RESET}` };
 }
 
+// Soft-wrap marks: a row that a wrap broke ends with one, so a copy can join it to the
+// next row again. They are private CSI sequences that the cell parser, stripAnsi and the
+// width functions skip; only the fullscreen surface turns them on, because there rows
+// become cells and never reach the terminal as text (inline output is unchanged).
+export const SOFT_WRAP_SPACE = "\u001b[1z"; // the break took a space
+export const SOFT_WRAP = "\u001b[2z"; // the break split a word
+let softWrapMarks = false;
+
+export function setSoftWrapMarks(on: boolean): void {
+  if (on === softWrapMarks) return;
+  softWrapMarks = on;
+  rowMemo.clear();
+}
+
 // Word-wraps at a cell width, preserving ANSI styles across the break.
 // Words longer than the width are hard-broken rather than overflowing.
 export function wrapLine(line: string, width: number, indent = ""): string[] {
   const { line: text, fill } = takeEdgeFill(line);
-  const rows = wrapPlain(text, width, indent);
-  return fill ? rows.map((row) => row + fill) : rows;
+  const breaks: boolean[] = [];
+  const rows = wrapPlain(text, width, indent, breaks);
+  const filled = fill ? rows.map((row) => row + fill) : rows;
+  if (!softWrapMarks || filled.length < 2) return filled;
+  const last = filled.length - 1;
+  return filled.map((row, i) => (i < last ? row + (breaks[i] ? SOFT_WRAP_SPACE : SOFT_WRAP) : row));
 }
 
-function wrapPlain(line: string, width: number, indent: string): string[] {
+function wrapPlain(line: string, width: number, indent: string, breaks: boolean[]): string[] {
   if (width <= 0) return [line];
   const indentWidth = stringWidth(indent);
   const usable = Math.max(1, width - indentWidth);
@@ -190,6 +208,7 @@ function wrapPlain(line: string, width: number, indent: string): string[] {
 
   const flush = () => {
     // A space that sits exactly at the break is consumed by the break.
+    let consumed = false;
     while (
       current.length > 0 &&
       current[current.length - 1]?.text === " " &&
@@ -197,7 +216,9 @@ function wrapPlain(line: string, width: number, indent: string): string[] {
       current[current.length - 1]?.link === ""
     ) {
       current.pop();
+      consumed = true;
     }
+    breaks.push(consumed);
     out.push((out.length === 0 ? "" : indent) + renderTokens(current));
     current = [];
     currentWidth = 0;
@@ -223,6 +244,9 @@ function wrapPlain(line: string, width: number, indent: string): string[] {
         if (currentWidth + w > usable) flush();
       } else {
         flush();
+        // The space that overflowed starts the next row, but it still separates words.
+        if (token.text === " " && token.ansi === "" && token.link === "")
+          breaks[breaks.length - 1] = true;
       }
     }
 
