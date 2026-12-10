@@ -133,6 +133,15 @@ export class FullscreenSurface {
   private menuTop = 0;
   private menuHeight: number | undefined;
   private sideScroll = 0;
+  private info:
+    | {
+        title: string;
+        render: (width: number) => string[];
+        keys: string;
+        onKey?: (name: string) => boolean;
+        scroll: number;
+      }
+    | undefined;
   private sideMax = 0;
   private reviewTop = 0;
   private dragging = false;
@@ -146,6 +155,8 @@ export class FullscreenSurface {
     private app: () => App,
     depth: ColorDepth,
     private throttleMs = 16,
+    // Runs a slash command, for the status line's clickable facts.
+    private runCommand: (text: string) => void = () => {},
   ) {
     this.screen = new ScreenRenderer(terminal, throttleMs);
     this.theme = makeTheme(depth);
@@ -247,7 +258,7 @@ export class FullscreenSurface {
     if (s.held)
       b.text(3, heldY, truncateToWidth(s.held, width - 4), this.screen.style(this.theme.faint));
     this.drawComposer(f, s, this.composerRect, !s.side);
-    this.drawStatus(b, s, statusY);
+    this.drawStatus(f, s, statusY);
 
     this.menuRect = undefined;
     if (!s.menu) this.menuHeight = undefined;
@@ -257,6 +268,7 @@ export class FullscreenSurface {
     if (s.prompt) this.drawPrompt(f, s.prompt);
     if (s.tasks) this.drawTasks(f, s.tasks.rows);
     if (s.window) this.drawWindow(f, s.window);
+    if (this.info) this.drawInfo(f, this.info);
     if (s.approval) this.drawApproval(f, s.approval.rows);
     this.drawBadge(f);
   }
@@ -434,10 +446,16 @@ export class FullscreenSurface {
     return max;
   }
 
-  private drawStatus(b: ScreenBuffer, s: FullscreenFrame, y: number): void {
+  private drawStatus(f: Frame, s: FullscreenFrame, y: number): void {
+    const b = f.buffer;
     const t = this.theme;
     const width = b.width;
-    const facts: { text: string; style: CellStyle }[] = [];
+    type Fact = { spans: { text: string; style: CellStyle }[]; region?: string };
+    const one = (text: string, style: CellStyle, region?: string): Fact => ({
+      spans: [{ text, style }],
+      ...(region ? { region } : {}),
+    });
+    const facts: Fact[] = [];
     const mode = s.facts.permissionMode;
     if (mode) {
       const tone =
@@ -448,38 +466,52 @@ export class FullscreenSurface {
             : mode.tone === "permissive"
               ? t.mutate
               : t.faint;
-      facts.push({ text: mode.label, style: tone });
+      facts.push(one(mode.label, tone));
     }
     const ctx = s.facts.contextPercent;
-    facts.push({
-      text: `ctx ${Math.round(ctx)}%`,
-      style: ctx >= 80 ? t.err : ctx >= 60 ? t.mutate : t.faint,
-    });
+    facts.push(one(`ctx ${Math.round(ctx)}%`, ctx >= 80 ? t.err : ctx >= 60 ? t.mutate : t.faint));
     const running = s.facts.running.subagents + s.facts.running.shells;
-    if (running > 0) facts.push({ text: `${running} running ↓`, style: { ...t.task, bold: true } });
-    if (s.facts.side && s.source === "main") facts.push({ text: "ctrl+b side", style: t.accent });
+    if (running > 0) facts.push(one(`${running} running ↓`, { ...t.task, bold: true }, "running"));
+    const changes = s.facts.changes;
+    if (changes && changes.files > 0)
+      facts.push({
+        spans: [
+          { text: `${changes.files} file${changes.files === 1 ? "" : "s"} `, style: t.faint },
+          { text: `+${changes.added}`, style: t.ok },
+          { text: " ", style: {} },
+          { text: `−${changes.removed}`, style: t.err },
+        ],
+        region: "changes",
+      });
+    if (s.facts.side && s.source === "main") facts.push(one("ctrl+b side", t.accent));
     const branch = s.facts.branch;
-    if (branch) facts.push({ text: branch, style: t.faint });
-    facts.push({ text: `$${s.facts.costUsd.toFixed(2)}`, style: t.faint });
+    if (branch) facts.push(one(branch, t.faint));
+    facts.push(one(`$${s.facts.costUsd.toFixed(2)}`, t.faint));
+    const factWidth = (fact: Fact) => fact.spans.reduce((sum, sp) => sum + stringWidth(sp.text), 0);
     const left = s.status;
     const leftWidth = stringWidth(stripAnsi(left));
     // Lowest priority facts go first when the row is too narrow; mode and gauge stay.
     const keep = Math.min(2, facts.length);
     while (facts.length > keep) {
-      const w = facts.reduce((sum, fact) => sum + stringWidth(fact.text) + 2, 0);
+      const w = facts.reduce((sum, fact) => sum + factWidth(fact) + 2, 0);
       if (w + leftWidth + 4 <= width) break;
       facts.pop();
     }
-    const spans = facts.flatMap((fact, i) => [
-      ...(i > 0 ? [this.span("  ", {})] : []),
-      this.span(fact.text, fact.style),
-    ]);
-    const factsWidth = spans.reduce((sum, sp) => sum + stringWidth(sp.text), 0);
-    const factsX = Math.max(2, width - factsWidth - 2);
-    b.pushClip({ x: 2, y, width: Math.max(0, factsX - 3), height: 1 });
+    const total = facts.reduce((sum, fact) => sum + factWidth(fact), 0) + 2 * (facts.length - 1);
+    let x = Math.max(2, width - total - 2);
+    b.pushClip({ x: 2, y, width: Math.max(0, x - 3), height: 1 });
     this.ansi(b, 2, y, left);
     b.popClip();
-    b.spans(factsX, y, spans);
+    for (const [i, fact] of facts.entries()) {
+      if (i > 0) x += 2;
+      const start = x;
+      x = b.spans(
+        x,
+        y,
+        fact.spans.map((sp) => this.span(sp.text, sp.style)),
+      );
+      if (fact.region) f.region({ x: start, y, width: x - start, height: 1 }, fact.region);
+    }
   }
 
   // ── floating windows ──
@@ -788,6 +820,43 @@ export class FullscreenSurface {
     });
   }
 
+  // A read-only float of rows (for /context); esc closes it, `onKey` may act on a key.
+  openInfo(info: {
+    title: string;
+    render: (width: number) => string[];
+    keys: string;
+    onKey?: (name: string) => boolean;
+  }): void {
+    this.info = { ...info, scroll: 0 };
+    this.requestRender();
+  }
+
+  private drawInfo(f: Frame, info: NonNullable<FullscreenSurface["info"]>): void {
+    const width = Math.min(this.paneRect.width - 2, 100);
+    const rows = info.render(width - 4);
+    const rect = this.place(width, rows.length + 2, "pane");
+    f.float({
+      rect,
+      z: 3,
+      paint: (b, r) => {
+        const t = this.theme;
+        this.frame(b, r, t.frame, {
+          topLeft: styleText(info.title, { accent: true, bold: true }, t.depth),
+          bottomLeft: styleText(info.keys, { dim: true }, t.depth),
+        });
+        const inner = { x: r.x + 2, y: r.y + 1, width: r.width - 4, height: r.height - 2 };
+        const max = Math.max(0, rows.length - inner.height);
+        info.scroll = Math.min(info.scroll, max);
+        b.pushClip(inner);
+        rows.slice(info.scroll, info.scroll + inner.height).forEach((row, i) => {
+          this.ansi(b, inner.x, inner.y + i, row.startsWith("  ") ? row.slice(2) : row);
+        });
+        b.popClip();
+        f.region(r, "info");
+      },
+    });
+  }
+
   private drawApproval(f: Frame, rows: string[]): void {
     const width = this.paneRect.width + 1;
     const w = Math.min(width - 4, Math.max(60, ...rows.map((row) => stringWidth(row) + 4)));
@@ -851,6 +920,17 @@ export class FullscreenSurface {
     if (event.type === "mouse") return this.mouse(event);
     if (event.type !== "key") return false;
     const k = event.key;
+    const info = this.info;
+    if (info && !s?.approval) {
+      if (k.name === "escape" || (k.ctrl && k.name === "c")) this.info = undefined;
+      else if (k.name === "up" || k.name === "pageup")
+        info.scroll = Math.max(0, info.scroll - (k.name === "up" ? 1 : 10));
+      else if (k.name === "down" || k.name === "pagedown")
+        info.scroll += k.name === "down" ? 1 : 10;
+      else if (info.onKey?.(k.text ?? k.name)) this.info = undefined;
+      this.requestRender();
+      return true;
+    }
     const composing = s && (s.mode === "composing" || s.mode === "select") && !s.window && !s.side;
     if (k.name === "pageup" && composing) return this.scrollPane(-(this.paneRect.height - 2));
     if (k.name === "pagedown" && composing) return this.scrollPane(this.paneRect.height - 2);
@@ -945,6 +1025,20 @@ export class FullscreenSurface {
       const count =
         last && last.x === x && last.y === y && now - last.time < 400 ? last.count + 1 : 1;
       this.pressedAt = { x, y, time: now, count };
+      if (this.info && hit !== "info") {
+        this.info = undefined;
+        this.requestRender();
+        return true;
+      }
+      if (hit === "running" && s?.mode === "composing") {
+        if (app.editor.isEmpty) this.key("down");
+        this.requestRender();
+        return true;
+      }
+      if (hit === "changes" && s?.mode === "composing") {
+        this.runCommand("/diff");
+        return true;
+      }
       if (s?.menu && hit === "menu" && this.menuRect) {
         this.clickMenu(s.menu, y);
         return true;

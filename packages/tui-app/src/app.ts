@@ -164,6 +164,8 @@ export interface FullscreenFrame {
     thinking: string;
     cwd: string;
     branch?: string | undefined;
+    // Files this session has changed, once known.
+    changes?: { files: number; added: number; removed: number } | undefined;
     contextPercent: number;
     contextWindow: number;
     costUsd: number;
@@ -1918,6 +1920,7 @@ export class App {
         thinking: this.thinkingLevel,
         cwd: footerData.cwd,
         branch: footerData.status,
+        changes: this.changes,
         contextPercent: footerData.contextPercent ?? 0,
         contextWindow: footerData.contextWindow ?? 0,
         costUsd: footerData.costUsd ?? 0,
@@ -2027,6 +2030,17 @@ export class App {
     this.transcriptChangedFrom(index);
     this.eventView = previous;
     return true;
+  }
+
+  private changes: { files: number; added: number; removed: number } | undefined;
+
+  // What this session has changed so far, for the fullscreen status line.
+  setChangedFiles(files: readonly { added: number; removed: number }[]): void {
+    this.changes = {
+      files: files.length,
+      added: files.reduce((sum, file) => sum + file.added, 0),
+      removed: files.reduce((sum, file) => sum + file.removed, 0),
+    };
   }
 
   // The fullscreen view clamps a window's scroll to what its height can show.

@@ -88,7 +88,7 @@ import {
   thinkingCommandChoice,
   userConfigPath,
 } from "./config.ts";
-import { isCostReport, renderCostCommand } from "./cost-command.ts";
+import { isCostReport, renderContextCommand, renderCostCommand } from "./cost-command.ts";
 import { transcriptExportCommand } from "./export-command.ts";
 import { FileMentions } from "./file-mentions.ts";
 import { forkedNotice, forkPickerItems, isForkedCommandData } from "./fork-picker.ts";
@@ -413,7 +413,15 @@ export async function runInteractive(
   const userConfig = await loadUserConfig(undefined, () => {});
   const fullscreen = args.fullscreen ?? userConfig.fullscreen === true;
   // Fullscreen draws from the app itself, so it ignores the inline frames passed to it.
-  const surface = fullscreen ? new FullscreenSurface(terminal, () => app, depth) : undefined;
+  const surface = fullscreen
+    ? new FullscreenSurface(
+        terminal,
+        () => app,
+        depth,
+        16,
+        (text) => void runCommand(text),
+      )
+    : undefined;
   const renderer = surface ?? new FullScreenRenderer(terminal);
   const renderNow = () => (surface ? surface.renderNow() : renderer.renderNow(app.renderFrame()));
   let stopGitBranch = () => {};
@@ -1163,6 +1171,27 @@ export async function runInteractive(
     });
   }
   commands.register({
+    name: "context",
+    description: "Show what fills the context window",
+    run: () => {
+      const report = agent.costReport();
+      const render = (width: number) => renderContextCommand(report, width, depth);
+      if (surface)
+        surface.openInfo({
+          title: "context",
+          render,
+          keys: "c compact now · esc close",
+          onKey: (name) => {
+            if (name !== "c") return false;
+            void runCommand("/compact");
+            return true;
+          },
+        });
+      else commitLines(render(terminal.columns));
+      return { handled: true };
+    },
+  });
+  commands.register({
     name: "help",
     description: "List available commands",
     side: true,
@@ -1202,8 +1231,21 @@ export async function runInteractive(
     app.appendTranscript(lines, source, render);
     paint();
   };
+  // The fullscreen status line counts what the session has changed; it refreshes when
+  // a run ends, and after /undo and /redo.
+  const refreshChanges = () => {
+    if (!surface) return;
+    agent
+      .sessionDiff()
+      .then((files) => {
+        app.setChangedFiles(files);
+        paint();
+      })
+      .catch(() => {});
+  };
   const unsubscribe = agent.subscribe((event) => {
     app.handleEvent(event, "main");
+    if (event.type === "agent_end") refreshChanges();
     paint();
   });
 
@@ -1906,6 +1948,7 @@ export async function runInteractive(
       }
       const render = (width: number) => renderCheckpointCommand(data, width, depth);
       commitLines(render(terminal.columns), source, render);
+      refreshChanges();
     } else if (data?.kind === "undo-points") {
       app.openPicker({
         title: "undo through prompt",
@@ -1916,6 +1959,27 @@ export async function runInteractive(
         })),
         onChoose: (steps) => void runCommand(`/undo ${steps}`),
         onBack: () => app.openCommandMenu(),
+      });
+    } else if (data?.kind === "diff" && surface) {
+      // Fullscreen lists the changed files; choosing one shows its diff.
+      const added = data.files.reduce((sum, file) => sum + file.added, 0);
+      const removed = data.files.reduce((sum, file) => sum + file.removed, 0);
+      app.setChangedFiles(data.files);
+      app.openPicker({
+        title: `changes · ${data.files.length} file${data.files.length === 1 ? "" : "s"} +${added} −${removed}`,
+        items: data.files.map((file) => ({
+          label: file.path,
+          description: `+${file.added} −${file.removed}`,
+          value: file.path,
+        })),
+        filterable: data.files.length > 8,
+        onChoose: (path) => {
+          const file = data.files.find((candidate) => candidate.path === path);
+          if (!file) return;
+          const one: DiffCommandData = { kind: "diff", files: [file] };
+          const render = (width: number) => renderDiffCommand(one, width, depth);
+          commitLines(render(terminal.columns), source, render);
+        },
       });
     } else if (data?.kind === "diff") {
       const render = (width: number) => renderDiffCommand(data, width, depth);

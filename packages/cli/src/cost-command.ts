@@ -261,6 +261,16 @@ export function renderCostCommand(report: CostReport, width: number, depth: Colo
   ];
 }
 
+// The context half of /cost on its own, for /context.
+export function renderContextCommand(
+  report: CostReport,
+  width: number,
+  depth: ColorDepth,
+): string[] {
+  const paint = (text: string, style: Style) => styleText(text, style, depth);
+  return ["", ...contextSection(report, width, depth !== "none", paint), ""];
+}
+
 export function isCostReport(data: unknown): data is CostReport {
   return (
     typeof data === "object" &&

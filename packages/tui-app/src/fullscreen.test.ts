@@ -45,7 +45,14 @@ function setup(width = 80, height = 24) {
     { label: "model", description: "Switch the model" },
     { label: "new", description: "Start a new chat" },
   ]);
-  const surface = new FullscreenSurface(terminal, () => app, "none", 0);
+  const ran: string[] = [];
+  const surface = new FullscreenSurface(
+    terminal,
+    () => app,
+    "none",
+    0,
+    (text) => void ran.push(text),
+  );
   const screen = new HeadlessTerminal(width, height);
   const show = () => {
     surface.renderNow();
@@ -72,7 +79,7 @@ function setup(width = 80, height = 24) {
       alt: false,
       ctrl: false,
     } as InputEvent);
-  return { app, surface, screen, written, show, send, type, key, mouse, commands, replies };
+  return { app, surface, screen, written, show, send, type, key, mouse, commands, replies, ran };
 }
 
 function converse(app: App, count: number): void {
@@ -209,5 +216,44 @@ describe("fullscreen surface", () => {
     const out = written.join("");
     expect(out).toContain("\u001b[?1049l");
     expect(out.endsWith("resume hint\n")).toBe(true);
+  });
+
+  test("the status line counts changed files and a click on them runs /diff", () => {
+    const { app, show, mouse, ran } = setup();
+    app.setChangedFiles([
+      { added: 3, removed: 1 },
+      { added: 2, removed: 0 },
+    ]);
+    const lines = show();
+    const status = lines.at(-1) ?? "";
+    expect(status).toContain("2 files +5 −1");
+    const x = status.indexOf("2 files");
+    mouse("press", x + 1, lines.length - 1);
+    expect(ran).toEqual(["/diff"]);
+  });
+
+  test("an info float shows rows, takes its key and closes on esc", () => {
+    const { surface, show, key, type } = setup();
+    let compacted = false;
+    surface.openInfo({
+      title: "context",
+      render: () => ["  first row", "  second row"],
+      keys: "c compact now · esc close",
+      onKey: (name) => {
+        compacted = name === "c";
+        return compacted;
+      },
+    });
+    let lines = show();
+    expect(lines.join("\n")).toContain("second row");
+    expect(lines.join("\n")).toContain("c compact now");
+    type("c");
+    expect(compacted).toBe(true);
+    lines = show();
+    expect(lines.join("\n")).not.toContain("second row");
+    surface.openInfo({ title: "context", render: () => ["  row"], keys: "esc close" });
+    show();
+    key("escape");
+    expect(show().join("\n")).not.toContain("esc close");
   });
 });
