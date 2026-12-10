@@ -145,6 +145,57 @@ import { formatUserShellRecord, runUserShellCommand } from "./user-shell.ts";
 
 const SPINNER_INTERVAL_MS = 120;
 
+// The fullscreen palette's sections (DESIGN.md §4.2), in order. Built-in commands are
+// placed here; a command may name its own group, and the rest go under "more".
+const COMMAND_GROUP_ORDER = [
+  "agent",
+  "session",
+  "changes",
+  "project",
+  "view",
+  "mu",
+  "more",
+  "skills",
+];
+const COMMAND_GROUPS: Record<string, string> = {
+  model: "agent",
+  thinking: "agent",
+  permissions: "agent",
+  subagents: "agent",
+  skills: "agent",
+  mcp: "agent",
+  "shell-hooks": "agent",
+  compact: "agent",
+  context: "agent",
+  cost: "agent",
+  new: "session",
+  resume: "session",
+  fork: "session",
+  rename: "session",
+  export: "session",
+  copy: "session",
+  btw: "session",
+  diff: "changes",
+  undo: "changes",
+  redo: "changes",
+  track: "changes",
+  untrack: "changes",
+  "add-dir": "project",
+  folders: "project",
+  instructions: "project",
+  reload: "project",
+  browser: "project",
+  tabs: "project",
+  signin: "project",
+  "show-thinking": "view",
+  keybindings: "view",
+  help: "mu",
+  login: "mu",
+  logout: "mu",
+};
+// Keys that do what a command does.
+const COMMAND_KEYS: Record<string, string> = { permissions: "shift+tab" };
+
 export function formatTerminalTitle(cwd: string): string {
   return `mu - ${basename(cwd) || cwd}`;
 }
@@ -1233,15 +1284,30 @@ export async function runInteractive(
     },
   });
 
-  const refreshCommandMenu = () =>
-    app.setCommands(
-      commands.list().map((c) => ({
-        label: c.name,
-        description: c.description,
-        ...(c.kind ? { kind: c.kind } : {}),
-        ...(c.side ? { side: true } : {}),
-      })),
-    );
+  // The fullscreen palette lists commands by group, with a key where one exists; the
+  // inline menu keeps its plain list.
+  const groupOf = (c: { name: string; group?: string; kind?: "skill" }) =>
+    c.group ?? COMMAND_GROUPS[c.name] ?? (c.kind === "skill" ? "skills" : "more");
+  const refreshCommandMenu = () => {
+    const listed = commands.list().map((c) => ({
+      label: c.name,
+      description: c.description,
+      ...(c.kind ? { kind: c.kind } : {}),
+      ...(c.side ? { side: true } : {}),
+      ...(surface ? { group: groupOf(c) } : {}),
+      ...(surface && COMMAND_KEYS[c.name]
+        ? { tag: { text: COMMAND_KEYS[c.name] as string, style: { dim: true } } }
+        : {}),
+    }));
+    if (surface) {
+      const rank = (group: string | undefined) => {
+        const index = COMMAND_GROUP_ORDER.indexOf(group ?? "");
+        return index === -1 ? COMMAND_GROUP_ORDER.length : index;
+      };
+      listed.sort((a, b) => rank(a.group) - rank(b.group));
+    }
+    app.setCommands(listed);
+  };
   refreshCommandMenu();
 
   // Layout is intentionally deferred into the renderer's throttled frame.

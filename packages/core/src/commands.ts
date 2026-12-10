@@ -31,6 +31,9 @@ export interface Command {
   fallback?: boolean;
   // Menus list skills after every other command.
   kind?: "skill";
+  // A section for menus that group commands (the fullscreen palette), such as
+  // "session" or "changes". Surfaces place commands without one themselves.
+  group?: string;
   // Left out of listings while true; still runs when typed.
   hidden?: () => boolean;
   // biome-ignore lint/suspicious/noConfusingVoidType: a command may legitimately return nothing

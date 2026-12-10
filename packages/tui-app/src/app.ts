@@ -117,7 +117,7 @@ const COLLAPSE_COMMAND: MenuCommand = {
   side: true,
 };
 
-type MenuCommand = Pick<SelectItem, "label" | "description" | "tag"> & { side?: boolean };
+type MenuCommand = Pick<SelectItem, "label" | "description" | "tag" | "group"> & { side?: boolean };
 
 export type AppMode =
   | "composing"
@@ -816,9 +816,26 @@ export class App {
   }
 
   setCommands(
-    commands: { label: string; description?: string; kind?: "skill"; side?: boolean }[],
+    commands: {
+      label: string;
+      description?: string;
+      kind?: "skill";
+      side?: boolean;
+      group?: string;
+      tag?: NonNullable<SelectItem["tag"]>;
+    }[],
   ): void {
     const listed = commands.filter((command) => command.label !== COLLAPSE_COMMAND.label);
+    // Grouped commands (the fullscreen palette) keep collapse with the other view commands.
+    const lastView = listed.findLastIndex((command) => command.group === "view");
+    if (lastView >= 0) {
+      this.commands = [
+        ...listed.slice(0, lastView + 1),
+        { ...COLLAPSE_COMMAND, group: "view" },
+        ...listed.slice(lastView + 1),
+      ];
+      return;
+    }
     this.commands = [
       ...listed.filter((command) => command.kind !== "skill"),
       COLLAPSE_COMMAND,

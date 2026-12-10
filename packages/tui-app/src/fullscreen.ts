@@ -656,12 +656,22 @@ export class FullscreenSurface {
       items.some((item) => item.description) ? Math.floor(inner.width * 0.4) : inner.width - 8,
       Math.max(8, ...items.map((item) => stringWidth(item.label) + (item.mark ? 2 : 0))),
     );
+    // Grouped commands: the group's name heads its first row, in a column of its own.
+    const groupWidth = items.some((item) => item.group)
+      ? Math.max(...items.map((item) => stringWidth(item.group ?? ""))) + 2
+      : 0;
     let y = listTop;
     for (let i = this.menuTop; i < items.length && y < listTop + listHeight; i++) {
       const item = items[i] as SelectItem;
+      if (
+        groupWidth > 0 &&
+        item.group &&
+        (i === this.menuTop || items[i - 1]?.group !== item.group)
+      )
+        b.text(r.x + 2, y, item.group, this.screen.style(t.faint));
       this.drawMenuRow(
         b,
-        { x: r.x + 1, y, width: r.width - 2, height: 1 },
+        { x: r.x + 1 + groupWidth, y, width: r.width - 2 - groupWidth, height: 1 },
         item,
         i === menu.selected,
         nameWidth,
