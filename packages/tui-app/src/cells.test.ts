@@ -148,7 +148,7 @@ describe("transcript cells (golden lines)", () => {
           width: 30,
         }),
       ),
-    ).toEqual(["   fix the jitter and add", "   a regression test", "   don't touch the api"]);
+    ).toEqual(["   fix the jitter and add a", "   regression test", "   don't touch the api"]);
   });
 
   test("agent turn hangs continuation lines under the label", () => {

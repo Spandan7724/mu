@@ -90,6 +90,7 @@ import {
   updateSubagentProgress,
   WEB_SEARCH_TOOL,
 } from "./registry.ts";
+import { settledStreamingText } from "./streaming-text.ts";
 import {
   AGENT_LABEL,
   type ColorDepth,
@@ -2518,7 +2519,8 @@ export class App {
     }
     if (this.streaming && this.streaming.trim().length > 0) {
       const rows = this.streamingRows();
-      live.push({ lines: rows, spacing: { first: "speech", last: "speech", rows: rows.length } });
+      if (rows.length > 0)
+        live.push({ lines: rows, spacing: { first: "speech", last: "speech", rows: rows.length } });
     }
     const pendingInfo = (pending: PendingTool): ToolRenderInfo => {
       const task = this.taskFor(pending.args);
@@ -3050,8 +3052,12 @@ export class App {
       MIN_STREAMING_PREVIEW_CHARS,
       Math.min(MAX_STREAMING_PREVIEW_CHARS, this.options.width * height * STREAMING_VIEWPORTS),
     );
-    const preview = streamingMarkdownPreview(stripCitationMarkup(this.streaming), maxChars);
-    const rows = this.toTerminalRows(agentCell(preview.text, this.ctx));
+    // Fullscreen draws only what will not be rewritten (see streaming-text.ts).
+    const text = this.options.fullscreen
+      ? settledStreamingText(stripCitationMarkup(this.streaming))
+      : stripCitationMarkup(this.streaming);
+    const preview = streamingMarkdownPreview(text, maxChars);
+    const rows = text.trim() ? this.toTerminalRows(agentCell(preview.text, this.ctx)) : [];
     this.streamingCache = {
       text: this.streaming,
       width: this.options.width,

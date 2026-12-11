@@ -200,7 +200,10 @@ export class Editor {
 
   // Readline's line edits: what is cut stays within the cursor's line.
   deleteToLineStart(): void {
-    if (this.col === 0) return this.backspace();
+    if (this.col === 0) {
+      this.backspace();
+      return;
+    }
     this.historyIndex = this.history.length;
     const line = this.lines[this.row] ?? "";
     this.lines[this.row] = line.slice(this.col);
@@ -224,7 +227,10 @@ export class Editor {
 
   // The word before the cursor and the spaces after it, as readline's ctrl+w.
   deleteWordBefore(): void {
-    if (this.col === 0) return this.backspace();
+    if (this.col === 0) {
+      this.backspace();
+      return;
+    }
     this.historyIndex = this.history.length;
     const line = this.lines[this.row] ?? "";
     const start = wordStart(line, this.col);
@@ -236,11 +242,17 @@ export class Editor {
     this.historyIndex = this.history.length;
     const line = this.lines[this.row] ?? "";
     if (direction === "left") {
-      if (this.col === 0) return this.move("left");
+      if (this.col === 0) {
+        this.move("left");
+        return;
+      }
       this.col = wordStart(line, this.col);
       return;
     }
-    if (this.col === line.length) return this.move("right");
+    if (this.col === line.length) {
+      this.move("right");
+      return;
+    }
     let col = this.col;
     while (col < line.length && /\s/.test(line[col] ?? "")) col++;
     while (col < line.length && !/\s/.test(line[col] ?? "")) col++;

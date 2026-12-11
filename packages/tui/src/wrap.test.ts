@@ -64,6 +64,12 @@ describe("width measurement", () => {
     expect(stringWidth("hello")).toBe(5);
   });
 
+  test("a word that fills its row stays there when a space follows", () => {
+    // The space overflows and ends the row; it does not carry the word down.
+    expect(wrapText("one two three ", 13)).toEqual(["one two three"]);
+    expect(wrapText("one two three four", 13)).toEqual(["one two three", "four"]);
+  });
+
   test("a long hyphenated word breaks after its hyphen", () => {
     expect(wrapText("supports object-oriented code", 14)).toEqual([
       "supports",

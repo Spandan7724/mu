@@ -253,7 +253,9 @@ function wrapPlain(line: string, width: number, indent: string, breaks: boolean[
       // Breaking after leading margin alone would emit a blank row and push the
       // word to column zero, which is what a long URL used to do.
       const prefixHasText = current.slice(0, wordStart).some((t) => t.text !== " ");
-      if (prefixHasText && wordStart > 0 && wordStart < current.length) {
+      // A space that overflows ends the row; the word before it fitted and stays.
+      const space = token.text === " " && token.ansi === "" && token.link === "";
+      if (!space && prefixHasText && wordStart > 0 && wordStart < current.length) {
         const carried = current.slice(wordStart);
         current = current.slice(0, wordStart);
         flush();
@@ -264,9 +266,12 @@ function wrapPlain(line: string, width: number, indent: string, breaks: boolean[
         if (currentWidth + w > usable) flush();
       } else {
         flush();
-        // The space that overflowed starts the next row, but it still separates words.
-        if (token.text === " " && token.ansi === "" && token.link === "")
+        if (space) {
+          // The break takes the space: the next row starts with the next word.
           breaks[breaks.length - 1] = true;
+          wordStart = 0;
+          continue;
+        }
       }
     }
 
