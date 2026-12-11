@@ -1,3 +1,4 @@
+import { readdir } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { browserProfile } from "@mu/profile-browser";
@@ -60,6 +61,17 @@ export function profileOptionsFromArgs(
     ...(args.noInstructions ? { instructions: { enabled: false } } : {}),
     ...(args.noCheckpoints ? { checkpoints: false } : {}),
   };
+}
+
+// A read store for every folder's sessions under the root (each scope, and the root).
+export async function folderSessionStores(root = muSessionsRoot()): Promise<FileSessionStore[]> {
+  const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
+  return [
+    new FileSessionStore({ root }),
+    ...entries
+      .filter((entry) => entry.isDirectory() && entry.name !== "output")
+      .map((entry) => new FileSessionStore({ root, scope: entry.name })),
+  ];
 }
 
 export async function sessionStoreForProfile(

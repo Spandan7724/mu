@@ -219,6 +219,9 @@ export interface PickerRequest {
   // What delete does here, for the key hint ("delete" when unset).
   deleteLabel?: string;
   onBack?: () => void;
+  // Tab: another view of the same list (/resume: this folder or every folder).
+  onTab?: () => void;
+  tabLabel?: string;
   onCancel?: () => void;
   // Space and Enter call this and keep the picker open; Escape closes it through onCancel.
   onToggle?: (value: string) => void;
@@ -1842,6 +1845,7 @@ export class App {
                   : `del ${this.picker.deleteLabel ?? "delete"}`,
               ]
             : []),
+          ...(this.picker.onTab && this.picker.tabLabel ? [`tab ${this.picker.tabLabel}`] : []),
           ...(this.picker.onBack ? ["← back"] : []),
           "esc close",
         ],
@@ -2799,8 +2803,13 @@ export class App {
           ? ` ${GLYPHS.separator} ${this.pickerDeleteValue ? "del again confirm" : `del ${this.picker.deleteLabel ?? "delete"}`}`
           : "";
         const back = this.picker.onBack ? ` ${GLYPHS.separator} ← back` : "";
+        const tab =
+          this.picker.onTab && this.picker.tabLabel
+            ? ` ${GLYPHS.separator} tab ${this.picker.tabLabel}`
+            : "";
         composerLines.push(
-          MARGIN + styleText(`${this.picker.title}${query}${remove}${back}`, { bold: true }, depth),
+          MARGIN +
+            styleText(`${this.picker.title}${query}${remove}${tab}${back}`, { bold: true }, depth),
         );
         composerLines.push(...this.commandList.render(composerWidth, depth));
       } else if (this.mode === "prompt" && this.prompt) {
@@ -5007,6 +5016,10 @@ export class App {
     if (key.name === "up" || key.name === "down") {
       this.commandList.move(key.name);
       this.pickerDeleteValue = undefined;
+      return;
+    }
+    if (key.name === "tab" && picker.onTab) {
+      picker.onTab();
       return;
     }
     if (key.name === "left" && picker.onBack) {

@@ -1,24 +1,27 @@
 import { describe, expect, test } from "bun:test";
 import { MemorySessionStore, SESSION_VERSION, SessionTree, userMessage } from "@mu-agent/core";
 import {
+  allFolderResumeItems,
   normalizeSessionTitle,
   resumePickerItems,
   sessionPickerLabel,
   sessionPreview,
+  shellQuote,
 } from "./session-picker.ts";
 
 function session(
   id: string,
   firstPrompt?: string,
   createdAt = "2026-07-27T00:00:00.000Z",
+  header: { profile?: string; environment?: Record<string, string> } = {},
 ): SessionTree {
   const tree = new SessionTree({
     type: "session",
     version: SESSION_VERSION,
     id,
     createdAt,
-    profile: "coding",
-    environment: {},
+    profile: header.profile ?? "coding",
+    environment: header.environment ?? {},
   });
   if (firstPrompt !== undefined) tree.appendMessage(userMessage(firstPrompt));
   return tree;
@@ -144,5 +147,37 @@ describe("resume preview", () => {
 
   test("has nothing without a prompt", () => {
     expect(sessionPreview(session("session-a"))).toBeUndefined();
+  });
+});
+
+describe("every folder's sessions", () => {
+  test("lists one profile's sessions from every store, newest first, by folder", async () => {
+    const here = new MemorySessionStore();
+    const there = new MemorySessionStore();
+    await here.save(
+      "a",
+      session("a", "older here", "2026-07-01T00:00:00.000Z", {
+        environment: { directory: "/home/me/code/mu" },
+      }),
+    );
+    await there.save(
+      "b",
+      session("b", "newer there", "2026-07-02T00:00:00.000Z", {
+        environment: { directory: "/srv/other app" },
+      }),
+    );
+    await there.save(
+      "c",
+      session("c", "a browser task", "2026-07-03T00:00:00.000Z", { profile: "browser" }),
+    );
+    const { items, folders } = await allFolderResumeItems([here, there], "coding", "/home/me");
+    expect(items.map(({ label, description }) => ({ label, description }))).toEqual([
+      { label: "newer there", description: "/srv/other app" },
+      { label: "older here", description: "~/code/mu" },
+    ]);
+    expect(folders.get("b")).toBe("/srv/other app");
+    expect(shellQuote(folders.get("b") ?? "")).toBe("'/srv/other app'");
+    expect(shellQuote("/home/me/code/mu")).toBe("/home/me/code/mu");
+    expect(shellQuote("/tmp/it's")).toBe(`'/tmp/it'\\''s'`);
   });
 });

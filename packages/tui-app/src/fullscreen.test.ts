@@ -441,6 +441,22 @@ describe("fullscreen surface", () => {
     expect(app.editor.offset).toBe(first.length + 1 + "second ".length);
   });
 
+  test("tab in a picker that has another view calls it and names it in the keys", () => {
+    const { app, show, key } = setup(100, 30);
+    let tabs = 0;
+    app.openPicker({
+      title: "resume a session",
+      items: [{ label: "one", value: "1" }],
+      onChoose: () => {},
+      onTab: () => void tabs++,
+      tabLabel: "every folder",
+    });
+    expect(show().join("\n")).toContain("tab every folder");
+    key("tab");
+    expect(tabs).toBe(1);
+    expect(app.currentMode).toBe("picker");
+  });
+
   // Drags across `text` on screen, from its first character to `last` of it.
   const dragOver = (
     lines: string[],

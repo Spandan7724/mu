@@ -102,23 +102,34 @@ function sessionCreatedAt(tree: SessionTree | undefined): number | undefined {
 export async function resumePickerItems(
   store: Pick<SessionStore, "list" | "load">,
 ): Promise<ResumePickerItem[]> {
+  return sortedItems(await datedItems(store));
+}
+
+async function datedItems(
+  store: Pick<SessionStore, "list" | "load">,
+  keep: (tree: SessionTree | undefined) => boolean = () => true,
+  describe?: (tree: SessionTree | undefined) => string | undefined,
+): Promise<DatedResumePickerItem[]> {
   const sessionIds = await store.list();
-  const datedItems: DatedResumePickerItem[] = await Promise.all(
+  const datedItems: (DatedResumePickerItem | undefined)[] = await Promise.all(
     sessionIds.map(async (sessionId, position) => {
       try {
         const tree = await store.load(sessionId);
+        if (!keep(tree)) return undefined;
+        const preview = sessionPreview(tree);
+        const description = describe?.(tree);
         return {
-          item: (() => {
-            const preview = sessionPreview(tree);
-            return {
-              label: sessionPickerLabel(tree, sessionId),
-              value: sessionId,
-              ...(preview ? { preview } : {}),
-            };
-          })(),
+          item: {
+            label: sessionPickerLabel(tree, sessionId),
+            value: sessionId,
+            ...(preview ? { preview } : {}),
+            ...(description ? { description } : {}),
+          },
           createdAt: sessionCreatedAt(tree),
           position,
-          ...(tree?.header?.forkedFrom ? { forkedFrom: tree.header.forkedFrom.sessionId } : {}),
+          ...(tree?.header?.forkedFrom && !describe
+            ? { forkedFrom: tree.header.forkedFrom.sessionId }
+            : {}),
         };
       } catch {
         return {
@@ -129,12 +140,17 @@ export async function resumePickerItems(
       }
     }),
   );
-  const labels = new Map(datedItems.map(({ item }) => [item.value, item.label]));
-  for (const dated of datedItems) {
+  const kept = datedItems.filter((dated): dated is DatedResumePickerItem => dated !== undefined);
+  const labels = new Map(kept.map(({ item }) => [item.value, item.label]));
+  for (const dated of kept) {
     if (dated.forkedFrom === undefined) continue;
     dated.item.description = `forked from ${labels.get(dated.forkedFrom) ?? dated.forkedFrom}`;
   }
-  return datedItems
+  return kept;
+}
+
+function sortedItems(items: DatedResumePickerItem[]): ResumePickerItem[] {
+  return items
     .sort((left, right) => {
       if (left.createdAt !== undefined && right.createdAt !== undefined) {
         return right.createdAt - left.createdAt || left.position - right.position;
@@ -144,4 +160,38 @@ export async function resumePickerItems(
       return left.position - right.position;
     })
     .map(({ item }) => item);
+}
+
+// Sessions of one profile from every folder's store, newest first, each described by
+// its folder; `folders` maps a session to the folder it was started in.
+export async function allFolderResumeItems(
+  stores: readonly Pick<SessionStore, "list" | "load">[],
+  profile: string,
+  home: string,
+): Promise<{ items: ResumePickerItem[]; folders: Map<string, string> }> {
+  const folders = new Map<string, string>();
+  const folderOf = (tree: SessionTree | undefined) => {
+    const directory = tree?.header?.environment?.directory;
+    return typeof directory === "string" ? directory : undefined;
+  };
+  const all: DatedResumePickerItem[] = [];
+  for (const store of stores) {
+    const dated = await datedItems(
+      store,
+      (tree) => tree === undefined || tree.header?.profile === profile,
+      (tree) => {
+        const folder = folderOf(tree);
+        if (folder && tree?.header?.id) folders.set(tree.header.id, folder);
+        return folder && home && folder.startsWith(home) ? `~${folder.slice(home.length)}` : folder;
+      },
+    );
+    // Positions only order sessions within one store.
+    for (const entry of dated) all.push({ ...entry, position: all.length });
+  }
+  return { items: sortedItems(all), folders };
+}
+
+// A path as one shell word (POSIX shells).
+export function shellQuote(path: string): string {
+  return /^[\w@%+=:,./~-]+$/.test(path) ? path : `'${path.replace(/'/g, `'\\''`)}'`;
 }

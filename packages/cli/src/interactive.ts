@@ -110,6 +110,7 @@ import {
   muAuthStore,
   muBackgroundOverride,
   muColorDepth,
+  muSessionsRoot,
 } from "./identity.ts";
 import { clipboardToolHint, pastedImagePaths, readClipboardImage } from "./image-input.ts";
 import {
@@ -134,12 +135,14 @@ import {
 import { openLink } from "./open-link.ts";
 import { nextPermissionMode } from "./permissions.ts";
 import { createRendererRegistry, profileTagline } from "./presentation.ts";
-import { browserFlags } from "./profiles.ts";
+import { browserFlags, folderSessionStores } from "./profiles.ts";
 import { SessionLeases, type SessionOwnerState, sessionOwnerState } from "./session-lease.ts";
 import {
+  allFolderResumeItems,
   normalizeSessionTitle,
   resumePickerItems,
   SESSION_TITLE_MAX_LENGTH,
+  shellQuote,
 } from "./session-picker.ts";
 import { createCliSessionRuntime, SESSION_RULES } from "./session-runtime.ts";
 import {
@@ -1110,14 +1113,43 @@ export async function runInteractive(
         return { handled: true, message: "Cannot resume during a run." };
       }
       const deleteSession = agent.sessionStore.delete?.bind(agent.sessionStore);
-      const openResumePicker = async (): Promise<boolean> => {
-        const sessions = await resumePickerItems(agent.sessionStore);
-        if (sessions.length === 0) return false;
+      // Every folder's sessions (tab): one started elsewhere resumes in its own folder,
+      // so choosing it copies the command that does that.
+      const openResumePicker = async (everyFolder = false): Promise<boolean> => {
+        const here = new Set(await agent.sessionStore.list());
+        const across = everyFolder
+          ? await allFolderResumeItems(
+              await folderSessionStores(muSessionsRoot()),
+              profile?.name ?? "coding",
+              homedir(),
+            )
+          : undefined;
+        const sessions = across?.items ?? (await resumePickerItems(agent.sessionStore));
+        if (sessions.length === 0 && !everyFolder) return false;
         app.openPicker({
-          title: "resume a session",
+          title: everyFolder ? "resume · every folder" : "resume a session",
           filterable: true,
           items: sessions,
+          onTab: () => void openResumePicker(!everyFolder).then(() => paint()),
+          tabLabel: everyFolder ? "this folder" : "every folder",
           onChoose: (sessionId) => {
+            const folder = across?.folders.get(sessionId);
+            if (!here.has(sessionId)) {
+              const command = `${folder ? `cd ${shellQuote(folder)} && ` : ""}mu --resume ${sessionId}`;
+              void copyToClipboard(command, {
+                env: process.env,
+                platform: process.platform,
+                run: runWithInput,
+                writeTerminal: (data) => terminal.write(data),
+              }).then((result) => {
+                commitLines([
+                  `  ${sessionId} was started in ${folder ?? "another folder"}; it resumes there:`,
+                  `  ${command}${result.ok ? "  (copied)" : ""}`,
+                ]);
+                paint();
+              });
+              return;
+            }
             void (async () => {
               try {
                 if (activeRun || agent.isRunning) {
@@ -1173,7 +1205,7 @@ export async function runInteractive(
               paint();
             })();
           },
-          ...(deleteSession
+          ...(deleteSession && !everyFolder
             ? {
                 onDelete: (sessionId: string) => {
                   void (async () => {
