@@ -363,6 +363,13 @@ export class FullscreenSurface {
     this.screen.invalidate();
   }
 
+  // Draws every cell again on the next paint (after a suspend, when the shell used the
+  // terminal).
+  repaintAll(): void {
+    this.screen.invalidate();
+    this.renderNow();
+  }
+
   get lineCount(): number {
     return this.state?.transcript.rows.length ?? 0;
   }

@@ -2334,6 +2334,8 @@ export async function runInteractive(
       terminal.write(`\r\n${formatResumeHint(agent.sessionId, depth)}\r\n`);
     }
   };
+  // Fullscreen draws its screen anew; inline repaints on its next frame as it always has.
+  terminal.onResume = () => surface?.repaintAll();
   terminal.start();
   // Before the first paint: the user band and text follow the terminal's background.
   const backgroundProbe =

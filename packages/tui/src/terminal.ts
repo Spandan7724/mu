@@ -72,6 +72,10 @@ export class Terminal {
   // so a surface can abort in-flight work and settle pending promises.
   onExit: ((signal: NodeJS.Signals) => void) | undefined;
 
+  // After a suspend (SIGTSTP) and resume (SIGCONT): the modes are back on, and what was
+  // on screen must be drawn again, since the shell used the terminal meanwhile.
+  onResume: (() => void) | undefined;
+
   // Prefix of the error report written when the process dies with the terminal active.
   fatalLabel = "Fatal error";
 
@@ -117,18 +121,62 @@ export class Terminal {
     process.on("SIGTERM", onSignal);
     process.on("uncaughtException", this.onFatal);
     process.on("unhandledRejection", this.onFatal);
+    // Windows has no job control.
+    const jobControl = process.platform !== "win32";
+    if (jobControl) {
+      process.on("SIGTSTP", this.onSuspend);
+      process.on("SIGCONT", this.onContinue);
+    }
     this.cleanupHandlers.push(() => {
       process.off("exit", this.restoreOnce);
       process.off("SIGINT", onSignal);
       process.off("SIGTERM", onSignal);
       process.off("uncaughtException", this.onFatal);
       process.off("unhandledRejection", this.onFatal);
+      if (jobControl) {
+        process.off("SIGTSTP", this.onSuspend);
+        process.off("SIGCONT", this.onContinue);
+      }
     });
 
     this.active = true;
     this.io.setRawMode?.(true);
     this.io.write(HIDE_CURSOR + BRACKETED_PASTE_ON + KEYBOARD_PROTOCOL_ON);
   }
+
+  private suspended = false;
+
+  // SIGTSTP (a shell's `kill -TSTP`, or ctrl+z where the terminal sends the signal):
+  // hand the terminal back as the shell left it, then stop for real.
+  private onSuspend = () => {
+    if (!this.active || this.suspended) return;
+    this.suspended = true;
+    this.io.write(
+      (this.alternate ? (this.fullscreen ? FULLSCREEN_OFF : ALTERNATE_SCREEN_OFF) : "") +
+        KEYBOARD_PROTOCOL_OFF +
+        BRACKETED_PASTE_OFF +
+        this.unpark() +
+        SHOW_CURSOR,
+    );
+    this.io.setRawMode?.(false);
+    this.stop();
+  };
+
+  private onContinue = () => {
+    if (!this.active || !this.suspended) return;
+    this.suspended = false;
+    this.io.setRawMode?.(true);
+    this.io.write(
+      HIDE_CURSOR +
+        BRACKETED_PASTE_ON +
+        KEYBOARD_PROTOCOL_ON +
+        (this.alternate ? (this.fullscreen ? FULLSCREEN_ON : ALTERNATE_SCREEN_ON) : ""),
+    );
+    this.onResume?.();
+  };
+
+  // The default action of SIGTSTP, which a handler replaces; tests swap it.
+  stop = () => void process.kill(process.pid, "SIGSTOP");
 
   private onFatal = (error: unknown) => {
     this.restore();

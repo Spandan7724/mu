@@ -351,6 +351,74 @@ function fakeTerminal(width = 20, height = 4) {
 }
 
 describe("screen renderer", () => {
+  test("a suspend hands the screen back and a resume re-enters it and asks for a repaint", () => {
+    const written: string[] = [];
+    let raw = false;
+    const terminal = new Terminal({
+      write: (d) => void written.push(d),
+      columns: 20,
+      rows: 5,
+      isTty: true,
+      setRawMode: (on) => {
+        raw = on;
+      },
+    });
+    let stopped = 0;
+    let resumed = 0;
+    terminal.stop = () => void stopped++;
+    terminal.onResume = () => void resumed++;
+    terminal.start();
+    terminal.setAlternateScreen(true, true);
+    written.length = 0;
+    process.emit("SIGTSTP");
+    const out = written.join("");
+    expect(out).toContain(`${ESC}[?1004l`);
+    expect(out).toContain(`${ESC}[?1049l`);
+    expect(out).toContain(`${ESC}[?25h`);
+    expect(raw).toBe(false);
+    expect(stopped).toBe(1);
+    written.length = 0;
+    process.emit("SIGCONT");
+    expect(written.join("")).toContain(`${ESC}[?1049h`);
+    expect(written.join("")).toContain(`${ESC}[?1004h`);
+    expect(raw).toBe(true);
+    expect(resumed).toBe(1);
+    // A second SIGCONT without a suspend changes nothing.
+    process.emit("SIGCONT");
+    expect(resumed).toBe(1);
+    terminal.restore();
+  });
+
+  test("an uncaught error turns the fullscreen modes off before reporting", () => {
+    const written: string[] = [];
+    const terminal = new Terminal({
+      write: (d) => void written.push(d),
+      columns: 20,
+      rows: 5,
+      isTty: true,
+    });
+    terminal.start();
+    terminal.setAlternateScreen(true, true);
+    written.length = 0;
+    const exit = process.exit;
+    const stderr = process.stderr.write;
+    let code: number | undefined;
+    process.exit = ((c?: number) => {
+      code = c;
+    }) as typeof process.exit;
+    process.stderr.write = (() => true) as typeof process.stderr.write;
+    try {
+      process.emit("uncaughtException", new Error("boom"), "uncaughtException");
+    } finally {
+      process.exit = exit;
+      process.stderr.write = stderr;
+    }
+    const out = written.join("");
+    for (const mode of ["1004", "1006", "1002", "1000", "1049"])
+      expect(out).toContain(`${ESC}[?${mode}l`);
+    expect(code).toBe(1);
+  });
+
   test("enters fullscreen modes, repaints only changes, restores and prints the hint", () => {
     const { terminal, written } = fakeTerminal();
     const renderer = new ScreenRenderer(terminal);
