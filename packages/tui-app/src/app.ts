@@ -1968,6 +1968,7 @@ export class App {
         ...(takes ? ["enter send"] : []),
         ...(others > 0 ? ["ctrl+←/→ other subagents"] : []),
         "pgup/pgdn scroll",
+        "ctrl+f find",
         editor && !editor.isEmpty ? "esc clear" : "esc back",
       ].join(sep);
       return {
@@ -1992,6 +1993,7 @@ export class App {
         ? [this.stopArmedFor === window.id ? "x again to stop" : "x stop"]
         : []),
       "pgup/pgdn scroll",
+      "/ find",
       "esc back",
     ].join(sep);
     return {

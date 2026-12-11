@@ -389,6 +389,36 @@ describe("fullscreen surface", () => {
     expect(app.ctrlCPending).toBe(true);
   });
 
+  test("a shell window finds in its log: / opens it, enter steps and scrolls to matches", () => {
+    const { app, show, key, type } = setup(80, 24);
+    app.handleEvent({
+      type: "tool_execution_start",
+      toolCallId: "c1",
+      toolName: "bash",
+      args: { command: "bun dev", run_in_background: true },
+    } as AgentEvent);
+    app.handleEvent({ type: "task_started", taskId: "t1", command: "bun dev", background: true });
+    const log = Array.from({ length: 60 }, (_, i) => (i === 3 ? "needle early" : `line ${i}`));
+    app.handleEvent({ type: "task_output", taskId: "t1", chunk: `${log.join("\n")}\n` });
+    key("down");
+    key("return");
+    let lines = show();
+    expect(lines.join("\n")).toContain("/ find");
+    expect(lines.join("\n")).not.toContain("needle early");
+    type("/");
+    type("needle");
+    lines = show();
+    expect(lines.join("\n")).toContain("1 found");
+    key("return");
+    lines = show();
+    expect(lines.join("\n")).toContain("needle early");
+    expect(lines.join("\n")).toContain("1 of 1");
+    key("escape");
+    lines = show();
+    expect(lines.join("\n")).toContain("/ find");
+    expect(app.openWindowKind).toBe("shell");
+  });
+
   // Drags across `text` on screen, from its first character to `last` of it.
   const dragOver = (
     lines: string[],

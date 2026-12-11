@@ -280,6 +280,17 @@ export class FullscreenSurface {
         opened: string;
       }
     | undefined;
+  // Find in a subagent or shell window: matches in its rows (row index, display column).
+  private winFind:
+    | {
+        query: string;
+        current: number;
+        rows: readonly string[] | undefined;
+        matches: { row: number; col: number; width: number }[];
+      }
+    | undefined;
+  // Where the window's rows were drawn last: the rect, the first row shown and the total.
+  private winBody: { rect: Rect; top: number; total: number } | undefined;
   // Every item opened by ctrl+o.
   private allOpen = false;
   private images: KittyImages | undefined;
@@ -1347,10 +1358,11 @@ export class FullscreenSurface {
       z: 2,
       paint: (b, r) => {
         const t = this.theme;
+        const find = this.winFind;
         this.frame(b, r, t.frame, {
           topLeft: win.title,
           ...(win.state ? { topRight: win.state } : {}),
-          bottomLeft: styleText(win.keys, { dim: true }, t.depth),
+          ...(find ? {} : { bottomLeft: styleText(win.keys, { dim: true }, t.depth) }),
         });
         const draft = win.editor ? Math.max(DRAFT_MIN, Math.min(DRAFT_MAX, win.editor.length)) : 0;
         const box = win.editor ? draft + 2 : win.note ? 1 : 0;
@@ -1362,19 +1374,151 @@ export class FullscreenSurface {
         };
         const max = this.body(b, inner, win.rows, win.scroll, "window");
         if (win.scroll > max) this.app().setWindowScroll(max);
+        const end = win.rows.length - Math.min(win.scroll, max);
+        const top = Math.max(0, end - inner.height);
+        this.winBody = { rect: inner, top, total: win.rows.length };
+        if (find) this.drawWindowMatches(b, inner, win.rows, top, end);
         if (win.editor)
           this.editorBox(
             f,
             { x: r.x + 1, y: r.y + r.height - 1 - box, width: r.width - 2, height: box },
             win.editor,
-            true,
+            !find,
             { topRight: styleText("message the subagent", { dim: true }, t.depth) },
           );
         else if (win.note)
           b.text(inner.x, r.y + r.height - 2, win.note, this.screen.style(t.faint));
+        if (find) this.drawWindowFindBar(f, r);
         f.region(r, "window");
       },
     });
+  }
+
+  private windowMatches(
+    rows: readonly string[],
+  ): NonNullable<FullscreenSurface["winFind"]>["matches"] {
+    const find = this.winFind;
+    if (!find?.query) return [];
+    if (find.rows === rows) return find.matches;
+    const needle = find.query.toLowerCase();
+    const matches: NonNullable<FullscreenSurface["winFind"]>["matches"] = [];
+    rows.forEach((line, row) => {
+      const text = stripAnsi(line);
+      const lower = text.toLowerCase();
+      for (let at = lower.indexOf(needle); at >= 0; at = lower.indexOf(needle, at + needle.length))
+        matches.push({
+          row,
+          col: stringWidth(text.slice(0, at)),
+          width: Math.max(1, stringWidth(text.slice(at, at + needle.length))),
+        });
+    });
+    find.rows = rows;
+    find.matches = matches;
+    find.current = Math.min(find.current, matches.length - 1);
+    return matches;
+  }
+
+  private drawWindowMatches(
+    b: ScreenBuffer,
+    r: Rect,
+    rows: readonly string[],
+    top: number,
+    end: number,
+  ): void {
+    const all = this.screen.style(this.theme.match);
+    const current = this.screen.style(this.theme.highlight);
+    this.windowMatches(rows).forEach((m, i) => {
+      if (m.row < top || m.row >= end) return;
+      const y = r.y + m.row - top;
+      for (let x = r.x + m.col; x < r.x + m.col + m.width && x < r.x + r.width; x++)
+        b.styles[y * b.width + x] = i === this.winFind?.current ? current : all;
+    });
+  }
+
+  // The find line takes the window's bottom edge, where its keys were.
+  private drawWindowFindBar(f: Frame, r: Rect): void {
+    const find = this.winFind;
+    if (!find) return;
+    const t = this.theme;
+    const total = find.matches.length;
+    const count = !find.query
+      ? "type to find"
+      : total === 0
+        ? "no matches"
+        : find.current < 0
+          ? `${total} found`
+          : `${find.current + 1} of ${total}`;
+    const y = r.y + r.height - 1;
+    const room = r.width - 6;
+    let x = f.buffer.text(r.x + 2, y, " find ", this.screen.style({ ...t.accent, bold: true }));
+    x = f.buffer.text(
+      x,
+      y,
+      truncateToWidth(find.query, Math.max(4, room - 50)),
+      this.screen.style(t.text),
+    );
+    f.cursor = { x, y };
+    x = f.buffer.text(x, y, " ", this.screen.style({ inverse: true }));
+    f.buffer.text(
+      x + 1,
+      y,
+      truncateToWidth(
+        `${count} · enter/↑ older · ↓ newer · esc close `,
+        Math.max(0, r.x + r.width - 2 - x - 1),
+      ),
+      this.screen.style(t.faint),
+    );
+  }
+
+  private windowFindKey(k: Extract<InputEvent, { type: "key" }>["key"]): boolean {
+    const find = this.winFind;
+    if (!find) return false;
+    if (k.name === "pageup" || k.name === "pagedown") return false;
+    if (k.name === "escape" || (k.ctrl && (k.name === "c" || k.name === "f")))
+      this.winFind = undefined;
+    else if (k.name === "return" || k.name === "up") this.windowFindStep("older");
+    else if (k.name === "down") this.windowFindStep("newer");
+    else if (k.name === "backspace") {
+      find.query = [...find.query].slice(0, -1).join("");
+      find.rows = undefined;
+      find.current = -1;
+    } else if (k.ctrl && k.name === "u") {
+      find.query = "";
+      find.rows = undefined;
+      find.current = -1;
+    } else if (k.text && !k.ctrl && !k.alt) {
+      find.query += k.text;
+      find.rows = undefined;
+      find.current = -1;
+    }
+    this.requestRender();
+    return true;
+  }
+
+  private windowFindStep(direction: "older" | "newer"): void {
+    const find = this.winFind;
+    const win = this.state?.window;
+    const body = this.winBody;
+    if (!find || !win || !body) return;
+    const matches = this.windowMatches(win.rows);
+    if (matches.length === 0) return;
+    if (find.current < 0) {
+      // The newest match at or above the bottom of the window.
+      const bottom = body.top + body.rect.height;
+      let start = 0;
+      matches.forEach((m, i) => {
+        if (m.row < bottom) start = i;
+      });
+      find.current = start;
+    } else
+      find.current =
+        (find.current + (direction === "older" ? -1 : 1) + matches.length) % matches.length;
+    const row = matches[find.current]?.row ?? 0;
+    const h = body.rect.height;
+    if (row < body.top || row >= body.top + h) {
+      const top = Math.max(0, Math.min(win.rows.length - h, row - Math.floor(h / 2)));
+      this.app().setWindowScroll(win.rows.length - (top + h));
+    }
   }
 
   private drawSide(f: Frame, s: FullscreenFrame): void {
@@ -1597,6 +1741,18 @@ export class FullscreenSurface {
       return true;
     }
     if (this.find && !s?.approval && !s?.prompt) return this.findKey(k);
+    if (s?.window && !s.approval) {
+      if (this.winFind) return this.windowFindKey(k);
+      // ctrl+f in either window; `/` too in a shell's, which takes no typing.
+      if (
+        (k.ctrl && k.name === "f") ||
+        (s.window.kind === "shell" && k.text === "/" && !k.ctrl && !k.alt)
+      ) {
+        this.winFind = { query: "", current: -1, rows: undefined, matches: [] };
+        this.requestRender();
+        return true;
+      }
+    } else this.winFind = undefined;
     const composing = s && s.mode === "composing" && !s.window && !s.side;
     const levels = s?.menu?.items[s.menu.selected]?.levels;
     if (levels && (k.name === "left" || k.name === "right") && !k.ctrl && !k.alt) {
