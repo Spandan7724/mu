@@ -349,22 +349,42 @@ function renderTable(
 
   const cellBudget = width - chrome;
   const capped = widths.reduce((sum, cellWidth) => sum + cellWidth, 0) > cellBudget;
+  const longestWord = Array.from({ length: columns }, (_, column) =>
+    Math.max(
+      0,
+      ...split.map((cells) =>
+        Math.max(
+          0,
+          ...visibleInlineText(cells[column]?.body ?? "")
+            .split(/\s+/)
+            .map((word) => stringWidth(word)),
+        ),
+      ),
+    ),
+  );
   if (capped) {
-    // The largest cap that fits: narrow columns keep their natural width and
-    // only the wide ones wrap.
+    // No column narrower than its longest word when all of them fit, so words wrap
+    // whole; above that, the largest cap that fits: narrow columns keep their natural
+    // width and only the wide ones wrap.
+    const natural = [...widths];
+    const wordFloor = natural.map((cellWidth, column) =>
+      Math.min(cellWidth, Math.max(minimumCellWidth, longestWord[column] ?? 0)),
+    );
+    const floors =
+      wordFloor.reduce((sum, cellWidth) => sum + cellWidth, 0) <= cellBudget
+        ? wordFloor
+        : natural.map((cellWidth) => Math.min(cellWidth, minimumCellWidth));
+    const at = (cap: number) =>
+      natural.map((cellWidth, column) => Math.max(floors[column] ?? 0, Math.min(cellWidth, cap)));
     let low = minimumCellWidth;
     let high = Math.max(...widths);
     while (low < high) {
       const cap = Math.ceil((low + high) / 2);
-      const total = widths.reduce((sum, cellWidth) => sum + Math.min(cellWidth, cap), 0);
+      const total = at(cap).reduce((sum, cellWidth) => sum + cellWidth, 0);
       if (total <= cellBudget) low = cap;
       else high = cap - 1;
     }
-
-    const natural = [...widths];
-    for (let column = 0; column < widths.length; column++) {
-      widths[column] = Math.min(widths[column] ?? minimumCellWidth, low);
-    }
+    widths.splice(0, columns, ...at(low));
     let spare = cellBudget - widths.reduce((sum, cellWidth) => sum + cellWidth, 0);
     for (let column = widths.length - 1; column >= 0 && spare > 0; column--) {
       if ((widths[column] ?? 0) < (natural[column] ?? 0)) {
@@ -376,19 +396,6 @@ function renderTable(
   if (layoutKey && capped) {
     // The kept widths stay while no word has to break inside them that the fresh
     // layout would fit: a row with a longer word lays the table out again, once.
-    const longestWord = Array.from({ length: columns }, (_, column) =>
-      Math.max(
-        0,
-        ...split.map((cells) =>
-          Math.max(
-            0,
-            ...visibleInlineText(cells[column]?.body ?? "")
-              .split(/\s+/)
-              .map((word) => stringWidth(word)),
-          ),
-        ),
-      ),
-    );
     const keep =
       kept?.length === columns &&
       kept.every(

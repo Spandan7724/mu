@@ -442,6 +442,22 @@ describe("remembered layout", () => {
 });
 
 describe("rich Markdown blocks (fullscreen)", () => {
+  test("a capped table keeps every column as wide as its longest word when they fit", () => {
+    const text =
+      "| Feature | Python | Notes |\n| --- | --- | --- |\n" +
+      "| Memory | Garbage collected with reference counting and a cycle detector | Rust trades learning curve for predictability |";
+    setRichMarkdown(true);
+    try {
+      for (let width = 40; width <= 100; width++) {
+        const rows = renderMarkdown(text, width, "none").map((row) => stripAnsi(row));
+        if (rows.some((row) => row.includes("│")))
+          expect(rows.join("\n")).toContain("predictability");
+      }
+    } finally {
+      setRichMarkdown(false);
+    }
+  });
+
   test("a streaming table keeps its columns while rows arrive", () => {
     const head =
       "| Name | Detail |\n| --- | --- |\n| one | a long description that has to wrap in this column |\n";

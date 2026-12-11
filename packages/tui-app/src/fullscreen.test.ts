@@ -241,6 +241,40 @@ describe("fullscreen surface", () => {
     expect(out.endsWith("resume hint\n")).toBe(true);
   });
 
+  test("a picker preview keeps the list on its side and renders the reply's Markdown", () => {
+    const { app, show } = setup(120, 30);
+    const long = "go through this project and explain in detail every difference from main";
+    app.openPicker({
+      title: "resume a session",
+      items: [
+        {
+          label: long,
+          value: "a",
+          preview: [
+            { who: "you", text: long },
+            {
+              who: "mu",
+              text: "It adds a **fullscreen UI**.\n\n## History\n\n| a | b |\n| --- | --- |\n| x | y |",
+            },
+          ],
+        },
+        { label: "table", value: "b" },
+      ],
+      onChoose: () => {},
+    });
+    const lines = show();
+    const divider = lines.find((line) => line.includes("│ you"))?.indexOf("│ you") ?? -1;
+    expect(divider).toBeGreaterThan(0);
+    // Every list row ends before the divider.
+    for (const line of lines.filter((l) => l.includes("go through") || l.includes("table")))
+      expect(line.indexOf("go through")).toBeLessThan(divider);
+    const text = lines.join("\n");
+    expect(text).toContain("fullscreen UI");
+    expect(text).not.toContain("**");
+    expect(text).not.toContain("## ");
+    expect(text).not.toContain("| --- |");
+  });
+
   test("the status line counts changed files and a click on them runs /diff", () => {
     const { app, show, mouse, ran } = setup();
     app.setChangedFiles([

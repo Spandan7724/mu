@@ -12,6 +12,7 @@ import {
   graphemeWidth,
   type InputEvent,
   type Rect,
+  renderMarkdown,
   resetPalette,
   type ScreenBuffer,
   ScreenRenderer,
@@ -955,7 +956,7 @@ export class FullscreenSurface {
     let r = rect;
     const t = this.theme;
     this.frame(b, r, t.frame);
-    const inner = { x: r.x + 2, y: r.y + 1, width: r.width - 4, height: r.height - 2 };
+    let inner = { x: r.x + 2, y: r.y + 1, width: r.width - 4, height: r.height - 2 };
     const command =
       menu.kind === "commands" ? "/" : menu.kind === "mentions" ? "@" : (menu.title ?? "");
     const query =
@@ -995,6 +996,8 @@ export class FullscreenSurface {
         preview,
       );
       r = { ...r, width: split };
+      // The list keeps to its side of the divider.
+      inner = { ...inner, width: split - 4 };
     }
     if (menu.selected < this.menuTop) this.menuTop = menu.selected;
     const selectedDetail = detailRows(items[menu.selected], inner.width - 2).length;
@@ -1091,18 +1094,40 @@ export class FullscreenSurface {
     preview: readonly { who: string; text: string }[],
   ): void {
     const t = this.theme;
+    const width = Math.max(10, r.width - 5);
     let y = r.y;
     for (const turn of preview) {
       if (y >= r.y + r.height) break;
       const style = turn.who === "you" ? { ...t.user, bold: true } : { ...t.accent, bold: true };
       b.text(r.x, y, turn.who, this.screen.style(style));
-      for (const line of wrapText(turn.text, Math.max(10, r.width - 5)).map(withoutSoftWrapMarks)) {
+      // The reply reads as it did in the conversation; the prompt is what was typed.
+      for (const line of this.previewRows(turn, width)) {
         if (y >= r.y + r.height) break;
-        b.text(r.x + 5, y, line, this.screen.style(t.text));
+        if (turn.who === "you") b.text(r.x + 5, y, line, this.screen.style(t.text));
+        else this.ansi(b, r.x + 5, y, line);
         y++;
       }
       y++;
     }
+  }
+
+  private previewCache = new Map<string, string[]>();
+
+  private previewRows(turn: { who: string; text: string }, width: number): string[] {
+    const key = `${turn.who}\u0000${width}\u0000${turn.text}`;
+    let rows = this.previewCache.get(key);
+    if (!rows) {
+      rows = (
+        turn.who === "you"
+          ? wrapText(turn.text, width)
+          : renderMarkdown(turn.text.trimEnd(), width, this.theme.depth)
+      ).map(withoutSoftWrapMarks);
+      // Rendered blocks may end in blank rows; the gap between turns is drawn already.
+      while (rows.length > 0 && rows.at(-1)?.trim() === "") rows.pop();
+      if (this.previewCache.size >= 50) this.previewCache.clear();
+      this.previewCache.set(key, rows);
+    }
+    return rows;
   }
 
   private drawMenuRow(

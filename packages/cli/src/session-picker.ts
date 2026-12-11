@@ -42,8 +42,15 @@ export function sessionPreview(
     .map((message) => messageText(message.content))
     .filter(Boolean)
     .at(-1);
-  const clip = (text: string) =>
-    text.length > PREVIEW_CHARS ? `${text.slice(0, PREVIEW_CHARS)}…` : text;
+  // Clipped at a line break where there is one, so Markdown is not cut mid-emphasis or
+  // mid-table.
+  const clip = (text: string) => {
+    if (text.length <= PREVIEW_CHARS) return text;
+    const line = text.lastIndexOf("\n", PREVIEW_CHARS);
+    return line > PREVIEW_CHARS / 2
+      ? `${text.slice(0, line).trimEnd()}\n\n…`
+      : `${text.slice(0, PREVIEW_CHARS)}…`;
+  };
   return [
     { who: "you", text: clip(messageText(messages[lastUser]?.content)) },
     ...(reply ? [{ who: "mu", text: clip(reply) }] : []),
