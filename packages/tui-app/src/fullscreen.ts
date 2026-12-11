@@ -397,7 +397,8 @@ export class FullscreenSurface {
     this.composerRect = { x: 1, y: boxY, width: Math.max(10, width - 2), height: boxHeight };
     this.paneRect = { x: 0, y: 0, width: Math.max(1, width - 1), height: Math.max(1, heldY) };
 
-    if (s.welcome) this.drawWelcome(b, this.paneRect);
+    // A menu covers the welcome; its hints would show around a narrow one.
+    if (s.welcome && !s.menu) this.drawWelcome(b, this.paneRect);
     else {
       this.drawPane(f, s);
       if (this.find) this.drawMatches(f, s);
@@ -993,9 +994,11 @@ export class FullscreenSurface {
     this.menuTop = Math.max(0, Math.min(this.menuTop, Math.max(0, items.length - listHeight)));
     if (items.length === 0) b.text(inner.x, listTop, "no matches", this.screen.style(t.faint));
     // Grouped commands: the group's name heads its first row, in a column of its own.
-    const groupWidth = items.some((item) => item.group)
-      ? Math.max(...items.map((item) => stringWidth(item.group ?? ""))) + 2
-      : 0;
+    // Narrow, the names and descriptions need the room the group column takes.
+    const groupWidth =
+      inner.width >= 60 && items.some((item) => item.group)
+        ? Math.max(...items.map((item) => stringWidth(item.group ?? ""))) + 2
+        : 0;
     // Names take what they need when descriptions still fit beside them; otherwise
     // two fifths of the width.
     const longestName = Math.max(

@@ -64,6 +64,16 @@ describe("width measurement", () => {
     expect(stringWidth("hello")).toBe(5);
   });
 
+  test("a long hyphenated word breaks after its hyphen", () => {
+    expect(wrapText("supports object-oriented code", 14)).toEqual([
+      "supports",
+      "object-",
+      "oriented code",
+    ]);
+    // A leading dash is not a break: list markers and flags stay with their word.
+    expect(wrapText("run --verbose-output now", 12)).toEqual(["run", "--verbose-", "output now"]);
+  });
+
   test("nonspacing marks in any script take no cell", () => {
     // Hebrew points, Devanagari signs, and the row/column marks of kitty image cells.
     expect(stringWidth("שָׁלוֹם")).toBe(4);

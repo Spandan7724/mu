@@ -270,9 +270,13 @@ function wrapPlain(line: string, width: number, indent: string, breaks: boolean[
       }
     }
 
+    const previous = current[current.length - 1]?.text;
     current.push(token);
     currentWidth += w;
     if (token.text === " ") wordStart = current.length;
+    // A hyphen inside a word is a break too: object- / oriented, not object-oriente / d.
+    else if (token.text === "-" && previous !== undefined && /[\p{L}\p{N}]/u.test(previous))
+      wordStart = current.length;
   }
 
   if (current.length > 0) flush();
