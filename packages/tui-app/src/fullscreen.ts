@@ -12,6 +12,7 @@ import {
   graphemeWidth,
   type InputEvent,
   type Rect,
+  RowsSelection,
   renderMarkdown,
   resetPalette,
   type ScreenBuffer,
@@ -248,7 +249,11 @@ export class FullscreenSurface {
       }
     | undefined;
   private sideMax = 0;
-  private dragging = false;
+  // What a drag is selecting: the pane, or rows a float draws.
+  private dragging: "pane" | RowsSelection | undefined;
+  // Selectable rows of the floats on screen, by float; a float not painted loses its own.
+  private floatRows = new Map<string, RowsSelection>();
+  private floatsSeen = new Set<string>();
   private pressedAt: { x: number; y: number; time: number; count: number } | undefined;
   private notice: { text: string; until: number } | undefined;
   // Find in the conversation (ctrl+f): matches in the pane's rows, the current one, and
@@ -384,7 +389,29 @@ export class FullscreenSurface {
     // Images the rows just placed reach the terminal before the cells that show them.
     const images = this.images?.takeTransmissions();
     if (images) this.terminal.write(images);
+    this.floatsSeen.clear();
     this.screen.paint((frame) => this.draw(frame, state));
+    for (const id of this.floatRows.keys()) if (!this.floatsSeen.has(id)) this.floatRows.delete(id);
+  }
+
+  // Records rows a float drew (from `top`, `count` of them, at the rect's top-left) so
+  // they can be selected, and paints the selection over them.
+  private selectable(
+    id: string,
+    b: ScreenBuffer,
+    rect: Rect,
+    rows: readonly string[],
+    top: number,
+    count: number,
+  ): void {
+    let rowsSel = this.floatRows.get(id);
+    if (!rowsSel) {
+      rowsSel = new RowsSelection();
+      this.floatRows.set(id, rowsSel);
+    }
+    this.floatsSeen.add(id);
+    rowsSel.painted(rect, rows, top, count);
+    rowsSel.paint(b);
   }
 
   private span(text: string, style: CellStyle): { text: string; style: number } {
@@ -771,14 +798,22 @@ export class FullscreenSurface {
   }
 
   // Rows ending `scroll` rows above the last; returns the largest useful scroll.
-  private body(b: ScreenBuffer, r: Rect, rows: readonly string[], scroll: number): number {
+  private body(
+    b: ScreenBuffer,
+    r: Rect,
+    rows: readonly string[],
+    scroll: number,
+    id?: string,
+  ): number {
     const max = Math.max(0, rows.length - r.height);
     const up = Math.min(scroll, max);
     const end = rows.length - up;
+    const top = Math.max(0, end - r.height);
     b.pushClip(r);
-    rows.slice(Math.max(0, end - r.height), end).forEach((row, i) => {
+    rows.slice(top, end).forEach((row, i) => {
       this.ansi(b, r.x, r.y + i, row);
     });
+    if (id) this.selectable(id, b, r, rows, top, end - top);
     b.popClip();
     if (up > 0) {
       const badge = ` ↓ ${up} newer rows `;
@@ -1133,8 +1168,16 @@ export class FullscreenSurface {
         b.text(r.x, y, row.who, this.screen.style(style));
       }
       if (row.ansi) this.ansi(b, r.x + 5, y, row.line);
-      else b.text(r.x + 5, y, row.line, this.screen.style(t.text));
+      else b.text(r.x + 5, y, withoutSoftWrapMarks(row.line), this.screen.style(t.text));
     }
+    this.selectable(
+      "preview",
+      b,
+      { x: r.x + 5, y: r.y, width: Math.max(1, r.width - 7), height: r.height },
+      rows.map((row) => row.line),
+      top,
+      Math.min(r.height, rows.length - top),
+    );
     if (max > 0) {
       // Where the window sits in a preview longer than it, in the column beside it.
       const thumb = scrollbarThumb(rows.length, top, r.height, r.height);
@@ -1168,9 +1211,9 @@ export class FullscreenSurface {
         turn.who === "you"
           ? wrapText(turn.text, width)
           : renderMarkdown(turn.text.trimEnd(), width, this.theme.depth)
-      ).map(withoutSoftWrapMarks);
+      ).slice();
       // Rendered blocks may end in blank rows; the gap between turns is drawn already.
-      while (rows.length > 0 && rows.at(-1)?.trim() === "") rows.pop();
+      while (rows.length > 0 && stripAnsi(rows.at(-1) ?? "").trim() === "") rows.pop();
       if (this.previewCache.size >= 50) this.previewCache.clear();
       this.previewCache.set(key, rows);
     }
@@ -1307,7 +1350,7 @@ export class FullscreenSurface {
           width: r.width - 4,
           height: Math.max(1, r.height - 2 - box),
         };
-        const max = this.body(b, inner, win.rows, win.scroll);
+        const max = this.body(b, inner, win.rows, win.scroll, "window");
         if (win.scroll > max) this.app().setWindowScroll(max);
         if (win.editor)
           this.editorBox(
@@ -1356,7 +1399,7 @@ export class FullscreenSurface {
           height: draft + 2,
         };
         const inner = { x: r.x + 1, y: r.y + 1, width: r.width - 2, height: box.y - r.y - 1 };
-        this.sideMax = this.body(b, inner, side.rows, this.sideScroll);
+        this.sideMax = this.body(b, inner, side.rows, this.sideScroll, "side");
         if (side.rows.every((row) => row.trim() === "") && inner.height > 2) {
           const words =
             "a quick question beside the work: it sees the conversation, changes nothing and is not saved";
@@ -1425,10 +1468,19 @@ export class FullscreenSurface {
           const where = ` ${info.scroll + 1}–${last} of ${rows.length} `;
           b.text(r.x + r.width - 2 - stringWidth(where), r.y, where, this.screen.style(t.faint));
         }
+        const shown = rows.map((row) => (row.startsWith("  ") ? row.slice(2) : row));
         b.pushClip(inner);
-        rows.slice(info.scroll, info.scroll + inner.height).forEach((row, i) => {
-          this.ansi(b, inner.x, inner.y + i, row.startsWith("  ") ? row.slice(2) : row);
+        shown.slice(info.scroll, info.scroll + inner.height).forEach((row, i) => {
+          this.ansi(b, inner.x, inner.y + i, row);
         });
+        this.selectable(
+          "info",
+          b,
+          inner,
+          shown,
+          info.scroll,
+          Math.min(inner.height, shown.length - info.scroll),
+        );
         b.popClip();
         f.region(r, "info");
       },
@@ -1635,6 +1687,22 @@ export class FullscreenSurface {
         this.requestRender();
         return true;
       }
+      const rows = this.floatAt(hit, x, y);
+      if (rows) {
+        const point = rows.pointAt(x, y);
+        if (point) {
+          this.clearSelections();
+          if (count === 2) rows.selectWord(point);
+          else if (count >= 3) rows.selectLine(point);
+          else {
+            rows.selection = { anchor: point, head: point };
+            this.dragging = rows;
+          }
+          if (count >= 2) this.copyText(rows.text());
+          this.requestRender();
+        }
+        return true;
+      }
       if (hit === "running" && s?.mode === "composing") {
         if (app.editor.isEmpty) this.key("down");
         this.requestRender();
@@ -1666,11 +1734,12 @@ export class FullscreenSurface {
       if (hit === "pane") {
         const point = this.view.pointAt(x, y);
         if (point) {
+          this.clearSelections();
           if (count === 2) this.view.selection = wordAt(this.view, point);
           else if (count >= 3) this.view.selection = lineAt(this.view, point);
           else {
             this.view.selection = { anchor: point, head: point };
-            this.dragging = true;
+            this.dragging = "pane";
           }
           if (count >= 2) this.copySelection();
           this.requestRender();
@@ -1679,7 +1748,20 @@ export class FullscreenSurface {
       }
       return hit !== undefined && hit !== "";
     }
-    if (event.action === "drag" && this.dragging && this.view.selection) {
+    const rows = this.dragging instanceof RowsSelection ? this.dragging : undefined;
+    if (rows?.selection && (event.action === "drag" || event.action === "release")) {
+      const point = rows.pointAt(x, y);
+      if (point) rows.selection = { anchor: rows.selection.anchor, head: point };
+      if (event.action === "release") {
+        this.dragging = undefined;
+        const { anchor, head } = rows.selection;
+        if (anchor.row === head.row && anchor.col === head.col) rows.selection = undefined;
+        else this.copyText(rows.text());
+      }
+      this.requestRender();
+      return true;
+    }
+    if (event.action === "drag" && this.dragging === "pane" && this.view.selection) {
       if (y < this.paneRect.y) this.view.scrollBy(-1);
       if (y >= this.paneRect.y + this.paneRect.height) this.view.scrollBy(1);
       const point = this.view.pointAt(x, Math.max(0, Math.min(this.paneRect.height - 1, y)));
@@ -1687,8 +1769,8 @@ export class FullscreenSurface {
       this.requestRender();
       return true;
     }
-    if (event.action === "release" && this.dragging) {
-      this.dragging = false;
+    if (event.action === "release" && this.dragging === "pane") {
+      this.dragging = undefined;
       const sel = this.view.selection;
       if (sel && samePoint(sel.anchor, sel.head)) {
         // A click: expand or collapse the item under it.
@@ -1701,6 +1783,20 @@ export class FullscreenSurface {
       return true;
     }
     return event.action !== "move";
+  }
+
+  // The selectable rows of the float under a cell, if it draws any there.
+  private floatAt(hit: string | undefined, x: number, y: number): RowsSelection | undefined {
+    const id =
+      hit === "menu" ? "preview" : hit === "window" || hit === "side" || hit === "info" ? hit : "";
+    const rows = this.floatRows.get(id);
+    return rows?.contains(x, y) ? rows : undefined;
+  }
+
+  // One selection at a time, across the pane and every float.
+  private clearSelections(): void {
+    this.view.selection = undefined;
+    for (const rows of this.floatRows.values()) rows.selection = undefined;
   }
 
   private clickMenu(menu: NonNullable<FullscreenFrame["menu"]>, y: number): void {

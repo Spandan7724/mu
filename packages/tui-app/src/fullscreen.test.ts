@@ -263,6 +263,116 @@ describe("fullscreen surface", () => {
     expect(failed).not.toContain("copied 8");
   });
 
+  // Drags across `text` on screen, from its first character to `last` of it.
+  const dragOver = (
+    lines: string[],
+    mouse: ReturnType<typeof setup>["mouse"],
+    from: string,
+    to: string,
+  ) => {
+    const y0 = lines.findIndex((line) => line.includes(from));
+    const y1 = lines.findIndex((line) => line.includes(to));
+    const x0 = (lines[y0] ?? "").indexOf(from);
+    const x1 = (lines[y1] ?? "").indexOf(to) + to.length - 1;
+    mouse("press", x0, y0);
+    mouse("drag", x1, y1);
+    mouse("release", x1, y1);
+  };
+  const osc52 = (text: string) => `\u001b]52;c;${Buffer.from(text).toString("base64")}\u0007`;
+
+  test("text in an info float selects and copies without its frame", () => {
+    const { surface, show, mouse, written } = setup();
+    surface.openInfo({
+      title: "cost",
+      render: () => ["  first row of it", "  second row of it"],
+      keys: "esc close",
+    });
+    dragOver(show(), mouse, "row of it", "second row");
+    expect(written.join("")).toContain(osc52("row of it\nsecond row"));
+    // The float stays open, and the selection shows inverted.
+    expect(show().join("\n")).toContain("first row");
+  });
+
+  test("a shell window's log selects across rows and copies them", () => {
+    const { app, show, mouse, written, key } = setup(80, 24);
+    app.handleEvent({
+      type: "tool_execution_start",
+      toolCallId: "c1",
+      toolName: "bash",
+      args: { command: "bun dev", run_in_background: true },
+    } as AgentEvent);
+    app.handleEvent({ type: "task_started", taskId: "t1", command: "bun dev", background: true });
+    app.handleEvent({
+      type: "task_output",
+      taskId: "t1",
+      chunk: "line alpha\nline beta\nline gamma\n",
+    });
+    key("down");
+    key("return");
+    const lines = show();
+    expect(lines.join("\n")).toContain("line gamma");
+    dragOver(lines, mouse, "alpha", "line beta");
+    expect(written.join("")).toContain(osc52("alpha\nline beta"));
+    // A double click takes a word.
+    const y = lines.findIndex((line) => line.includes("line gamma"));
+    const x = (lines[y] ?? "").indexOf("gamma") + 1;
+    mouse("press", x, y);
+    mouse("release", x, y);
+    mouse("press", x, y);
+    mouse("release", x, y);
+    expect(written.join("")).toContain(osc52("gamma"));
+  });
+
+  test("the side conversation's rows select; a click in it clears the selection", () => {
+    const { app, show, mouse, written } = setup(100, 30);
+    app.openSideConversation("fake/fake-1", 100_000, ["off"]);
+    app.handleEvent(
+      {
+        type: "message_end",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "the side answer is here" }],
+          model: "fake",
+          usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+          stopReason: "end",
+          timestamp: 1,
+        },
+      } as AgentEvent,
+      "side",
+    );
+    const lines = show();
+    dragOver(lines, mouse, "side answer", "answer is");
+    expect(written.join("")).toContain(osc52("side answer is"));
+    const y = lines.findIndex((line) => line.includes("side answer"));
+    const x = (lines[y] ?? "").indexOf("side answer");
+    written.length = 0;
+    mouse("press", x + 2, y);
+    mouse("release", x + 2, y);
+    show();
+    expect(written.join("")).not.toContain("\u001b]52;");
+  });
+
+  test("a picker preview selects its reply without the list beside it", () => {
+    const { app, show, mouse, written } = setup(120, 30);
+    app.openPicker({
+      title: "resume a session",
+      items: [
+        {
+          label: "the session",
+          value: "a",
+          preview: [
+            { who: "you", text: "what changed" },
+            { who: "mu", text: "The parser moved to the new API." },
+          ],
+        },
+      ],
+      onSelect: () => {},
+    } as never);
+    dragOver(show(), mouse, "parser moved", "new API.");
+    expect(written.join("")).toContain(osc52("parser moved to the new API."));
+    expect(app.currentMode).toBe("picker");
+  });
+
   test("exit leaves the alternate screen and prints only the hint", () => {
     const { show, surface, written } = setup();
     show();

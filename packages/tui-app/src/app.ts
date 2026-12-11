@@ -2002,7 +2002,7 @@ export class App {
         depth,
       ),
       state: styleText(state, { dim: true }, depth),
-      rows: shellLogRows(task ? taskOutputLines(task) : [], width),
+      rows: shellLogRows(task ? taskOutputLines(task) : [], width).map(strip),
       scroll: window.scroll,
       keys,
     };

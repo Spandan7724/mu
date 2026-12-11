@@ -325,29 +325,18 @@ export class ScrollView {
     const from = this.indexById.get(range.from.id);
     const to = this.indexById.get(range.to.id);
     if (from === undefined || to === undefined) return "";
-    let out = "";
-    let started = false;
-    // A row a wrap broke joins the next one again (a space where the break took one).
-    let join: string | undefined;
+    const pieces: string[] = [];
     for (let index = from; index <= to; index++) {
       const lines = this.rows(index);
-      const first = index === from ? range.from.row : 0;
-      const last = index === to ? range.to.row : lines.length - 1;
-      for (let row = first; row <= last && row < lines.length; row++) {
-        const line = lines[row] ?? "";
-        const plain = stripAnsi(line);
-        const start = index === from && row === range.from.row ? range.from.col : 0;
-        const end =
-          index === to && row === range.to.row ? range.to.col + 1 : Number.POSITIVE_INFINITY;
-        const piece = sliceColumns(plain, start, end).trimEnd();
-        if (join !== undefined) out += join + piece.trimStart();
-        else out += (started ? "\n" : "") + piece;
-        started = true;
-        join = line.includes(SOFT_WRAP_SPACE) ? " " : line.includes(SOFT_WRAP) ? "" : undefined;
-      }
-      join = undefined;
+      pieces.push(
+        rowsText(
+          lines,
+          index === from ? range.from : { row: 0, col: 0 },
+          index === to ? range.to : { row: lines.length - 1, col: Number.POSITIVE_INFINITY },
+        ),
+      );
     }
-    return out;
+    return pieces.join("\n");
   }
 
   // The rows of the wrapped line around a point, from its first character to its last
@@ -355,22 +344,141 @@ export class ScrollView {
   lineAround(point: ContentPoint): { anchor: ContentPoint; head: ContentPoint } | undefined {
     const index = this.indexById.get(point.id);
     if (index === undefined) return undefined;
-    const lines = this.rows(index);
-    const wrapped = (row: number) => {
-      const line = lines[row] ?? "";
-      return line.includes(SOFT_WRAP_SPACE) || line.includes(SOFT_WRAP);
-    };
-    let first = point.row;
-    while (first > 0 && wrapped(first - 1)) first--;
-    let last = point.row;
-    while (last < lines.length - 1 && wrapped(last)) last++;
-    const head = stripAnsi(lines[first] ?? "");
-    const tail = stripAnsi(lines[last] ?? "").trimEnd();
-    const indent = stringWidth(head) - stringWidth(head.trimStart());
-    return {
-      anchor: { id: point.id, row: first, col: indent },
-      head: { id: point.id, row: last, col: Math.max(0, stringWidth(tail) - 1) },
-    };
+    const { from, to } = lineAroundRow(this.rows(index), point.row);
+    return { anchor: { id: point.id, ...from }, head: { id: point.id, ...to } };
+  }
+}
+
+// A point in a list of rows: the row's index and a display column.
+export interface RowPoint {
+  row: number;
+  col: number;
+}
+
+// Plain text from one point to another (both inclusive) of rows, one line per row without
+// trailing spaces; a row a wrap broke joins the next again (a space where the break took one).
+export function rowsText(lines: readonly string[], from: RowPoint, to: RowPoint): string {
+  let out = "";
+  let join: string | undefined;
+  for (let row = Math.max(0, from.row); row <= to.row && row < lines.length; row++) {
+    const line = lines[row] ?? "";
+    const start = row === from.row ? from.col : 0;
+    const end = row === to.row ? to.col + 1 : Number.POSITIVE_INFINITY;
+    const piece = sliceColumns(stripAnsi(line), start, end).trimEnd();
+    if (join !== undefined) out += join + piece.trimStart();
+    else out += (row > from.row ? "\n" : "") + piece;
+    join = line.includes(SOFT_WRAP_SPACE) ? " " : line.includes(SOFT_WRAP) ? "" : undefined;
+  }
+  return out;
+}
+
+// The wrapped line around a row, from its first character (after its indent) to its last.
+export function lineAroundRow(
+  lines: readonly string[],
+  row: number,
+): { from: RowPoint; to: RowPoint } {
+  let first = row;
+  while (first > 0 && isContinued(lines[first - 1])) first--;
+  let last = row;
+  while (last < lines.length - 1 && isContinued(lines[last])) last++;
+  const head = stripAnsi(lines[first] ?? "");
+  const tail = stripAnsi(lines[last] ?? "").trimEnd();
+  const indent = stringWidth(head) - stringWidth(head.trimStart());
+  return {
+    from: { row: first, col: indent },
+    to: { row: last, col: Math.max(0, stringWidth(tail) - 1) },
+  };
+}
+
+// The columns of the word (a run of non-spaces) at a column of plain text.
+export function wordAround(text: string, col: number): { from: number; to: number } {
+  let at = 0;
+  let start = 0;
+  let end = 0;
+  for (const g of graphemes(text)) {
+    const w = graphemeWidth(g);
+    if (!/\S/.test(g)) {
+      if (at >= col) break;
+      start = at + w;
+    }
+    at += w;
+    end = at;
+  }
+  return { from: start, to: Math.max(start, end - 1) };
+}
+
+// Selection over rows a float draws itself (a window's log, a preview): the float reports
+// what each paint showed, and the selection lives in row indices, so it survives scrolling
+// and rows added at the end.
+export class RowsSelection {
+  private lines: readonly string[] = [];
+  private rect: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  private top = 0;
+  private count = 0;
+  selection: { anchor: RowPoint; head: RowPoint } | undefined;
+
+  // Rows from `top` were drawn from the rect's top-left, `count` of them.
+  painted(rect: Rect, lines: readonly string[], top: number, count: number): void {
+    this.rect = rect;
+    this.lines = lines;
+    this.top = top;
+    this.count = Math.max(0, Math.min(count, rect.height));
+  }
+
+  get area(): Rect {
+    return this.rect;
+  }
+
+  contains(x: number, y: number): boolean {
+    const r = this.rect;
+    return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + Math.max(1, this.count);
+  }
+
+  // The row point under a cell, clamped to the rows on screen.
+  pointAt(x: number, y: number): RowPoint | undefined {
+    if (this.count === 0) return undefined;
+    const r = this.rect;
+    const i = Math.max(0, Math.min(this.count - 1, y - r.y));
+    const col = y - r.y >= this.count ? r.width : Math.max(0, Math.min(r.width - 1, x - r.x));
+    return { row: this.top + i, col };
+  }
+
+  private range(): { from: RowPoint; to: RowPoint } | undefined {
+    if (!this.selection) return undefined;
+    const { anchor, head } = this.selection;
+    const before = anchor.row - head.row || anchor.col - head.col;
+    return before <= 0 ? { from: anchor, to: head } : { from: head, to: anchor };
+  }
+
+  paint(buffer: ScreenBuffer): void {
+    const range = this.range();
+    if (!range) return;
+    const r = this.rect;
+    for (let i = 0; i < this.count; i++) {
+      const row = this.top + i;
+      if (row < range.from.row || row > range.to.row) continue;
+      const x0 = row === range.from.row ? range.from.col : 0;
+      const x1 = row === range.to.row ? range.to.col + 1 : r.width;
+      buffer.restyle(
+        { x: r.x + x0, y: r.y + i, width: Math.max(0, Math.min(r.width, x1) - x0), height: 1 },
+        (id) => buffer.table.with(id, { inverse: !buffer.table.get(id).inverse }),
+      );
+    }
+  }
+
+  text(): string {
+    const range = this.range();
+    return range ? rowsText(this.lines, range.from, range.to) : "";
+  }
+
+  selectWord(point: RowPoint): void {
+    const { from, to } = wordAround(stripAnsi(this.lines[point.row] ?? ""), point.col);
+    this.selection = { anchor: { row: point.row, col: from }, head: { row: point.row, col: to } };
+  }
+
+  selectLine(point: RowPoint): void {
+    const { from, to } = lineAroundRow(this.lines, point.row);
+    this.selection = { anchor: from, head: to };
   }
 }
 
