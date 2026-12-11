@@ -253,6 +253,10 @@ describe("fullscreen surface", () => {
     const x = status.indexOf("2 files");
     mouse("press", x + 1, lines.length - 1);
     expect(ran).toEqual(["/diff"]);
+    // Files without lines (images, binaries) are counted without line counts.
+    app.setChangedFiles([{ added: 0, removed: 0 }]);
+    expect(show().at(-1)).toContain("1 file ");
+    expect(show().at(-1)).not.toContain("+0");
   });
 
   test("an info float shows rows, takes its key and closes on esc", () => {

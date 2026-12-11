@@ -820,11 +820,20 @@ export class FullscreenSurface {
     const changes = s.facts.changes;
     if (changes && changes.files > 0)
       facts.push({
+        // Line counts only when there are lines: binary files change without any.
         spans: [
-          { text: `${changes.files} file${changes.files === 1 ? "" : "s"} `, style: t.faint },
-          { text: `+${changes.added}`, style: t.ok },
-          { text: " ", style: {} },
-          { text: `−${changes.removed}`, style: t.err },
+          {
+            text: `${changes.files} file${changes.files === 1 ? "" : "s"}`,
+            style: t.faint,
+          },
+          ...(changes.added + changes.removed > 0
+            ? [
+                { text: " ", style: {} },
+                { text: `+${changes.added}`, style: t.ok },
+                { text: " ", style: {} },
+                { text: `−${changes.removed}`, style: t.err },
+              ]
+            : []),
         ],
         region: "changes",
       });
