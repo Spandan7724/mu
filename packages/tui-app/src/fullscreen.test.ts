@@ -419,6 +419,28 @@ describe("fullscreen surface", () => {
     expect(app.openWindowKind).toBe("shell");
   });
 
+  test("a click places the caret on a wrapped row of the draft and on a later line", () => {
+    const { app, show, type, mouse, send } = setup(40, 24);
+    const first = "alpha beta gamma delta epsilon zeta eta theta iota kappa";
+    type(first);
+    send({ type: "key", key: { name: "return", ctrl: false, alt: true, shift: false } });
+    type("second line");
+    const lines = show();
+    const at = (word: string) => {
+      const y = lines.findIndex((line) => line.includes(word));
+      return { x: (lines[y] ?? "").indexOf(word), y };
+    };
+    const kappa = at("kappa");
+    expect(kappa.y).toBeGreaterThan(at("alpha").y);
+    mouse("press", kappa.x + 1, kappa.y);
+    mouse("release", kappa.x + 1, kappa.y);
+    expect(app.editor.offset).toBe(first.indexOf("kappa") + 1);
+    const line = at("line");
+    mouse("press", line.x, line.y);
+    mouse("release", line.x, line.y);
+    expect(app.editor.offset).toBe(first.length + 1 + "second ".length);
+  });
+
   // Drags across `text` on screen, from its first character to `last` of it.
   const dragOver = (
     lines: string[],

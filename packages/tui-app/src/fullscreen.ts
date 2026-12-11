@@ -20,6 +20,8 @@ import {
   type ScrollItem,
   ScrollView,
   type SelectItem,
+  SOFT_WRAP,
+  SOFT_WRAP_SPACE,
   scrollbarThumb,
   setPalette,
   setRichMarkdown,
@@ -2084,25 +2086,46 @@ export class FullscreenSurface {
     }
   }
 
+  // Maps a click in the composer to an offset in the draft, through the rows the editor
+  // drew: a row a wrap broke continues its line (one space further when the break took one).
   private placeCaret(s: FullscreenFrame, x: number, y: number): void {
     const editor = this.app().editor;
     const lines = editor.text.split("\n");
-    // Only a draft whose rows are its lines maps a cell to an offset.
-    if (s.composer.rows.length !== lines.length) return;
-    const caretRow = s.composer.rows.findIndex((row) => row.includes(BLOCK_CURSOR_ON));
+    const rows = s.composer.rows;
+    const caretRow = rows.findIndex((row) => row.includes(BLOCK_CURSOR_ON));
     const inner = this.composerRect.height - 2;
-    const start = Math.max(0, Math.min(lines.length - inner, caretRow - inner + 1));
-    const row = start + (y - this.composerRect.y - 1);
-    if (row < 0 || row >= lines.length) return;
+    const start = Math.max(0, Math.min(rows.length - inner, caretRow - inner + 1));
+    const target = start + (y - this.composerRect.y - 1);
+    if (target < 0 || target >= rows.length) return;
+    // Every row opens with the marker or its indent, two columns.
+    const plain = (row: string) => [...graphemes(stripAnsi(row))].slice(2).join("");
+    let line = 0;
+    let before = 0;
+    for (let r = 0; r < target; r++) {
+      const row = rows[r] ?? "";
+      if (row.includes(SOFT_WRAP_SPACE)) before += plain(row).length + 1;
+      else if (row.includes(SOFT_WRAP)) before += plain(row).length;
+      else {
+        line++;
+        before = 0;
+      }
+    }
+    if (line >= lines.length) return;
+    // Shell mode hides the `!` that starts the draft.
+    const hidden = line === 0 && s.composer.title === "shell" ? 1 : 0;
     const col = x - (this.composerRect.x + 2) - 2;
-    let offset = lines.slice(0, row).reduce((sum, line) => sum + line.length + 1, 0);
+    let within = 0;
     let width = 0;
-    for (const g of graphemes(lines[row] ?? "")) {
+    for (const g of graphemes(plain(rows[target] ?? ""))) {
       const w = graphemeWidth(g);
       if (width + w > col) break;
       width += w;
-      offset += g.length;
+      within += g.length;
     }
+    const text = lines[line] ?? "";
+    const offset =
+      lines.slice(0, line).reduce((sum, l) => sum + l.length + 1, 0) +
+      Math.min(text.length, hidden + before + within);
     editor.setOffset(offset);
     this.requestRender();
   }
