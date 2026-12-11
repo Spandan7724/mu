@@ -2879,7 +2879,7 @@ export class App {
     const callbacks = this.options.callbacks;
     const sep = ` ${GLYPHS.separator} `;
     if (text.trim().length === 0 || this.mode !== "composing") {
-      return `esc interrupt${sep}ctrl+o transcript`;
+      return this.options.fullscreen ? "esc interrupt" : `esc interrupt${sep}ctrl+o transcript`;
     }
     if (this.isShellMode) return `enter run${sep}esc interrupt`;
     if (text.startsWith("/")) return "esc interrupt";

@@ -1273,6 +1273,23 @@ export class FullscreenSurface {
         };
         const inner = { x: r.x + 1, y: r.y + 1, width: r.width - 2, height: box.y - r.y - 1 };
         this.sideMax = this.body(b, inner, side.rows, this.sideScroll);
+        if (side.rows.every((row) => row.trim() === "") && inner.height > 2) {
+          const words =
+            "a quick question beside the work: it sees the conversation, changes nothing and is not saved";
+          b.pushClip(inner);
+          wrapText(words, Math.max(10, inner.width - 4))
+            .map(withoutSoftWrapMarks)
+            .forEach(
+              (line, i) =>
+                void b.text(
+                  inner.x + 2,
+                  inner.y + 1 + i,
+                  line,
+                  this.screen.style(this.theme.faint),
+                ),
+            );
+          b.popClip();
+        }
         this.sideScroll = Math.min(this.sideScroll, this.sideMax);
         const focused = s.composer.focused && !s.menu && !s.prompt;
         this.editorBox(f, box, s.composer.rows, focused, {
@@ -1349,7 +1366,7 @@ export class FullscreenSurface {
       z: 4,
       backdrop: true,
       paint: (b, r) => {
-        this.frame(b, r, this.theme.frame);
+        this.frame(b, r, this.theme.frame, { bottomLeft: "←→ choose · enter confirm · esc deny" });
         const inner = { x: r.x + 2, y: r.y + 1, width: r.width - 4, height: r.height - 2 };
         b.pushClip(inner);
         rows.slice(0, inner.height).forEach((row, i) => {
