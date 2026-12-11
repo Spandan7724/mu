@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.2 — 2026-12-11
+
+### Terminal UI
+
+- Your messages appear in bright white on dark terminals. Light terminals are unchanged.
+- File citations at the end of a paragraph stay together on their own row, even when
+  separated by middle dots, dashes, or words such as “and”.
+
 ## 0.4.1 — 2026-12-09
 
 ### CLI and terminal UI
