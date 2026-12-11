@@ -96,8 +96,16 @@ export const FULLSCREEN_KEYBINDING_GROUPS: KeybindingGroup[] = [
         description:
           "find in the conversation — enter or ↑ older, ↓ newer; opens calls whose output matches",
       },
-      { keys: "drag", description: "copy the selection (wrapped lines are joined again)" },
+      {
+        keys: "drag",
+        description: "copy the selection (wrapped lines are joined again), in windows too",
+      },
       { keys: "double · triple click", description: "copy a word · a whole line" },
+      { keys: "ctrl+c", description: "with a selection: copy it again and clear it" },
+      {
+        keys: "ctrl+click · alt+click",
+        description: "open a link (over SSH: copy it); alt where ctrl+click is the terminal's",
+      },
       { keys: "shift+drag", description: "the terminal's own selection" },
     ],
   },
@@ -152,6 +160,10 @@ export const FULLSCREEN_KEYBINDING_GROUPS: KeybindingGroup[] = [
       { keys: "←→", description: "the thinking level, in /model" },
       { keys: "del twice", description: "revert that file to before the session, in /diff" },
       { keys: "esc · click outside", description: "close" },
+      {
+        keys: "click an approval option",
+        description: "answer with it; deny takes a second click, so a reason can be typed",
+      },
     ],
   },
 ];

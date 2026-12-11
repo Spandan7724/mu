@@ -131,6 +131,7 @@ import {
   sortPickerModels,
   thinkingLevelRows,
 } from "./model-picker.ts";
+import { openLink } from "./open-link.ts";
 import { nextPermissionMode } from "./permissions.ts";
 import { createRendererRegistry, profileTagline } from "./presentation.ts";
 import { browserFlags } from "./profiles.ts";
@@ -474,13 +475,14 @@ export async function runInteractive(
   const fullscreen = args.fullscreen ?? userConfig.fullscreen === true;
   // Fullscreen draws from the app itself, so it ignores the inline frames passed to it.
   const surface = fullscreen
-    ? new FullscreenSurface(
-        terminal,
-        () => app,
-        depth,
-        16,
-        (text) => void runCommand(text),
-        async (text) => {
+    ? new FullscreenSurface(terminal, () => app, depth, 16, {
+        runCommand: (text) => void runCommand(text),
+        openLink: (url) => {
+          // A browser started over SSH would open on the remote machine.
+          if (process.env.SSH_TTY || process.env.SSH_CONNECTION) return "remote";
+          return openLink(url) ? "opened" : "failed";
+        },
+        copy: async (text) => {
           const result = await copyToClipboard(text, {
             env: process.env,
             platform: process.platform,
@@ -496,7 +498,7 @@ export async function runInteractive(
                 : "tmux could not take it",
           };
         },
-      )
+      })
     : undefined;
   const renderer = surface ?? new FullScreenRenderer(terminal);
   const renderNow = () => (surface ? surface.renderNow() : renderer.renderNow(app.renderFrame()));

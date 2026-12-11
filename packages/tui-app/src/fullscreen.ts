@@ -201,6 +201,16 @@ interface FindMatch {
 // terminal (OSC 52 or tmux; it may refuse without saying), or not copied.
 export type CopyResult = { ok: true; via: "system" | "terminal" } | { ok: false; reason: string };
 
+// What the CLI lends the surface: running a command (the status line's facts), the
+// clipboard, and the system's opener for links (ctrl+click or alt+click).
+export interface SurfaceHooks {
+  runCommand?: (text: string) => void;
+  // Without one, only the terminal is asked (OSC 52).
+  copy?: (text: string) => Promise<CopyResult>;
+  // "remote" when a browser would open on another machine (SSH): the link is copied.
+  openLink?: (url: string) => "opened" | "remote" | "failed";
+}
+
 interface Point {
   id: string;
   row: number;
@@ -281,10 +291,7 @@ export class FullscreenSurface {
     private app: () => App,
     private depth: ColorDepth,
     private throttleMs = 16,
-    // Runs a slash command, for the status line's clickable facts.
-    private runCommand: (text: string) => void = () => {},
-    // Puts text on the clipboard; without one, only the terminal is asked (OSC 52).
-    private copy?: (text: string) => Promise<CopyResult>,
+    private hooks: SurfaceHooks = {},
   ) {
     this.screen = new ScreenRenderer(terminal, throttleMs);
     this.theme = makeTheme(depth);
@@ -1568,6 +1575,16 @@ export class FullscreenSurface {
     if (event.type === "mouse") return this.mouse(event);
     if (event.type !== "key") return false;
     const k = event.key;
+    // With a selection on screen, ctrl+c copies it instead of clearing or exiting.
+    if (k.ctrl && k.name === "c" && !k.alt) {
+      const text = this.selectionText();
+      if (text) {
+        this.copyText(text);
+        this.clearSelections();
+        this.requestRender();
+        return true;
+      }
+    }
     const info = this.info;
     if (info && !s?.approval) {
       if (k.name === "escape" || (k.ctrl && k.name === "c")) this.closeInfo();
@@ -1705,6 +1722,7 @@ export class FullscreenSurface {
         this.requestRender();
         return true;
       }
+      if ((event.ctrl || event.alt) && this.openLinkAt(hit, x, y)) return true;
       if (s?.approval) {
         if (hit === "approval") {
           const button = this.approvalButtons.find(
@@ -1737,7 +1755,7 @@ export class FullscreenSurface {
         return true;
       }
       if (hit === "changes" && s?.mode === "composing") {
-        this.runCommand("/diff");
+        this.hooks.runCommand?.("/diff");
         return true;
       }
       if (s?.menu && hit === "menu" && this.menuRect) {
@@ -1821,6 +1839,42 @@ export class FullscreenSurface {
     return rows?.contains(x, y) ? rows : undefined;
   }
 
+  // Opens the link under a cell: its OSC 8 target, or a web address in its line of text.
+  private openLinkAt(hit: string | undefined, x: number, y: number): boolean {
+    let url = this.screen.linkAt(x, y);
+    if (!url) {
+      let line: { text: string; index: number } | undefined;
+      const rows = this.floatAt(hit, x, y);
+      if (rows) {
+        const point = rows.pointAt(x, y);
+        if (point) line = rows.lineTextAt(point);
+      } else if (hit === "pane") {
+        const point = this.view.pointAt(x, y);
+        if (point) line = this.view.lineTextAt(point);
+      }
+      url = line ? webAddressAt(line.text, line.index) : undefined;
+    }
+    if (!url) return false;
+    const opened = this.hooks.openLink?.(url) ?? "remote";
+    if (opened === "opened") {
+      this.notice = { text: `opened ${truncateToWidth(url, 60)}`, until: Date.now() + 2_000 };
+      setTimeout(() => this.requestRender(), 2_050);
+      this.requestRender();
+    } else if (opened === "remote") this.copyText(url, "the link");
+    else {
+      this.notice = { text: "could not open the link", until: Date.now() + 3_000 };
+      setTimeout(() => this.requestRender(), 3_050);
+      this.requestRender();
+    }
+    return true;
+  }
+
+  private selectionText(): string {
+    if (this.view.selection) return this.view.selectedText();
+    for (const rows of this.floatRows.values()) if (rows.selection) return rows.text();
+    return "";
+  }
+
   // One selection at a time, across the pane and every float.
   private clearSelections(): void {
     this.view.selection = undefined;
@@ -1871,10 +1925,11 @@ export class FullscreenSurface {
     this.copyText(this.view.selectedText());
   }
 
-  private copyText(raw: string): void {
+  // `what` names a copy that is not a selection (a link).
+  private copyText(raw: string, what?: string): void {
     const text = raw.replace(IMAGE_CELL, "");
     if (!text) return;
-    const size = `${text.length.toLocaleString()} character${text.length === 1 ? "" : "s"}`;
+    const size = what ?? `${text.length.toLocaleString()} character${text.length === 1 ? "" : "s"}`;
     const show = (result: CopyResult) => {
       this.notice = {
         text: !result.ok
@@ -1887,12 +1942,13 @@ export class FullscreenSurface {
       this.requestRender();
       setTimeout(() => this.requestRender(), result.ok ? 2_050 : 4_050);
     };
-    if (!this.copy) {
+    const copy = this.hooks.copy;
+    if (!copy) {
       this.terminal.write(clipboardSequence(text));
       show({ ok: true, via: "terminal" });
       return;
     }
-    this.copy(text).then(show, (error: unknown) =>
+    copy(text).then(show, (error: unknown) =>
       show({ ok: false, reason: error instanceof Error ? error.message : String(error) }),
     );
   }
@@ -1944,6 +2000,29 @@ function rowShift(
     if (same(old, after[i])) agree++;
   }
   return overlap > 0 && agree * 2 >= overlap ? delta : 0;
+}
+
+// The http(s) address around an index of text, without the punctuation that ends a
+// sentence or closes a bracket the address did not open.
+export function webAddressAt(text: string, index: number): string | undefined {
+  if (index < 0) return undefined;
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"'`]+/g)) {
+    const start = match.index ?? 0;
+    let url = match[0];
+    for (;;) {
+      const last = url.at(-1) ?? "";
+      if (/[.,;:!?'"]/.test(last)) url = url.slice(0, -1);
+      else if (last === ")" && count(url, "(") < count(url, ")")) url = url.slice(0, -1);
+      else if (last === "]" && count(url, "[") < count(url, "]")) url = url.slice(0, -1);
+      else break;
+    }
+    if (index >= start && index < start + url.length) return url;
+  }
+  return undefined;
+}
+
+function count(text: string, ch: string): number {
+  return text.split(ch).length - 1;
 }
 
 function contains(r: Rect, x: number, y: number): boolean {

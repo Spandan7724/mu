@@ -179,6 +179,13 @@ export class ScreenRenderer {
     return this.last?.hitTest(x, y);
   }
 
+  // The OSC 8 target of the cell at (x, y) in the last frame.
+  linkAt(x: number, y: number): string | undefined {
+    const b = this.last?.buffer;
+    if (!b || x < 0 || y < 0 || x >= b.width || y >= b.height) return undefined;
+    return b.table.get(b.styles[y * b.width + x] ?? 0).link;
+  }
+
   private cancel(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;

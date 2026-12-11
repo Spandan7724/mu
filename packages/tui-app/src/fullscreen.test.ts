@@ -2,7 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { AgentEvent } from "@mu-agent/core";
 import { HeadlessTerminal, type InputEvent, setSoftWrapMarks, Terminal } from "@mu-agent/tui";
 import { App } from "./app.ts";
-import { type CopyResult, FullscreenSurface } from "./fullscreen.ts";
+import {
+  type CopyResult,
+  FullscreenSurface,
+  type SurfaceHooks,
+  webAddressAt,
+} from "./fullscreen.ts";
 import { KittyImages, setInlineImages } from "./images.ts";
 import { codingRenderers, RendererRegistry, subagentRenderers } from "./index.ts";
 
@@ -16,7 +21,12 @@ afterEach(() => {
   setSoftWrapMarks(false);
 });
 
-function setup(width = 80, height = 24, copy?: (text: string) => Promise<CopyResult>) {
+function setup(
+  width = 80,
+  height = 24,
+  copy?: (text: string) => Promise<CopyResult>,
+  hooks: SurfaceHooks = {},
+) {
   const written: string[] = [];
   const io = {
     write: (d: string) => void written.push(d),
@@ -56,14 +66,11 @@ function setup(width = 80, height = 24, copy?: (text: string) => Promise<CopyRes
     { label: "new", description: "Start a new chat" },
   ]);
   const ran: string[] = [];
-  const surface = new FullscreenSurface(
-    terminal,
-    () => app,
-    "none",
-    0,
-    (text) => void ran.push(text),
-    copy,
-  );
+  const surface = new FullscreenSurface(terminal, () => app, "none", 0, {
+    runCommand: (text) => void ran.push(text),
+    ...(copy ? { copy } : {}),
+    ...hooks,
+  });
   surfaces.push(surface);
   const screen = new HeadlessTerminal(width, height);
   const show = () => {
@@ -80,7 +87,12 @@ function setup(width = 80, height = 24, copy?: (text: string) => Promise<CopyRes
   };
   const key = (name: string) =>
     send({ type: "key", key: { name, ctrl: false, alt: false, shift: false } });
-  const mouse = (action: "press" | "release" | "drag", x: number, y: number) =>
+  const mouse = (
+    action: "press" | "release" | "drag",
+    x: number,
+    y: number,
+    mods: { ctrl?: boolean; alt?: boolean } = {},
+  ) =>
     send({
       type: "mouse",
       action,
@@ -88,8 +100,8 @@ function setup(width = 80, height = 24, copy?: (text: string) => Promise<CopyRes
       column: x + 1,
       row: y + 1,
       shift: false,
-      alt: false,
-      ctrl: false,
+      alt: mods.alt === true,
+      ctrl: mods.ctrl === true,
     } as InputEvent);
   return {
     app,
@@ -303,6 +315,78 @@ describe("fullscreen surface", () => {
     expect(lines.join("\n")).toContain("type to tell mu");
     click("deny");
     expect(replies).toEqual(["p1:allow:session", "p2:deny:false"]);
+  });
+
+  test("webAddressAt finds the address under an index, without closing punctuation", () => {
+    const text = "see (https://example.com/a_(b)) and https://x.org/p.";
+    expect(webAddressAt(text, 10)).toBe("https://example.com/a_(b)");
+    expect(webAddressAt(text, text.indexOf("x.org"))).toBe("https://x.org/p");
+    expect(webAddressAt(text, 0)).toBeUndefined();
+    expect(webAddressAt(text, -1)).toBeUndefined();
+  });
+
+  test("ctrl+click or alt+click opens a link; a plain click does not; over SSH it is copied", () => {
+    const opened: string[] = [];
+    let answer: "opened" | "remote" = "opened";
+    const { app, show, mouse, written } = setup(40, 24, undefined, {
+      openLink: (url) => {
+        opened.push(url);
+        return answer;
+      },
+    });
+    const url = "https://example.com/a/very/long/path/that/wraps/over/rows";
+    app.handleEvent({
+      type: "message_end",
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: `Read it at ${url}.` }],
+        model: "fake",
+        usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        stopReason: "end",
+        timestamp: 1,
+      },
+    } as AgentEvent);
+    const lines = show();
+    // The address wraps; a click on its second row still finds all of it.
+    const y = lines.findIndex((line) => line.includes("wraps"));
+    const x = (lines[y] ?? "").indexOf("wraps");
+    expect(lines[y]).not.toContain("https");
+    mouse("press", x, y);
+    mouse("release", x, y);
+    expect(opened).toEqual([]);
+    mouse("press", x, y, { ctrl: true });
+    mouse("release", x, y, { ctrl: true });
+    expect(opened).toEqual([url]);
+    expect(show().join("\n")).toContain("opened https://example.com");
+    answer = "remote";
+    mouse("press", x, y, { alt: true });
+    mouse("release", x, y, { alt: true });
+    expect(written.join("")).toContain(`\u001b]52;c;${Buffer.from(url).toString("base64")}`);
+    expect(show().join("\n")).toContain("sent the link to the");
+    // Not on an address: a ctrl+click is a plain click.
+    const word = lines.findIndex((line) => line.includes("Read it"));
+    mouse("press", (lines[word] ?? "").indexOf("Read"), word, { ctrl: true });
+    mouse("release", (lines[word] ?? "").indexOf("Read"), word, { ctrl: true });
+    expect(opened).toHaveLength(2);
+  });
+
+  test("ctrl+c copies a selection and clears it; without one it keeps its meaning", () => {
+    const { app, show, mouse, send, written } = setup();
+    converse(app, 2);
+    const lines = show();
+    const row = lines.findIndex((line) => line.includes("question 1"));
+    const col = (lines[row] ?? "").indexOf("question");
+    mouse("press", col, row);
+    mouse("drag", col + 7, row);
+    mouse("release", col + 7, row);
+    written.length = 0;
+    const ctrlC = () =>
+      send({ type: "key", key: { name: "c", ctrl: true, alt: false, shift: false } });
+    ctrlC();
+    expect(written.join("")).toContain(Buffer.from("question").toString("base64"));
+    expect(app.ctrlCPending).toBe(false);
+    ctrlC();
+    expect(app.ctrlCPending).toBe(true);
   });
 
   // Drags across `text` on screen, from its first character to `last` of it.

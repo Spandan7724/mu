@@ -341,12 +341,46 @@ export class ScrollView {
 
   // The rows of the wrapped line around a point, from its first character to its last
   // (no leading indent), for a triple click.
+  lineTextAt(point: ContentPoint): { text: string; index: number } {
+    const index = this.indexById.get(point.id);
+    if (index === undefined) return { text: "", index: -1 };
+    return lineTextAt(this.rows(index), point);
+  }
+
   lineAround(point: ContentPoint): { anchor: ContentPoint; head: ContentPoint } | undefined {
     const index = this.indexById.get(point.id);
     if (index === undefined) return undefined;
     const { from, to } = lineAroundRow(this.rows(index), point.row);
     return { anchor: { id: point.id, ...from }, head: { id: point.id, ...to } };
   }
+}
+
+// The logical line through a point (wrapped rows joined as a copy joins them) and the
+// index in it of the point's column; -1 when the column is past the row's text.
+export function lineTextAt(
+  lines: readonly string[],
+  point: RowPoint,
+): { text: string; index: number } {
+  let first = point.row;
+  while (first > 0 && isContinued(lines[first - 1])) first--;
+  let last = point.row;
+  while (last < lines.length - 1 && isContinued(lines[last])) last++;
+  let text = "";
+  let index = -1;
+  let join: string | undefined;
+  for (let row = first; row <= last; row++) {
+    const line = lines[row] ?? "";
+    const full = stripAnsi(line).trimEnd();
+    const plain = join !== undefined ? full.trimStart() : full;
+    if (join !== undefined) text += join;
+    if (row === point.row) {
+      const at = sliceColumns(stripAnsi(line), 0, point.col).length - (full.length - plain.length);
+      if (at >= 0 && at < plain.length) index = text.length + at;
+    }
+    text += plain;
+    join = line.includes(SOFT_WRAP_SPACE) ? " " : line.includes(SOFT_WRAP) ? "" : undefined;
+  }
+  return { text, index };
 }
 
 // A point in a list of rows: the row's index and a display column.
@@ -469,6 +503,10 @@ export class RowsSelection {
   text(): string {
     const range = this.range();
     return range ? rowsText(this.lines, range.from, range.to) : "";
+  }
+
+  lineTextAt(point: RowPoint): { text: string; index: number } {
+    return lineTextAt(this.lines, point);
   }
 
   selectWord(point: RowPoint): void {
