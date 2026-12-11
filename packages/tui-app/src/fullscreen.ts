@@ -32,6 +32,7 @@ import {
   wrapText,
 } from "@mu-agent/tui";
 import type { App, FullscreenFrame } from "./app.ts";
+import { APPROVAL_OPTIONS } from "./components.ts";
 import { IMAGE_CELL, KittyImages, kittyPlaceholdersSupported, setInlineImages } from "./images.ts";
 import {
   type ColorDepth,
@@ -254,6 +255,8 @@ export class FullscreenSurface {
   // Selectable rows of the floats on screen, by float; a float not painted loses its own.
   private floatRows = new Map<string, RowsSelection>();
   private floatsSeen = new Set<string>();
+  // Where the approval's options were drawn, for clicks on them.
+  private approvalButtons: { x: number; y: number; width: number; index: number }[] = [];
   private pressedAt: { x: number; y: number; time: number; count: number } | undefined;
   private notice: { text: string; until: number } | undefined;
   // Find in the conversation (ctrl+f): matches in the pane's rows, the current one, and
@@ -1505,8 +1508,23 @@ export class FullscreenSurface {
         this.frame(b, r, this.theme.frame, { bottomLeft: "←→ choose · enter confirm · esc deny" });
         const inner = { x: r.x + 2, y: r.y + 1, width: r.width - 4, height: r.height - 2 };
         b.pushClip(inner);
+        this.approvalButtons = [];
         rows.slice(0, inner.height).forEach((row, i) => {
           this.ansi(b, inner.x, inner.y + i, row);
+          const plain = stripAnsi(row);
+          if (!plain.startsWith(APPROVAL_OPTIONS[0])) return;
+          let from = 0;
+          APPROVAL_OPTIONS.forEach((option, index) => {
+            const at = plain.indexOf(option, from);
+            if (at < 0) return;
+            from = at + option.length;
+            this.approvalButtons.push({
+              x: inner.x + stringWidth(plain.slice(0, at)),
+              y: inner.y + i,
+              width: stringWidth(option),
+              index,
+            });
+          });
         });
         b.popClip();
         f.region(r, "approval");
@@ -1685,6 +1703,16 @@ export class FullscreenSurface {
       if (this.info && hit !== "info") {
         this.closeInfo();
         this.requestRender();
+        return true;
+      }
+      if (s?.approval) {
+        if (hit === "approval") {
+          const button = this.approvalButtons.find(
+            (b) => b.y === y && x >= b.x && x < b.x + b.width,
+          );
+          if (button) app.clickApproval(button.index);
+          this.requestRender();
+        }
         return true;
       }
       const rows = this.floatAt(hit, x, y);

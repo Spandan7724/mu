@@ -2236,6 +2236,16 @@ export class App {
     this.commandList.select(index);
   }
 
+  // A click on an approval option (fullscreen): an allow answers at once; deny is chosen
+  // first, so a reason can be typed, and a second click on it answers.
+  clickApproval(index: number): void {
+    if (this.mode !== "approval" || !APPROVAL_OPTIONS[index]) return;
+    const again = this.approvalIndex === index;
+    this.approvalIndex = index;
+    if (APPROVAL_OPTIONS[index] === "deny" && !again) return;
+    this.handleApprovalKey({ name: "return", ctrl: false, alt: false, shift: false });
+  }
+
   renderTranscript(source: ConversationSource = this.activeSource): string[] {
     const previous = this.eventView;
     this.eventView = source === "side" ? this.side : this.main;

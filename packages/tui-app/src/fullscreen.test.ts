@@ -47,6 +47,8 @@ function setup(width = 80, height = 24, copy?: (text: string) => Promise<CopyRes
       onExit: () => {},
       onCommand: (name: string) => void commands.push(name),
       onApproval: (id: string, outcome: string) => void replies.push(`${id}:${outcome}`),
+      onPermissionReply: (id: string, outcome: string, remember: unknown) =>
+        void replies.push(`${id}:${outcome}:${remember}`),
     } as never,
   });
   app.setCommands([
@@ -261,6 +263,46 @@ describe("fullscreen surface", () => {
     const failed = await drag();
     expect(failed).toContain("not copied: tmux could not take it");
     expect(failed).not.toContain("copied 8");
+  });
+
+  test("a click on an approval option answers it; deny takes a second click", () => {
+    const ask = (app: App, id: string) =>
+      app.handleEvent({
+        type: "permission_asked",
+        request: {
+          id,
+          toolCallId: `c-${id}`,
+          toolName: "bash",
+          permission: "bash",
+          pattern: "rm -rf build",
+          description: "run bash",
+        },
+      } as AgentEvent);
+    const { app, show, mouse, replies } = setup();
+    converse(app, 3);
+    ask(app, "p1");
+    let lines = show();
+    const click = (label: string) => {
+      const y = lines.findIndex((line) => line.includes(label));
+      const x = (lines[y] ?? "").indexOf(label) + 1;
+      mouse("press", x, y);
+      mouse("release", x, y);
+    };
+    // Outside the options, and outside the float, nothing is answered.
+    click("question 0");
+    click("run bash");
+    expect(replies).toEqual([]);
+    click("allow for session");
+    expect(replies).toEqual(["p1:allow:session"]);
+    app.handleEvent({ type: "permission_resolved", requestId: "p1" } as unknown as AgentEvent);
+    ask(app, "p2");
+    lines = show();
+    click("deny");
+    expect(replies).toEqual(["p1:allow:session"]);
+    lines = show();
+    expect(lines.join("\n")).toContain("type to tell mu");
+    click("deny");
+    expect(replies).toEqual(["p1:allow:session", "p2:deny:false"]);
   });
 
   // Drags across `text` on screen, from its first character to `last` of it.
