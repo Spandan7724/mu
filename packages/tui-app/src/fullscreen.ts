@@ -1170,7 +1170,7 @@ export class FullscreenSurface {
     // After the first key (how to choose), before the rest.
     const keys = (
       levels
-        ? ["↑↓ model", "←→ thinking", "enter use", "esc close"]
+        ? [...menu.keys.slice(0, 1), "←→ thinking", ...menu.keys.slice(1)]
         : [...menu.keys.slice(0, 1), ...scrolls, ...menu.keys.slice(1)]
     ).join(" · ");
     b.text(

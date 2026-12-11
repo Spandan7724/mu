@@ -1721,12 +1721,37 @@ export async function runInteractive(
     const specialists = routes as (SubagentRoute & { kind: PinnableSubagent })[];
     if (specialists.length === 0) return;
     const anySet = Object.keys(readSubagentPins(pinProfile)).length > 0;
-    app.openPicker({
-      title: surface
-        ? "subagents · ask mu for them in plain language · enter changes the model"
-        : "change a subagent's model · esc close",
-      items: [
-        ...specialists.map((route) => ({
+    const title = surface
+      ? "subagents · ask mu for them in plain language · enter changes the model"
+      : "change a subagent's model · esc close";
+    // Fullscreen: ←→ sets a role's reasoning in place; its model stays as it is.
+    const chooseLevel = async (
+      route: SubagentRoute & { kind: PinnableSubagent },
+      level: string,
+    ) => {
+      const kept = readSubagentPins(pinProfile)[route.kind]?.model;
+      try {
+        await saveSubagentPin(pinProfile, route.kind, {
+          ...(kept ? { model: kept } : {}),
+          thinking: level,
+        });
+      } catch (error) {
+        commitLines(
+          [`  could not save: ${error instanceof Error ? error.message : String(error)}`, ""],
+          source,
+        );
+        return;
+      }
+      route.thinkingLevel = level as ThinkingLevel;
+      route.pinned = true;
+      app.updatePicker(request, { title, items: items() });
+      paint();
+    };
+    const items = (): SelectItem[] => [
+      ...specialists.map((route) => {
+        const model = agent.availableModel(route.model);
+        const options = model?.thinking ? supportedThinkingLevels(model) : [];
+        return {
           label: route.kind,
           value: route.kind,
           ...(surface ? { detail: subagentRoleHelp(route.kind).join(" ") } : {}),
@@ -1741,16 +1766,30 @@ export async function runInteractive(
           ]
             .filter(Boolean)
             .join(" · "),
-        })),
-        ...(anySet
-          ? [{ label: "reset all", value: "", description: "every subagent back to its default" }]
-          : []),
-      ],
+          ...(surface && options.length > 1 && route.thinkingLevel && !route.unavailable
+            ? {
+                levels: {
+                  options,
+                  chosen: route.thinkingLevel,
+                  choose: (level: string) => void chooseLevel(route, level),
+                },
+              }
+            : {}),
+        };
+      }),
+      ...(anySet
+        ? [{ label: "reset all", value: "", description: "every subagent back to its default" }]
+        : []),
+    ];
+    const request: PickerRequest = {
+      title,
+      items: items(),
       onChoose: (value) => {
         if (value) void openSubagentModels(value as PinnableSubagent, routes, source);
         else void saveSubagentChoice(undefined, undefined, source);
       },
-    });
+    };
+    app.openPicker(request);
     paint();
   }
 
