@@ -2164,25 +2164,54 @@ export class App {
     }
   }
 
-  // Opens one item fully: a call, a group with all its calls, or its thinking.
-  expandItem(index: number, source: ConversationSource = "main"): void {
+  // Opens one item fully: a call, a group with all its calls, or its thinking. Returns
+  // what puts it back as it was (find closes what it opened).
+  expandItem(index: number, source: ConversationSource = "main"): (() => void) | undefined {
     const view = source === "side" ? this.side : this.main;
     const item = view?.transcript[index];
-    if (!view || !item) return;
+    if (!view || !item) return undefined;
     const previous = this.eventView;
     this.eventView = view;
+    const changed = () => {
+      const before = this.eventView;
+      this.eventView = view;
+      this.transcriptChangedFrom(index);
+      this.eventView = before;
+    };
     try {
-      if (item.kind === "tool") item.expanded = true;
-      else if (item.kind === "activity") {
+      let restore: () => void;
+      if (item.kind === "tool") {
+        const was = item.expanded;
+        item.expanded = true;
+        restore = () => {
+          item.expanded = was;
+        };
+      } else if (item.kind === "activity") {
+        const was = item.expanded;
+        const tools = item.tools.map((tool) => [tool, tool.expanded] as const);
         item.expanded = true;
         for (const tool of item.tools) tool.expanded = true;
+        restore = () => {
+          item.expanded = was;
+          for (const [tool, expanded] of tools) tool.expanded = expanded;
+        };
       } else if (item.kind === "assistant") {
         const open = this.expandableThinking(item);
-        if (open.size === 0) return;
+        if (open.size === 0) return undefined;
+        const was = item.openThinking;
         item.openThinking = new Set(open);
         item.rendered = undefined;
-      } else return;
+        restore = () => {
+          item.openThinking = was;
+          item.rendered = undefined;
+        };
+      } else return undefined;
       this.transcriptChangedFrom(index);
+      return () => {
+        if (view.transcript[index] !== item) return;
+        restore();
+        changed();
+      };
     } finally {
       this.eventView = previous;
     }

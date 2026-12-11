@@ -773,6 +773,30 @@ describe("fullscreen surface", () => {
     key("escape");
     lines = show();
     expect(lines.some((line) => line.includes("find"))).toBe(false);
+    // What find opened closes with it.
+    expect(lines.some((line) => line.trim() === "gamma")).toBe(false);
+  });
+
+  test("a call the user opens or closes during find stays as the user left it", () => {
+    const { app, show, send, type, key, mouse } = setup(80, 30);
+    for (const event of tool("t1")) app.handleEvent(event);
+    for (const event of tool("t2")) app.handleEvent(event);
+    show();
+    send({ type: "key", key: { name: "f", ctrl: true, alt: false, shift: false } });
+    type("gamma");
+    key("return");
+    let lines = show();
+    expect(lines.filter((line) => line.trim() === "gamma")).toHaveLength(2);
+    // Close the first call by hand, then reopen it: it is the user's now.
+    const header = lines.findIndex((line) => line.includes("ls"));
+    mouse("press", 6, header);
+    mouse("release", 6, header);
+    show();
+    mouse("press", 6, header);
+    mouse("release", 6, header);
+    key("escape");
+    lines = show();
+    expect(lines.filter((line) => line.trim() === "gamma")).toHaveLength(1);
   });
 
   test("ctrl+o opens every call and closes them again", () => {

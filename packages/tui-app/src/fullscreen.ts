@@ -278,6 +278,9 @@ export class FullscreenSurface {
         current: number;
         rows: readonly string[] | undefined;
         opened: string;
+        // What find opened to show matches, by item, put back as it was when find closes
+        // or moves to another query; an item the user opens or closes meanwhile stays.
+        restores: Map<number, () => void>;
       }
     | undefined;
   // Find in a subagent or shell window: matches in its rows (row index, display column).
@@ -635,11 +638,16 @@ export class FullscreenSurface {
     const app = this.app();
     if (find.opened !== find.query) {
       find.opened = find.query;
-      const shown = new Set(this.findMatches(s).map((m) => m.item));
+      if (find.restores.size > 0) {
+        this.restoreFound();
+        this.paint();
+      }
+      const shown = new Set(this.findMatches(this.state ?? s).map((m) => m.item));
       let opened = false;
       for (const index of app.findInItems(find.query))
         if (!shown.has(index)) {
-          app.expandItem(index);
+          const restore = app.expandItem(index);
+          if (restore) find.restores.set(index, restore);
           opened = true;
         }
       if (opened) {
@@ -673,11 +681,24 @@ export class FullscreenSurface {
     this.requestRender();
   }
 
+  // Closes what find opened, newest first, so nested state unwinds in order.
+  private restoreFound(): void {
+    const find = this.find;
+    if (!find) return;
+    for (const restore of [...find.restores.values()].reverse()) restore();
+    find.restores.clear();
+  }
+
+  private closeFind(): void {
+    this.restoreFound();
+    this.find = undefined;
+  }
+
   private findKey(k: Extract<InputEvent, { type: "key" }>["key"]): boolean {
     const find = this.find;
     if (!find) return false;
     if (k.name === "escape" || (k.ctrl && k.name === "c")) {
-      this.find = undefined;
+      this.closeFind();
     } else if (k.name === "return" || k.name === "up") {
       this.findStep("older");
       return true;
@@ -694,7 +715,7 @@ export class FullscreenSurface {
       find.query += k.text;
       this.resetFind();
     } else if (k.ctrl && k.name === "f") {
-      this.find = undefined;
+      this.closeFind();
     }
     this.requestRender();
     return true;
@@ -1783,7 +1804,14 @@ export class FullscreenSurface {
       return this.jumpPrompt(s, k.name);
     // Find and open-all work on the pane itself; there is no separate review screen.
     if (k.ctrl && k.name === "f" && s?.mode === "composing" && !s.window && !s.side) {
-      this.find = { query: "", matches: [], current: -1, rows: undefined, opened: "" };
+      this.find = {
+        query: "",
+        matches: [],
+        current: -1,
+        rows: undefined,
+        opened: "",
+        restores: new Map(),
+      };
       this.requestRender();
       return true;
     }
@@ -1978,8 +2006,10 @@ export class FullscreenSurface {
         // A click: expand or collapse the item under it.
         this.view.selection = undefined;
         const index = s?.transcript.ids.indexOf(sel.anchor.id) ?? -1;
-        if (index >= 0 && app.toggleItemAt(index, sel.anchor.row, "main"))
+        if (index >= 0 && app.toggleItemAt(index, sel.anchor.row, "main")) {
+          this.find?.restores.delete(index);
           this.view.reveal(sel.anchor.id);
+        }
       } else this.copySelection();
       this.requestRender();
       return true;
