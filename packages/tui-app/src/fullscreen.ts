@@ -1493,11 +1493,11 @@ export class FullscreenSurface {
     f.cursor = { x, y };
     x = f.buffer.text(x, y, " ", this.screen.style({ inverse: true }));
     f.buffer.text(
-      x + 1,
+      x,
       y,
       truncateToWidth(
-        `${count} · enter/↑ older · ↓ newer · esc close `,
-        Math.max(0, r.x + r.width - 2 - x - 1),
+        ` ${count} · enter/↑ older · ↓ newer · esc close `,
+        Math.max(0, r.x + r.width - 2 - x),
       ),
       this.screen.style(t.faint),
     );
