@@ -45,10 +45,8 @@ declare module "@mu-agent/tui" {
 }
 
 defineStyleRoles({
-  // The user's own words: the accent's hue moved toward the foreground, so it reads
-  // as text and stays apart from `mu`, which keeps the full accent.
   user: {
-    dark: { rgb: [108, 224, 209], ansi256: 116, ansi16: "96" },
+    dark: { rgb: [255, 255, 255], ansi256: 231, ansi16: "97" },
     light: { rgb: [17, 94, 89], ansi256: 24, ansi16: "36" },
   },
   resumeHint: {
