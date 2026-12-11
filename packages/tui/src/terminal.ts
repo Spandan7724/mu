@@ -15,8 +15,11 @@ const BRACKETED_PASTE_OFF = "\u001b[?2004l";
 const ALTERNATE_SCREEN_ON = "\u001b[?1049h\u001b[?1000h\u001b[?1006h";
 const ALTERNATE_SCREEN_OFF = "\u001b[?1006l\u001b[?1000l\u001b[?1049l";
 // The fullscreen surface also reports drags (1002) and focus changes (1004).
-const FULLSCREEN_ON = "\u001b[?1049h\u001b[?1000h\u001b[?1002h\u001b[?1006h\u001b[?1004h";
-const FULLSCREEN_OFF = "\u001b[?1004l\u001b[?1006l\u001b[?1002l\u001b[?1000l\u001b[?1049l";
+// Rows are positioned explicitly. A bottom-row write that overruns the right edge
+// (e.g. during a resize) must never scroll the grid out from under the diff writer.
+const FULLSCREEN_ON = "\u001b[?1049h\u001b[?1000h\u001b[?1002h\u001b[?1006h\u001b[?1004h\u001b[?7l";
+const FULLSCREEN_OFF =
+  "\u001b[?7h\u001b[?1004l\u001b[?1006l\u001b[?1002l\u001b[?1000l\u001b[?1049l";
 
 // Ask the terminal to report modified keys the legacy encoding collapses into a
 // single byte — Ctrl/Shift+Enter otherwise arrive as a bare CR, indistinguishable

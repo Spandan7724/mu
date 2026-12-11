@@ -416,6 +416,7 @@ describe("screen renderer", () => {
     const out = written.join("");
     for (const mode of ["1004", "1006", "1002", "1000", "1049"])
       expect(out).toContain(`${ESC}[?${mode}l`);
+    expect(out).toContain(`${ESC}[?7h`);
     expect(code).toBe(1);
   });
 
@@ -424,7 +425,7 @@ describe("screen renderer", () => {
     const renderer = new ScreenRenderer(terminal);
     renderer.start();
     expect(written.join("")).toContain(
-      `${ESC}[?1049h${ESC}[?1000h${ESC}[?1002h${ESC}[?1006h${ESC}[?1004h`,
+      `${ESC}[?1049h${ESC}[?1000h${ESC}[?1002h${ESC}[?1006h${ESC}[?1004h${ESC}[?7l`,
     );
     const term = new HeadlessTerminal(20, 4);
     const draw = (text: string) => (frame: Frame) => {
@@ -442,6 +443,7 @@ describe("screen renderer", () => {
     expect(written.join("")).toBe(`${ESC}[?2026h${ESC}[3;4H${ESC}[?2026l`);
     renderer.stop("mu --resume abc\n");
     const restored = written.join("");
+    expect(restored).toContain(`${ESC}[?7h`);
     expect(restored.indexOf(`${ESC}[?1002l`)).toBeLessThan(restored.indexOf(`${ESC}[?1049l`));
     expect(restored.endsWith("mu --resume abc\n")).toBe(true);
   });
