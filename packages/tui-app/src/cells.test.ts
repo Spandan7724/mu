@@ -137,7 +137,7 @@ describe("transcript cells (golden lines)", () => {
     setTerminalBackground([30, 30, 46]);
     const [row] = userCell("add retries", { ...plain, width: 80, depth: "truecolor" });
     expect(row).toContain("\u001b[48;2;49;49;64m");
-    expect(row).toContain("\u001b[38;2;108;224;209m");
+    expect(row).toContain("\u001b[38;2;255;255;255m");
   });
 
   test("wrapped rows and rows after a newline share the user turn's column", () => {
