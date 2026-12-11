@@ -87,7 +87,7 @@ export {
   SelectList,
   Spinner,
 } from "./components.ts";
-export { FullscreenSurface } from "./fullscreen.ts";
+export { type CopyResult, FullscreenSurface } from "./fullscreen.ts";
 export type { Keybinding, KeybindingGroup } from "./keybindings.ts";
 export {
   FULLSCREEN_KEYBINDING_GROUPS,

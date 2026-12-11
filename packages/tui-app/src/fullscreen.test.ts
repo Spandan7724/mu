@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { AgentEvent } from "@mu-agent/core";
 import { HeadlessTerminal, type InputEvent, setSoftWrapMarks, Terminal } from "@mu-agent/tui";
 import { App } from "./app.ts";
-import { FullscreenSurface } from "./fullscreen.ts";
+import { type CopyResult, FullscreenSurface } from "./fullscreen.ts";
 import { KittyImages, setInlineImages } from "./images.ts";
 import { codingRenderers, RendererRegistry, subagentRenderers } from "./index.ts";
 
@@ -16,7 +16,7 @@ afterEach(() => {
   setSoftWrapMarks(false);
 });
 
-function setup(width = 80, height = 24) {
+function setup(width = 80, height = 24, copy?: (text: string) => Promise<CopyResult>) {
   const written: string[] = [];
   const io = {
     write: (d: string) => void written.push(d),
@@ -60,6 +60,7 @@ function setup(width = 80, height = 24) {
     "none",
     0,
     (text) => void ran.push(text),
+    copy,
   );
   surfaces.push(surface);
   const screen = new HeadlessTerminal(width, height);
@@ -229,7 +230,37 @@ describe("fullscreen surface", () => {
     mouse("release", col + 7, row);
     const out = written.join("");
     expect(out).toContain(`\u001b]52;c;${Buffer.from("question").toString("base64")}`);
-    expect(show().join("\n")).toContain("copied 8 characters");
+    expect(show().join("\n")).toContain("sent 8 characters to the terminal's clipboard");
+  });
+
+  test("the copy notice says what the clipboard did with it", async () => {
+    let answer: CopyResult = { ok: true, via: "system" };
+    const copied: string[] = [];
+    const { app, show, mouse, written } = setup(80, 24, async (text) => {
+      copied.push(text);
+      return answer;
+    });
+    converse(app, 2);
+    const lines = show();
+    const row = lines.findIndex((line) => line.includes("question 1"));
+    const col = (lines[row] ?? "").indexOf("question");
+    const drag = async () => {
+      mouse("press", col, row);
+      mouse("drag", col + 7, row);
+      mouse("release", col + 7, row);
+      await Promise.resolve();
+      return show().join("\n");
+    };
+    expect(await drag()).toContain("copied 8 characters");
+    expect(copied).toEqual(["question"]);
+    // The callback owns the clipboard: no OSC 52 of the surface's own.
+    expect(written.join("")).not.toContain("\u001b]52;");
+    answer = { ok: true, via: "terminal" };
+    expect(await drag()).toContain("sent 8 characters to the terminal's clipboard");
+    answer = { ok: false, reason: "tmux could not take it" };
+    const failed = await drag();
+    expect(failed).toContain("not copied: tmux could not take it");
+    expect(failed).not.toContain("copied 8");
   });
 
   test("exit leaves the alternate screen and prints only the hint", () => {

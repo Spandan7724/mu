@@ -81,7 +81,7 @@ describe("/copy", () => {
     registry.register(
       copyCommand({
         getSession: () => tree(assistant({ type: "text", text: "x" })),
-        copy: async () => ({ ok: false, reason: "no tool" }),
+        copy: async () => ({ ok: false, reason: "no tool", cause: "refused" }),
       }),
     );
     expect((await registry.execute("/copy", context())).message).toBe("no tool");
@@ -133,14 +133,14 @@ describe("copyToClipboard", () => {
 
     const remote = deps({ TMUX: "/tmp/tmux", SSH_TTY: "/dev/pts/1" }, { tmux: 1 });
     const result = await copyToClipboard("hi", remote.value);
-    expect(result.ok).toBe(false);
+    expect(result.ok === false && result.cause).toBe("refused");
     expect(remote.writes).toEqual([]);
   });
 
   test("refuses an OSC 52 payload too large for terminals to accept", async () => {
     const big = deps({});
     const result = await copyToClipboard("x".repeat(100_001), big.value);
-    expect(result.ok).toBe(false);
+    expect(result.ok === false && result.cause).toBe("too-large");
     expect(big.writes).toEqual([]);
   });
 });

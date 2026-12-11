@@ -195,6 +195,10 @@ interface FindMatch {
   width: number;
 }
 
+// What a copy came to: on the clipboard (a system tool confirmed it), sent to the
+// terminal (OSC 52 or tmux; it may refuse without saying), or not copied.
+export type CopyResult = { ok: true; via: "system" | "terminal" } | { ok: false; reason: string };
+
 interface Point {
   id: string;
   row: number;
@@ -271,6 +275,8 @@ export class FullscreenSurface {
     private throttleMs = 16,
     // Runs a slash command, for the status line's clickable facts.
     private runCommand: (text: string) => void = () => {},
+    // Puts text on the clipboard; without one, only the terminal is asked (OSC 52).
+    private copy?: (text: string) => Promise<CopyResult>,
   ) {
     this.screen = new ScreenRenderer(terminal, throttleMs);
     this.theme = makeTheme(depth);
@@ -1738,14 +1744,33 @@ export class FullscreenSurface {
   }
 
   private copySelection(): void {
-    const text = this.view.selectedText().replace(IMAGE_CELL, "");
+    this.copyText(this.view.selectedText());
+  }
+
+  private copyText(raw: string): void {
+    const text = raw.replace(IMAGE_CELL, "");
     if (!text) return;
-    this.terminal.write(clipboardSequence(text));
-    this.notice = {
-      text: `copied ${text.length.toLocaleString()} characters`,
-      until: Date.now() + 2_000,
+    const size = `${text.length.toLocaleString()} character${text.length === 1 ? "" : "s"}`;
+    const show = (result: CopyResult) => {
+      this.notice = {
+        text: !result.ok
+          ? `not copied: ${result.reason}`
+          : result.via === "system"
+            ? `copied ${size}`
+            : `sent ${size} to the terminal's clipboard`,
+        until: Date.now() + (result.ok ? 2_000 : 4_000),
+      };
+      this.requestRender();
+      setTimeout(() => this.requestRender(), result.ok ? 2_050 : 4_050);
     };
-    setTimeout(() => this.requestRender(), 2_050);
+    if (!this.copy) {
+      this.terminal.write(clipboardSequence(text));
+      show({ ok: true, via: "terminal" });
+      return;
+    }
+    this.copy(text).then(show, (error: unknown) =>
+      show({ ok: false, reason: error instanceof Error ? error.message : String(error) }),
+    );
   }
 }
 

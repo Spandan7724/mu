@@ -480,6 +480,22 @@ export async function runInteractive(
         depth,
         16,
         (text) => void runCommand(text),
+        async (text) => {
+          const result = await copyToClipboard(text, {
+            env: process.env,
+            platform: process.platform,
+            run: runWithInput,
+            writeTerminal: (data) => terminal.write(data),
+          });
+          if (result.ok) return result;
+          return {
+            ok: false,
+            reason:
+              result.cause === "too-large"
+                ? "too large for the terminal's clipboard"
+                : "tmux could not take it",
+          };
+        },
       )
     : undefined;
   const renderer = surface ?? new FullScreenRenderer(terminal);

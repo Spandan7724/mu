@@ -4,7 +4,7 @@
 
 export type ClipboardResult =
   | { ok: true; via: "system" | "terminal" }
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; cause: "too-large" | "refused" };
 
 export interface ClipboardDeps {
   env: Record<string, string | undefined>;
@@ -70,6 +70,7 @@ export async function copyToClipboard(text: string, deps: ClipboardDeps): Promis
   if (await viaTerminal()) return { ok: true, via: "terminal" };
   return {
     ok: false,
+    cause: tooLarge ? "too-large" : "refused",
     reason: tooLarge
       ? "The answer is too large to send to the terminal's clipboard; /export saves it to a file."
       : remote
