@@ -26,9 +26,11 @@ Mu makes its requests with Bun, which reads the standard `HTTP_PROXY`, `HTTPS_PR
 
 | Variable | Effect |
 |---|---|
-| `NO_COLOR` | Turns off color when set to any value. |
+| `NO_COLOR` | Turns off color when set to a nonempty value. |
 | `MU_FORCE_COLOR` | Forces a color depth: `truecolor`, `ansi256`, `ansi16` or `none`. Use it when Mu misjudges your terminal. |
 | `MU_BACKGROUND` | Tells Mu the terminal's background: `light`, `dark`, or a color such as `#1e1e2e`. Mu picks its palette from it. By default, Mu asks the terminal. |
+| `MU_ACCENT` | Sets the fullscreen accent color. Choose `seafoam` (default), `coral`, `amber`, `violet`, `sky` or `mono`. |
+| `MU_IMAGES` | In fullscreen with truecolor, Mu displays PNG attachments and tool results when it detects kitty or Ghostty. Set `kitty` to use the kitty graphics protocol in another compatible terminal or `off` to show text markers. |
 
 ## Several sessions
 

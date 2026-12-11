@@ -26,6 +26,8 @@
 | `--json` | With `-p`, print every event as a JSON line instead. |
 | `--image <file>` | With `-p`, attach a PNG, JPEG, GIF or WebP image. Repeatable. |
 | `--rpc` | Run in [RPC mode](rpc.md). |
+| `--fullscreen` | Open the [fullscreen app](using-mu.md#fullscreen) with mouse controls in the terminal's alternate screen. |
+| `--inline` | Use the normal terminal screen and scrollback (the default), even if you set `"fullscreen": true` in `~/.mu/config.json`. |
 | `--model <ref>` | Use this model, such as `anthropic/claude-opus-5`. Defaults to `model` in `~/.mu/config.json`. |
 | `--thinking <level>` | Use this reasoning level. Defaults to the level last chosen for the model. |
 | `--profile <name>` | Load `coding`, `browser`, or a profile from a module path or package. |
@@ -39,6 +41,8 @@
 | `--max-cost <usd>` | Stop once the run has cost this much. With `-p` and `--rpc`. |
 | `-h`, `--help` | Show help. |
 | `-v`, `--version` | Show the version. |
+
+`--fullscreen` and `--inline` apply only to the interactive app. Mu rejects either flag with `-p` or `--rpc`.
 
 ### Coding agent
 
@@ -102,3 +106,5 @@ For `mu -p`:
 | `MU_FORCE_COLOR` | Force a color depth: `truecolor`, `ansi256`, `ansi16` or `none`. |
 | `MU_BACKGROUND` | Set the terminal background for choosing colors: `light`, `dark` or `#rrggbb`. By default, Mu asks the terminal. |
 | `MU_HOME` | State folder for `mu agents`. Defaults to `~/.mu`. |
+
+See [Display](environment.md#display) for fullscreen accent colors and image settings.

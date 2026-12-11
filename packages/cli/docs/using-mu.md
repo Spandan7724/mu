@@ -1,6 +1,22 @@
 # Use the app
 
-Run `mu` in a project to open the app. You type requests in the composer at the bottom, and Mu's replies, tool calls and file changes appear above it. The app runs in your terminal's normal screen, so earlier output stays in your terminal's scrollback.
+Run `mu` in a project to open the app. You type requests in the composer at the bottom, and Mu's replies, tool calls and file changes appear above it. By default, Mu runs inline on your terminal's normal screen, so earlier output stays in your terminal's scrollback.
+
+## Fullscreen
+
+Run `mu --fullscreen` to keep the composer in place while you scroll the conversation. Mu uses the terminal's alternate screen. When you exit, Mu restores your shell screen and prints the resume command. The conversation stays out of terminal scrollback.
+
+To use fullscreen by default, set `"fullscreen": true` in [`~/.mu/config.json`](configuration.md). Run `mu --inline` to switch back for one session.
+
+Scroll with the wheel or `Page Up`. Your place stays fixed as new output arrives. Press `Ctrl+End` to follow it again. Click a group to list its calls, then click a call to see its output. `Ctrl+O` opens or closes all calls and thinking blocks.
+
+Press `Ctrl+F` and type a search term. Press `Enter` to reveal matches inside closed calls. When you change the query or press `Esc`, Mu closes calls it opened for the search. Calls you opened or closed yourself stay as you left them.
+
+Drag to copy text, including inside a window or session preview. Mu rejoins wrapped lines and leaves out window borders. If the status line says Mu sent the text to the terminal's clipboard, Mu couldn't confirm that the terminal accepted it.
+
+In the `/resume` picker, press `Tab` to see sessions from every folder for the same profile. If you choose a session from another folder, Mu shows and tries to copy the command to resume it there. You can delete sessions only in the current folder view.
+
+See [fullscreen keys and mouse controls](keybindings.md#fullscreen) for navigation and shortcuts.
 
 ## Write a request
 
@@ -31,7 +47,9 @@ A message sent into a running task adjusts the task. It doesn't cancel tool call
 
 ## Review what Mu did
 
-Tool calls appear as one-line summaries, such as the file an edit changed and how many lines it added and removed. While the model thinks, one row shows the latest sentence of its thinking; the row goes when the thinking ends, and the full text stays in review mode. Press `Ctrl+O` to open review mode. Use the arrow keys to select a row and `Enter` to expand it to the full command output, diff or thinking text. Type `/` in review mode to search the transcript.
+Tool calls appear as one-line summaries, such as the file an edit changed and how many lines it added and removed. With `/show-thinking` on, one row shows the latest sentence while the model thinks.
+
+In the inline app, press `Ctrl+O` to open review mode. Use the arrow keys to select a row and `Enter` to expand it to the full command output, diff or thinking text. Type `/` in review mode to search the transcript.
 
 Press `Alt+T` to collapse everything you expanded.
 
@@ -47,12 +65,14 @@ Type `!` at the start of an empty composer to switch to shell mode, then type a 
 
 ## Watch background work
 
-When Mu starts a long-running command in the background, such as a development server, or runs a subagent, the running work appears in a panel below the conversation. Mu can read the output of background commands and wait for them while it works.
+When Mu starts a long-running command in the background, such as a development server, or runs a subagent, the inline app shows it in a panel below the conversation. In fullscreen, with an empty composer, press `Down` or click the running count on the status line. Choose a subagent or shell to open its window. Mu can read the output of background commands and wait for them while it works.
 
 ## The footer
 
-The footer under the composer shows the project directory, the model and reasoning level, the permission mode, how full the model's context is, the tokens and cost so far, and how many subagents and background commands are running. `/cost` breaks the cost down by model and shows what fills the context.
+In the inline app, the footer under the composer shows the project directory, the model and reasoning level, the permission mode, how full the model's context is, the tokens and cost so far, and how many subagents and background commands are running. In fullscreen, the composer border shows the model, reasoning level and directory. Click the changed file count on the status line to open `/diff`.
+
+`/cost` breaks the cost down by model and shows what fills the context.
 
 ## Exit
 
-Press `Ctrl+C` twice while the composer is empty. While Mu is running, the first `Ctrl+C` stops the run, and while the composer has text, it clears the text. When Mu exits, it prints the command that resumes the conversation.
+If you have a fullscreen selection, press `Ctrl+C` to copy and clear it first. Press `Ctrl+C` twice while the composer is empty. While Mu is running, the first `Ctrl+C` stops the run, and while the composer has text, it clears the text. When Mu exits, it prints the command that resumes the conversation.

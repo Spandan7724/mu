@@ -1,13 +1,14 @@
 # Keybindings
 
-`/keybindings` in the app lists the same keys.
+`/keybindings` shows shortcuts for the interface you're using.
 
 ## Anywhere
 
 | Key | Action |
 |---|---|
-| `Ctrl+C` | Stop a run; clear the composer; with an empty composer, press twice to exit |
-| `Ctrl+O` | Open review mode, where `/` searches the transcript |
+| `Ctrl+C` | In fullscreen, copy and clear a selection first. Otherwise, stop a run, clear the composer or press twice on an empty composer to exit |
+| `Ctrl+O` | In the inline app, open review mode. In fullscreen, expand all calls and thinking blocks or collapse them again |
+| `Ctrl+Z` | Move eligible running tools to the background |
 | `Alt+T` | Collapse all expanded tool output |
 | `Shift+Tab` | Cycle permission modes |
 | `Ctrl+B` | Switch between the main and side conversations |
@@ -22,6 +23,10 @@
 | `\` then `Enter` | Insert a line break, on every terminal |
 | `Tab` | Complete the highlighted command or file; while Mu is running, send the draft now, or the newest queued message when the draft is empty |
 | `Alt+Up` | Edit the most recently queued message |
+| `Ctrl+A`, `Ctrl+E` | Move to the start or end of the line |
+| `Ctrl+U`, `Ctrl+K` | Delete to the start or end of the line |
+| `Alt+Left`, `Alt+Right` | Move one word back or forward. `Ctrl+Left` and `Ctrl+Right` also work |
+| `Ctrl+W`, `Alt+Backspace` | Delete the preceding word |
 | `Esc` | Stop a running turn and return queued messages to the composer; clear a started `!` command; close an idle side conversation |
 | `/` at the start of an empty line | Open the command menu |
 | `@` | Mention a file |
@@ -31,8 +36,37 @@
 
 ## Review mode
 
+In the inline app, press `Ctrl+O` to enter review mode.
+
 | Key | Action |
 |---|---|
 | `Enter` | Expand or collapse the selected row |
 | `/` | Search the transcript |
 | `x` twice | Stop the selected background subagent |
+
+## Fullscreen
+
+In [fullscreen](using-mu.md#fullscreen), you review output in the conversation.
+
+| Key or action | Effect |
+|---|---|
+| `Page Up`, `Page Down` | Scroll the conversation or a visible session preview |
+| `Ctrl+Home`, `Ctrl+End` | Jump to the start or follow the latest output |
+| `Ctrl+Up`, `Ctrl+Down` | Jump to the previous or next prompt |
+| `Ctrl+F` | Search the conversation or the open subagent or shell window. In a shell window, `/` also starts a search |
+| `Enter` or `Up` in search | Move to an older match |
+| `Down` in search | Move to a newer match |
+| `Ctrl+U`, `Esc` in search | Clear the query or close search |
+| `Down` with an empty composer | List running work. Press `Enter` to open a window |
+| `Enter` in a subagent window | Send a message if the subagent accepts input |
+| `Ctrl+Left`, `Ctrl+Right` in a subagent window | Switch between running subagents |
+| `x` twice in a shell window | Stop the running command |
+| `Left`, `Right` in `/model` | Choose a reasoning level. Press `Enter` to apply the model and level |
+| `Left`, `Right` in `/subagents` | Change the role's reasoning level immediately. Press `Enter` to choose a model |
+| `Tab` in `/resume` | Switch between this folder and every folder for the current profile |
+| `Delete` twice in `/diff` | Restore the selected file to its state before the session. This deletes a file the session created |
+| Mouse wheel | Scroll the pane, menu or preview under the pointer |
+| Click | Expand or collapse a group, call or thinking block, place the caret in the composer or choose a menu item |
+| Click an approval option | Answer the request. Click **Deny** once to enter an optional reason and again to confirm |
+| Drag, double-click, triple-click | Copy the selection, a word or a whole line |
+| `Ctrl+click`, `Alt+click` | Open an HTTP, HTTPS or file link. Over SSH, Mu copies the address |

@@ -6,7 +6,7 @@ Mu is an AI agent for the terminal and for TypeScript programs. `mu` starts a co
 
 You can use the same agent three ways:
 
-- `mu`: the interactive terminal app.
+- `mu` opens the interactive app inline. Run [`mu --fullscreen`](packages/cli/docs/using-mu.md#fullscreen) for mouse controls, floating windows and search in the conversation.
 - `mu -p` and `mu --rpc`: one-shot runs for scripts and CI, and a JSON-lines protocol for other programs.
 - `@mu-agent/mu`: a TypeScript SDK.
 

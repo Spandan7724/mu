@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Run [`mu --fullscreen`](packages/cli/docs/using-mu.md#fullscreen) for floating windows, mouse selection and in-place search. Inline remains the default.
 - `@mu-agent/agent` takes `zod` as a peer dependency (`^4.4.3`) and uses your project's
   copy. With 0.4.0, `npm install @mu-agent/agent zod` installed a second zod, and tools
   defined with it failed to typecheck.

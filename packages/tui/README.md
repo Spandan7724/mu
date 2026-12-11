@@ -156,6 +156,26 @@ alternate screen.
 keys from `InputDecoder` (`insert`, `move`, `backspace`, `newline`), call `render` for its
 lines, and `submit` to take the text.
 
+## Fullscreen rendering
+
+Use `ScreenRenderer` when your app owns the terminal viewport. Pass it a `Terminal` and
+call `start()` to enter the alternate screen and enable mouse and focus reports. To
+decode those events, use `new InputDecoder({ mouse: true })`. Call `stop()` on exit
+to restore the terminal.
+
+Pass a drawing function to `request()` to schedule a frame or `paint()` to draw it
+immediately. Draw the base layer into `frame.buffer`, add windows with `frame.float()`
+and draw highlights with `frame.overlay()`. The renderer compares the composed grid
+with the last frame and writes the changed cells. Set `frame.cursor` to the caret
+position so input methods can place their windows.
+
+Register clickable rectangles with `frame.region(rect, id)`. The renderer's
+`hitTest(x, y)` returns the topmost region's ID. Grid coordinates start at zero.
+Subtract one from each mouse event's column and row before hit testing.
+
+`ScrollView` keeps a position in a list of variable-height items. For tests, feed
+the renderer's output to `HeadlessTerminal.write()` and check `lines()` and `cursor`.
+
 ## Stability
 
 0.x: a breaking change comes in a minor release and is listed in the changelog.

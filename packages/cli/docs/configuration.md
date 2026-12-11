@@ -19,6 +19,7 @@ Mu reports a file it can't parse, or a key with the wrong type, when it starts, 
   "permissionMode": { "coding": "accept-edits" },
   "permissions": [{ "permission": "bash", "pattern": "git push *", "action": "deny" }],
   "showThinking": false,
+  "fullscreen": true,
   "skills": { "release-notes": "manual" },
   "subagents": { "coding": { "counsel": { "thinking": "xhigh" } } },
   "instructions": { "claudeRules": false },
@@ -34,7 +35,8 @@ Mu reports a file it can't parse, or a key with the wrong type, when it starts, 
 | `thinking` | object | `/model`, `/thinking` | The reasoning level last chosen for each model, keyed by model name. |
 | `permissionMode` | object | `/permissions`, `Shift+Tab` | The mode the app starts in, keyed by profile: `coding` or `browser`. |
 | `permissions` | array | You | [Permission rules](permissions.md#write-rules) for every project. |
-| `showThinking` | boolean | `/show-thinking` | Whether the app shows the model's thinking, live and in review mode. |
+| `showThinking` | boolean | `/show-thinking` | Whether Mu shows the model's thinking as it runs and lets you expand it later. |
+| `fullscreen` | boolean | You | Start the interactive app in [fullscreen](using-mu.md#fullscreen). Defaults to `false` (inline). `--fullscreen` and `--inline` override this setting for one run. |
 | `skills` | object | `/skills` | `"on"`, `"manual"` or `"off"` for each [skill](skills.md), keyed by skill name. A skill not listed is on, or manual if its frontmatter sets `disable-model-invocation: true`. |
 | `subagents` | object | `/subagents` | The model and level for each [subagent](subagents.md#choose-a-model-for-a-subagent), keyed by profile and then `task`, `counsel` or `recall`. Each entry takes `model`, `thinking` or both. |
 | `instructions` | object | You | [Instruction settings](#instructions). |
