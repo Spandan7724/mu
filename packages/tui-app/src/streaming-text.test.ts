@@ -40,13 +40,16 @@ describe("settled streaming text", () => {
     expect(settledStreamingText("```ts\nconst x = 1;\n``")).toBe("```ts\nconst x = 1;\n");
   });
 
-  test("a table waits for its last row, counting rows meanwhile", () => {
+  test("a table grows a whole row at a time", () => {
     const head = "Compare:\n\n| A | B |\n| --- | --- |\n";
-    expect(settledStreamingText(`${head}| one | t`)).toBe("Compare:\n\n*table*");
-    expect(settledStreamingText(`${head}| one | two |\n`)).toBe(
-      "Compare:\n\n*table · 1 row so far*",
-    );
-    // A blank line ends it: the table is drawn whole.
+    // The header waits for its delimiter and first row.
+    expect(settledStreamingText("Compare:\n\n| A | B |\n| --")).toBe("Compare:\n");
+    expect(settledStreamingText("Compare:\n\n| A | B |\n")).toBe("Compare:\n");
+    // Then rows show once complete; the one being written waits.
+    expect(settledStreamingText(`${head}| one | t`)).toBe("Compare:\n");
+    expect(settledStreamingText(head)).toBe("Compare:\n");
+    expect(settledStreamingText(`${head}| one | two |\n`)).toBe(`${head}| one | two |\n`);
+    expect(settledStreamingText(`${head}| one | two |\n| thr`)).toBe(`${head}| one | two |\n`);
     expect(settledStreamingText(`${head}| one | two |\n\nAfter `)).toBe(
       `${head}| one | two |\n\nAfter `,
     );

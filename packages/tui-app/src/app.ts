@@ -3057,7 +3057,11 @@ export class App {
       ? settledStreamingText(stripCitationMarkup(this.streaming))
       : stripCitationMarkup(this.streaming);
     const preview = streamingMarkdownPreview(text, maxChars);
-    const rows = text.trim() ? this.toTerminalRows(agentCell(preview.text, this.ctx)) : [];
+    // A settled text that stops mid-line ends in a table row still being written.
+    const partialLastLine = this.options.fullscreen === true && !text.endsWith("\n");
+    const rows = text.trim()
+      ? this.toTerminalRows(agentCell(preview.text, this.ctx, { partialLastLine }))
+      : [];
     this.streamingCache = {
       text: this.streaming,
       width: this.options.width,

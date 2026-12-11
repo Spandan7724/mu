@@ -442,6 +442,30 @@ describe("remembered layout", () => {
 });
 
 describe("rich Markdown blocks (fullscreen)", () => {
+  test("a streaming table keeps its columns while rows arrive", () => {
+    const head =
+      "| Name | Detail |\n| --- | --- |\n| one | a long description that has to wrap in this column |\n";
+    const plainRows = (text: string, partial = false) =>
+      renderMarkdown(text, 40, "none", { partialLastLine: partial }).map((row) => stripAnsi(row));
+    setRichMarkdown(true);
+    try {
+      const first = plainRows(head);
+      // A row being written draws in the same columns; its length has no say.
+      const partial = plainRows(`${head}| two | words still arriving and more of them`, true);
+      expect(partial.slice(0, first.length - 1)).toEqual(first.slice(0, -1));
+      // Complete rows with longer text keep the kept widths too.
+      const more = plainRows(
+        `${head}| two | another long description, longer than the first one by far |\n`,
+      );
+      expect(more[0]).toBe(first[0]);
+      // A word that cannot fit lays the table out again, so no word breaks.
+      const word = plainRows(`${head}| Concurrency | x |\n`);
+      expect(word.some((row) => row.includes("Concurrency"))).toBe(true);
+    } finally {
+      setRichMarkdown(false);
+    }
+  });
+
   test("code sits on a panel with its language; a quote has a bar; inline is unchanged", () => {
     const text = "> quoted words\n\n```c\nint x;\n```";
     const plain = renderMarkdown(text, 40, "truecolor");

@@ -7,6 +7,7 @@
 
 const FENCE = /^\s*(`{3,}|~{3,})/;
 const TABLE_LINE = /^\s*\|/;
+const TABLE_DELIMITER = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
 // A line that is a block marker and nothing yet: what it opens is unknown.
 const MARKER_ONLY = /^\s*([-*+]|\d+[.)]|#{1,6}|>|`{1,}|~{1,})?\s*$/;
 
@@ -27,21 +28,32 @@ export function settledStreamingText(text: string): string {
   }
   if (FENCE.test(line)) line = "";
 
-  // A table at the end is still growing while no other line has followed it.
-  const lines = body.split("\n");
-  lines.pop();
-  let tableStart = lines.length;
-  while (tableStart > 0 && TABLE_LINE.test(lines[tableStart - 1] ?? "")) tableStart--;
-  const tableRows = lines.length - tableStart;
-  if (
-    (tableRows > 0 && (line === "" || TABLE_LINE.test(line))) ||
-    (tableRows === 0 && TABLE_LINE.test(line))
-  ) {
-    const rows = Math.max(0, tableRows - 2);
-    const note = rows > 0 ? `*table · ${rows} row${rows === 1 ? "" : "s"} so far*` : "*table*";
-    return closeInline(
-      `${lines.slice(0, tableStart).join("\n")}${tableStart > 0 ? "\n" : ""}${note}`,
-    );
+  // A table grows a whole row at a time: the row being written waits, and so does the
+  // header until its delimiter and first row have arrived. Its column widths hold still
+  // while rows arrive (renderTable keeps a capped layout), so rows only add below.
+  if (TABLE_LINE.test(line)) {
+    const lines = body.split("\n");
+    lines.pop();
+    let tableStart = lines.length;
+    while (tableStart > 0 && TABLE_LINE.test(lines[tableStart - 1] ?? "")) tableStart--;
+    const tableRows = lines.length - tableStart;
+    // The header waits for the first row too: laid out alone, it would be laid out
+    // again when that row arrives.
+    if (tableRows < 3 || !TABLE_DELIMITER.test(lines[tableStart + 1] ?? ""))
+      return closeInline(lines.slice(0, tableStart).join("\n"));
+    // Later rows show as they are written, up to their last whole word; the renderer
+    // keeps them out of the column widths until they end.
+    if (!/\s$/.test(line)) line = line.slice(0, Math.max(0, line.search(/\s\S*$/)));
+    return /[^\s|]/.test(line) ? closeInline(body + line) : closeInline(body);
+  }
+  {
+    const lines = body.split("\n");
+    lines.pop();
+    let tableStart = lines.length;
+    while (tableStart > 0 && TABLE_LINE.test(lines[tableStart - 1] ?? "")) tableStart--;
+    // A header without its first row (or its delimiter) waits.
+    if (lines.length - tableStart > 0 && lines.length - tableStart < 3 && line === "")
+      return closeInline(lines.slice(0, tableStart).join("\n"));
   }
 
   if (MARKER_ONLY.test(line)) return closeInline(body);

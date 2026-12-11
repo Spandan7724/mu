@@ -99,10 +99,19 @@ export function userCell(
 }
 
 // mu  agent text, hanging indent under the label
-export function agentCell(text: string, ctx: RenderContext): string[] {
+export function agentCell(
+  text: string,
+  ctx: RenderContext,
+  options: { partialLastLine?: boolean } = {},
+): string[] {
   const label = `${accent(AGENT_LABEL, ctx.depth)}  `;
   // One margin short of the edge: a row reaching the last column copies joined to the next.
-  const rendered = renderMarkdown(text, body(ctx) - AGENT_INDENT.length - MARGIN.length, ctx.depth);
+  const rendered = renderMarkdown(
+    text,
+    body(ctx) - AGENT_INDENT.length - MARGIN.length,
+    ctx.depth,
+    options,
+  );
   return rendered.map((line, i) =>
     i === 0 ? MARGIN + label + line : line.length === 0 ? "" : MARGIN + AGENT_INDENT + line,
   );

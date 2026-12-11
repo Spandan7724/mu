@@ -290,13 +290,29 @@ function stackedTable(rows: TableRow[], columns: number, width: number, depth: C
   return out;
 }
 
+// A table wider than the room has its columns capped, and each row that arrives while
+// it streams could move the caps: every row above would rewrap. In rich mode the first
+// capped widths are kept for that table (its header and first row, at this width), for
+// the rows still to come and for the finished table, so rows only ever add below.
+const TABLE_LAYOUT_LIMIT = 500;
+const tableLayouts = new Map<string, number[]>();
+
 // A rounded box with a rule between rows: once cells wrap, the rules are what tell
 // one row from the next.
-function renderTable(rows: TableRow[], width: number, depth: ColorDepth): string[] {
+//
+// `partialLast`: the last row is still being written. It is drawn inside the widths of
+// the complete rows and has no say in them, so columns do not slide as its words arrive.
+function renderTable(
+  rows: TableRow[],
+  width: number,
+  depth: ColorDepth,
+  partialLast = false,
+): string[] {
   // Body cells end their text and put closing citations on a `↳` line, as paragraphs do.
   const split = rows.map((row, rowIndex) =>
     row.cells.map((cell) => (rowIndex === 0 ? { body: cell } : splitCitations(cell))),
   );
+  const complete = partialLast && split.length > 2 ? split.slice(0, -1) : split;
   const columns = Math.max(...rows.map((row) => row.cells.length));
   // Each column costs a border and a space either side of its text, plus the closing border.
   const chrome = columns * 3 + 1;
@@ -304,7 +320,14 @@ function renderTable(rows: TableRow[], width: number, depth: ColorDepth): string
   const widths = Array.from({ length: columns }, (_, column) =>
     Math.max(
       minimumCellWidth,
-      ...split.map((cells) => {
+      // A row still being written counts by its longest word only: a word that
+      // cannot fit makes room as it arrives, the rest of the row never moves columns.
+      ...(complete === split
+        ? []
+        : visibleInlineText(split.at(-1)?.[column]?.body ?? "")
+            .split(/\s+/)
+            .map((word) => stringWidth(word))),
+      ...complete.map((cells) => {
         const cell = cells[column];
         return Math.max(
           stringWidth(visibleInlineText(cell?.body ?? "")),
@@ -313,14 +336,20 @@ function renderTable(rows: TableRow[], width: number, depth: ColorDepth): string
       }),
     ),
   );
+  const layoutKey =
+    rich && rows.length > 1
+      ? [width, ...rows.slice(0, 2).map((row) => row.cells.join("\u0000"))].join("\u0001")
+      : undefined;
+  const kept = layoutKey ? tableLayouts.get(layoutKey) : undefined;
   const floor = widths.reduce(
     (sum, cellWidth) => sum + Math.min(cellWidth, MIN_WRAPPED_CELL_WIDTH),
     chrome,
   );
-  if (floor > width) return stackedTable(rows, columns, width, depth);
+  if (!kept && floor > width) return stackedTable(rows, columns, width, depth);
 
   const cellBudget = width - chrome;
-  if (widths.reduce((sum, cellWidth) => sum + cellWidth, 0) > cellBudget) {
+  const capped = widths.reduce((sum, cellWidth) => sum + cellWidth, 0) > cellBudget;
+  if (capped) {
     // The largest cap that fits: narrow columns keep their natural width and
     // only the wide ones wrap.
     let low = minimumCellWidth;
@@ -342,6 +371,33 @@ function renderTable(rows: TableRow[], width: number, depth: ColorDepth): string
         widths[column] = (widths[column] ?? 0) + 1;
         spare--;
       }
+    }
+  }
+  if (layoutKey && capped) {
+    // The kept widths stay while no word has to break inside them that the fresh
+    // layout would fit: a row with a longer word lays the table out again, once.
+    const longestWord = Array.from({ length: columns }, (_, column) =>
+      Math.max(
+        0,
+        ...split.map((cells) =>
+          Math.max(
+            0,
+            ...visibleInlineText(cells[column]?.body ?? "")
+              .split(/\s+/)
+              .map((word) => stringWidth(word)),
+          ),
+        ),
+      ),
+    );
+    const keep =
+      kept?.length === columns &&
+      kept.every(
+        (keptWidth, column) => keptWidth >= Math.min(longestWord[column] ?? 0, widths[column] ?? 0),
+      );
+    if (keep) widths.splice(0, columns, ...kept);
+    else {
+      if (tableLayouts.size >= TABLE_LAYOUT_LIMIT) tableLayouts.clear();
+      tableLayouts.set(layoutKey, [...widths]);
     }
   }
 
@@ -417,7 +473,17 @@ function memoBlock(
   return rows;
 }
 
-export function renderMarkdown(text: string, width: number, depth: ColorDepth): string[] {
+export interface MarkdownOptions {
+  // The text is still arriving and its last line is not finished (a streaming reply).
+  partialLastLine?: boolean;
+}
+
+export function renderMarkdown(
+  text: string,
+  width: number,
+  depth: ColorDepth,
+  options: MarkdownOptions = {},
+): string[] {
   const safe = sanitizeUntrusted(text).replace(/\t/g, "    ");
   const source = safe.split("\n");
   const out: string[] = [];
@@ -471,13 +537,14 @@ export function renderMarkdown(text: string, width: number, depth: ColorDepth): 
         rows.push({ cells: splitTableRow(source[index] ?? "") });
         index++;
       }
+      const partial = options.partialLastLine === true && index === source.length;
       out.push(
         ...memoBlock(
-          "table",
+          partial ? "table-partial" : "table",
           rows.map((row) => row.cells.join("\u0000")).join("\n"),
           width,
           depth,
-          () => renderTable(rows, width, depth),
+          () => renderTable(rows, width, depth, partial),
         ),
       );
       continue;
