@@ -290,8 +290,21 @@ describe("fullscreen surface", () => {
           description: "run bash",
         },
       } as AgentEvent);
-    const { app, show, mouse, replies } = setup();
-    converse(app, 3);
+    const opened: string[] = [];
+    const { app, show, mouse, replies } = setup(80, 24, undefined, {
+      openLink: (url) => {
+        opened.push(url);
+        return "opened";
+      },
+    });
+    app.handleEvent({
+      type: "message_end",
+      message: {
+        role: "user",
+        content: [{ type: "text", text: "question 0 https://example.org" }],
+        timestamp: 0,
+      },
+    } as AgentEvent);
     ask(app, "p1");
     let lines = show();
     const click = (label: string) => {
@@ -301,6 +314,10 @@ describe("fullscreen surface", () => {
       mouse("release", x, y);
     };
     // Outside the options, and outside the float, nothing is answered.
+    const row = lines.findIndex((line) => line.includes("example.org"));
+    expect(row).toBeGreaterThanOrEqual(0);
+    mouse("press", lines[row]?.indexOf("example.org") ?? 0, row, { ctrl: true });
+    expect(opened).toEqual([]);
     click("question 0");
     click("run bash");
     expect(replies).toEqual([]);

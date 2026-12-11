@@ -46,7 +46,7 @@ export type SyntaxRole =
 
 export interface Palette {
   // The identity colour. Headings alias it rather than having a hue of their own.
-  accent: Color;
+  accent: Color & { ansi16?: string };
   // Secondary text. Where set, `dim` takes this colour instead of the terminal's
   // faint attribute, which blends text halfway or more toward the background and
   // leaves it unreadable on light ones; it also replaces any hue dimmed text carries.
@@ -216,10 +216,10 @@ export function styleText(text: string, style: Style, depth: ColorDepth): string
     else if (depth === "ansi256") codes.push(`38;5;${value.ansi256}`);
     else if (ansi16 !== undefined) codes.push(ansi16);
   };
-  if (style.accent) color(palette.accent, "96");
+  if (style.accent) color(palette.accent, palette.accent.ansi16 ?? "96");
   if (style.green) codes.push("32");
   if (style.red) codes.push("31");
-  if (style.heading) color(palette.accent, "96");
+  if (style.heading) color(palette.accent, palette.accent.ansi16 ?? "96");
   if (style.link) color(palette.link, "94");
   if (style.code) color(palette.code);
   if (style.inlineCode) color(palette.inlineCode);

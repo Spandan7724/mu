@@ -1125,7 +1125,8 @@ export async function runInteractive(
             )
           : undefined;
         const sessions = across?.items ?? (await resumePickerItems(agent.sessionStore));
-        if (sessions.length === 0 && !everyFolder) return false;
+        // In fullscreen an empty picker still offers Tab to browse other folders.
+        if (!fullscreen && sessions.length === 0 && !everyFolder) return false;
         app.openPicker({
           title: everyFolder ? "resume · every folder" : "resume a session",
           filterable: true,

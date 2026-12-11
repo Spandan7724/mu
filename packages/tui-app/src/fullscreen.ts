@@ -101,7 +101,8 @@ function applyAccentToPalette(): void {
   const light = accentRgb(true);
   setPalette({
     dark: { accent: { rgb: dark, ansi256: ansi(dark) } },
-    light: { accent: { rgb: light, ansi256: ansi(light) } },
+    // Bright cyan disappears on a white ANSI-16 background. Use the terminal's ink.
+    light: { accent: { rgb: light, ansi256: ansi(light), ansi16: "39" } },
   });
 }
 
@@ -151,7 +152,8 @@ function makeTheme(depth: ColorDepth): Theme {
     const fg = color(oklch(light ? 0.52 : 0.8, 0.13, hue), slot);
     return { ...(fg !== undefined ? { fg } : {}), ...(bold ? { bold: true } : {}) };
   };
-  const accentFg = color(accentRgb(light), ACCENTS[accentName].slot);
+  const accentFg =
+    light && depth === "ansi16" ? undefined : color(accentRgb(light), ACCENTS[accentName].slot);
   const accent: CellStyle = accentFg !== undefined ? { fg: accentFg } : {};
   const ink = bg ? color(bg, 0) : light ? color([255, 255, 255], 15) : color([20, 20, 24], 0);
   // The selected row: a gold bar. On light backgrounds a pale one under dark text, so
@@ -171,7 +173,8 @@ function makeTheme(depth: ColorDepth): Theme {
     depth,
     text: {},
     faint: muted === undefined || depth === "ansi16" ? { dim: true } : { fg: muted },
-    frame: depth === "none" ? {} : { fg: color(light ? [60, 60, 70] : [225, 228, 232], 7) },
+    frame:
+      depth === "none" ? {} : { fg: color(light ? [60, 60, 70] : [225, 228, 232], light ? 0 : 7) },
     accent,
     user: role(205, 5),
     link: role(250, 4),
@@ -1918,6 +1921,16 @@ export class FullscreenSurface {
     const y = event.row - 1;
     const hit = this.screen.hitTest(x, y);
     if (event.action === "press" && event.button === "left") {
+      if (s?.approval) {
+        if (hit === "approval") {
+          const button = this.approvalButtons.find(
+            (b) => b.y === y && x >= b.x && x < b.x + b.width,
+          );
+          if (button) app.clickApproval(button.index);
+          this.requestRender();
+        }
+        return true;
+      }
       const now = Date.now();
       const last = this.pressedAt;
       const count =
@@ -1929,16 +1942,6 @@ export class FullscreenSurface {
         return true;
       }
       if ((event.ctrl || event.alt) && this.openLinkAt(hit, x, y)) return true;
-      if (s?.approval) {
-        if (hit === "approval") {
-          const button = this.approvalButtons.find(
-            (b) => b.y === y && x >= b.x && x < b.x + b.width,
-          );
-          if (button) app.clickApproval(button.index);
-          this.requestRender();
-        }
-        return true;
-      }
       const rows = this.floatAt(hit, x, y);
       if (rows) {
         const point = rows.pointAt(x, y);
