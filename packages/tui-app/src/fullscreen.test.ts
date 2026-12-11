@@ -275,6 +275,40 @@ describe("fullscreen surface", () => {
     expect(text).not.toContain("| --- |");
   });
 
+  test("the page keys scroll a long preview; another item's preview starts at the top", () => {
+    const { app, show, key } = setup(120, 24);
+    const reply = Array.from({ length: 60 }, (_, i) => `line ${i + 1}`).join("\n\n");
+    app.openPicker({
+      title: "resume a session",
+      items: [
+        {
+          label: "long",
+          value: "a",
+          preview: [
+            { who: "you", text: "long" },
+            { who: "mu", text: reply },
+          ],
+        },
+        { label: "short", value: "b", preview: [{ who: "you", text: "short" }] },
+      ],
+      onChoose: () => {},
+    });
+    let text = show().join("\n");
+    expect(text).toMatch(/line 1\b/);
+    expect(text).toContain("pgup pgdn preview");
+    key("pagedown");
+    text = show().join("\n");
+    expect(text).not.toMatch(/line 1\b/);
+    expect(text).toMatch(/line \d+/);
+    // The arrows still choose; the next preview is short and has no page keys.
+    key("down");
+    text = show().join("\n");
+    expect(text).toContain("you  short");
+    expect(text).not.toContain("pgup pgdn preview");
+    key("up");
+    expect(show().join("\n")).toMatch(/line 1\b/);
+  });
+
   test("the status line counts changed files and a click on them runs /diff", () => {
     const { app, show, mouse, ran } = setup();
     app.setChangedFiles([

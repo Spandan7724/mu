@@ -10,7 +10,9 @@ export interface ResumePickerItem {
   preview?: { who: string; text: string }[];
 }
 
-const PREVIEW_CHARS = 1_200;
+// The preview scrolls, so it holds a long reply; the cap keeps a huge one from being
+// rendered whole on every open.
+const PREVIEW_CHARS = 20_000;
 
 function messageText(content: unknown): string {
   if (typeof content === "string") return content;

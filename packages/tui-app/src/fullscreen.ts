@@ -225,6 +225,8 @@ export class FullscreenSurface {
   private composerRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
   private menuRect: Rect | undefined;
   private menuTop = 0;
+  // The selected item's preview scrolls on its own; it starts at the top for each item.
+  private preview: { of: unknown; scroll: number; max: number; rect: Rect } | undefined;
   private menuHeight: number | undefined;
   private menuWidth: number | undefined;
   private sideScroll = 0;
@@ -412,6 +414,7 @@ export class FullscreenSurface {
     this.drawStatus(f, s, statusY);
 
     this.menuRect = undefined;
+    if (!s.menu?.items[s.menu.selected]?.preview) this.preview = undefined;
     if (!s.menu) {
       this.menuHeight = undefined;
       this.menuWidth = undefined;
@@ -957,6 +960,8 @@ export class FullscreenSurface {
     const t = this.theme;
     this.frame(b, r, t.frame);
     let inner = { x: r.x + 2, y: r.y + 1, width: r.width - 4, height: r.height - 2 };
+    // The key hints run under the list and the preview alike.
+    const hintWidth = inner.width;
     const command =
       menu.kind === "commands" ? "/" : menu.kind === "mentions" ? "@" : (menu.title ?? "");
     const query =
@@ -1076,13 +1081,17 @@ export class FullscreenSurface {
           this.screen.style(t.text),
         );
     }
-    const keys = (levels ? ["↑↓ model", "←→ thinking", "enter use", "esc close"] : menu.keys).join(
-      " · ",
-    );
+    const scrolls = this.preview && this.preview.max > 0 ? ["pgup pgdn preview"] : [];
+    // After the first key (how to choose), before the rest.
+    const keys = (
+      levels
+        ? ["↑↓ model", "←→ thinking", "enter use", "esc close"]
+        : [...menu.keys.slice(0, 1), ...scrolls, ...menu.keys.slice(1)]
+    ).join(" · ");
     b.text(
       inner.x,
       r.y + r.height - 2,
-      truncateToWidth(keys, inner.width),
+      truncateToWidth(keys, hintWidth),
       this.screen.style(t.faint),
     );
     return caret;
@@ -1094,21 +1103,53 @@ export class FullscreenSurface {
     preview: readonly { who: string; text: string }[],
   ): void {
     const t = this.theme;
-    const width = Math.max(10, r.width - 5);
-    let y = r.y;
+    // The last two columns keep a gap and the scrollbar clear of the text.
+    const width = Math.max(10, r.width - 7);
+    // Every row of the preview, then the window of them that fits.
+    const rows: { who?: string; line: string; ansi: boolean }[] = [];
     for (const turn of preview) {
-      if (y >= r.y + r.height) break;
-      const style = turn.who === "you" ? { ...t.user, bold: true } : { ...t.accent, bold: true };
-      b.text(r.x, y, turn.who, this.screen.style(style));
+      if (rows.length > 0) rows.push({ line: "", ansi: false });
       // The reply reads as it did in the conversation; the prompt is what was typed.
-      for (const line of this.previewRows(turn, width)) {
-        if (y >= r.y + r.height) break;
-        if (turn.who === "you") b.text(r.x + 5, y, line, this.screen.style(t.text));
-        else this.ansi(b, r.x + 5, y, line);
-        y++;
-      }
-      y++;
+      const lines = this.previewRows(turn, width);
+      for (const [i, line] of (lines.length > 0 ? lines : [""]).entries())
+        rows.push({ ...(i === 0 ? { who: turn.who } : {}), line, ansi: turn.who !== "you" });
     }
+    const max = Math.max(0, rows.length - r.height);
+    const state = this.preview?.of === preview ? this.preview : { of: preview, scroll: 0, max };
+    this.preview = { ...state, scroll: Math.min(state.scroll, max), max, rect: r };
+    const top = this.preview.scroll;
+    for (let i = 0; i < r.height && top + i < rows.length; i++) {
+      const row = rows[top + i];
+      if (!row) continue;
+      const y = r.y + i;
+      if (row.who) {
+        const style = row.who === "you" ? { ...t.user, bold: true } : { ...t.accent, bold: true };
+        b.text(r.x, y, row.who, this.screen.style(style));
+      }
+      if (row.ansi) this.ansi(b, r.x + 5, y, row.line);
+      else b.text(r.x + 5, y, row.line, this.screen.style(t.text));
+    }
+    if (max > 0) {
+      // Where the window sits in a preview longer than it, in the column beside it.
+      const thumb = scrollbarThumb(rows.length, top, r.height, r.height);
+      for (let i = 0; i < r.height; i++) {
+        const on = i >= thumb.start && i < thumb.start + thumb.size;
+        b.text(
+          r.x + r.width - 1,
+          r.y + i,
+          on ? "┃" : "│",
+          this.screen.style(on ? t.accent : t.faint),
+        );
+      }
+    }
+  }
+
+  private scrollPreview(rows: number): boolean {
+    const preview = this.preview;
+    if (!preview) return false;
+    preview.scroll = Math.max(0, Math.min(preview.max, preview.scroll + rows));
+    this.requestRender();
+    return true;
   }
 
   private previewCache = new Map<string, string[]>();
@@ -1472,6 +1513,11 @@ export class FullscreenSurface {
       this.requestRender();
       return true;
     }
+    // With a preview beside the list, the page keys read it; the arrows still choose.
+    if (s?.menu && this.preview && (k.name === "pageup" || k.name === "pagedown")) {
+      const page = Math.max(1, this.preview.rect.height - 2);
+      return this.scrollPreview(k.name === "pageup" ? -page : page);
+    }
     if (k.name === "pageup" && composing) return this.scrollPane(-(this.paneRect.height - 2));
     if (k.name === "pagedown" && composing) return this.scrollPane(this.paneRect.height - 2);
     if (k.ctrl && k.name === "end" && composing) {
@@ -1543,6 +1589,10 @@ export class FullscreenSurface {
       return true;
     }
     const inMenu = this.menuRect && contains(this.menuRect, x, y);
+    if (s?.menu && this.preview && contains(this.preview.rect, x, y)) {
+      const step = wheelRows(this.paneRect.height);
+      return this.scrollPreview(direction === "up" ? -step : step);
+    }
     if (s?.menu && inMenu) {
       this.key(direction);
       this.requestRender();
