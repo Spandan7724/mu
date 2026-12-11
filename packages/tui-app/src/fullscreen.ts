@@ -296,6 +296,9 @@ export class FullscreenSurface {
     | undefined;
   // Where the window's rows were drawn last: the rect, the first row shown and the total.
   private winBody: { rect: Rect; top: number; total: number } | undefined;
+  // False while the terminal reports it has lost focus: animation waits (only terminals
+  // that report focus ever say so).
+  focused = true;
   // Every item opened by ctrl+o.
   private allOpen = false;
   private images: KittyImages | undefined;
@@ -1736,7 +1739,17 @@ export class FullscreenSurface {
   handleInput(event: InputEvent): boolean {
     const app = this.app();
     const s = this.state;
-    if (event.type === "focus") return true;
+    if (event.type === "focus") {
+      this.focused = event.focused;
+      // Back in focus, the spinner and timers catch up at once.
+      if (event.focused) this.requestRender();
+      return true;
+    }
+    // Input means the terminal has focus, whatever it last reported.
+    if (!this.focused && (event.type === "key" || event.type === "mouse")) {
+      this.focused = true;
+      this.requestRender();
+    }
     if (event.type === "scroll")
       return this.wheel(event.direction, event.column - 1, event.row - 1);
     if (event.type === "mouse") return this.mouse(event);

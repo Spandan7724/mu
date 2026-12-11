@@ -2383,6 +2383,8 @@ export async function runInteractive(
   agent.resize(terminal.columns, terminal.rows);
 
   const spinnerTimer = setInterval(() => {
+    // An unfocused fullscreen terminal is not watched: nothing is drawn for the spinner.
+    if (surface && !surface.focused) return;
     if (app.isRunning || app.hasRunningWork) {
       app.tickSpinner();
       paint();

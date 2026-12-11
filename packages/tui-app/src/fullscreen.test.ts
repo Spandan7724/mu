@@ -457,6 +457,18 @@ describe("fullscreen surface", () => {
     expect(app.currentMode).toBe("picker");
   });
 
+  test("focus reports pause the surface's animation until focus or input returns", () => {
+    const { surface, send, key } = setup();
+    expect(surface.focused).toBe(true);
+    send({ type: "focus", focused: false });
+    expect(surface.focused).toBe(false);
+    send({ type: "focus", focused: true });
+    expect(surface.focused).toBe(true);
+    send({ type: "focus", focused: false });
+    key("a");
+    expect(surface.focused).toBe(true);
+  });
+
   // Drags across `text` on screen, from its first character to `last` of it.
   const dragOver = (
     lines: string[],
