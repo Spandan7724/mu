@@ -56,7 +56,7 @@ function logicalLine(lines: readonly string[], offset: number): number {
 // expansion, a stream or a resize, never move what is on screen. At the bottom it follows:
 // new rows keep it at the bottom.
 export class ScrollView {
-  private items: readonly ScrollItem[] = [];
+  private items: ScrollItem[] = [];
   private indexById = new Map<string, number>();
   private measured = new Map<string, Measured>();
   // Prefixes of the estimates are width-independent. A sparse Fenwick tree holds
@@ -73,20 +73,43 @@ export class ScrollView {
   selection: { anchor: ContentPoint; head: ContentPoint } | undefined;
 
   setItems(items: readonly ScrollItem[]): void {
-    this.items = items;
-    this.indexById = new Map();
-    this.estimates = [0];
-    this.corrections = new Map();
-    let total = 0;
-    items.forEach((item, i) => {
+    this.replaceTail(0, items);
+  }
+
+  // Keep the prefix [0, from) and its measurements. A live tail can become
+  // committed items followed by a new live tail without reindexing history.
+  replaceTail(from: number, tail: readonly ScrollItem[]): void {
+    const items = this.items;
+    if (!Number.isInteger(from) || from < 0 || from > items.length)
+      throw new RangeError("invalid scroll item index");
+    if (from === 0) {
+      this.indexById = new Map();
+      this.corrections = new Map();
+    } else {
+      for (let i = from; i < items.length; i++) {
+        this.indexById.delete((items[i] as ScrollItem).id);
+        this.corrections.delete(i + 1);
+      }
+    }
+    items.length = from;
+    this.estimates.length = from + 1;
+    let total = this.estimates[from] ?? 0;
+    for (const item of tail) {
+      const i = items.length;
       this.indexById.set(item.id, i);
       const estimate = item.estimate ?? 1;
       total += estimate;
       this.estimates.push(total);
       const cached = this.measured.get(item.id);
-      if (cached?.version === item.version) this.correct(i, cached.lines.length - estimate);
+      let delta = 0;
+      if (cached?.version === item.version) delta = cached.lines.length - estimate;
       else if (cached) this.measured.delete(item.id);
-    });
+      // A new Fenwick node also covers the complete subtrees just to its left.
+      const n = items.push(item);
+      const start = n - (n & -n);
+      for (let j = i; j > start; j -= j & -j) delta += this.corrections.get(j) ?? 0;
+      if (delta) this.corrections.set(n, delta);
+    }
     if (this.anchor.id !== undefined) {
       const index = this.indexById.get(this.anchor.id);
       if (index !== undefined) this.anchor.index = index;

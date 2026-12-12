@@ -260,6 +260,26 @@ describe("scroll view", () => {
     expect(view.metrics()).toEqual({ total: 8, top: 5, height: 2 });
   });
 
+  test("replacing the live tail preserves earlier corrections across tree boundaries", () => {
+    const view = new ScrollView();
+    view.setSize(40, 2);
+    view.setItems(items([3, 0, 6, 2]));
+    for (let i = 0; i < 4; i++) view.rows(i);
+    view.scrollTo("i2");
+    const before = view.layout();
+    view.replaceTail(3, items([2, 4, 0, 3, 1], "new"));
+    expect(view.layout()).toEqual(before);
+    expect(view.metrics()).toEqual({ total: 14, top: 3, height: 2 });
+    for (let i = 3; i < 8; i++) view.rows(i);
+    expect(view.metrics()).toEqual({ total: 19, top: 3, height: 2 });
+    view.replaceTail(4, []);
+    expect(view.metrics()).toEqual({ total: 11, top: 3, height: 2 });
+    view.replaceTail(4, items([5], "other"));
+    view.scrollToBottom();
+    expect(view.layout()[0]?.line).toBe("other0.3");
+    expect(view.metrics()).toEqual({ total: 16, top: 14, height: 2 });
+  });
+
   test("scrollbar queries do not read estimates across the whole list", () => {
     const view = new ScrollView();
     let reads = 0;
