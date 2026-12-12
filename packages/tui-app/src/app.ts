@@ -140,11 +140,9 @@ export interface FullscreenFrame {
   source: ConversationSource;
   // No conversation yet: the welcome screen.
   welcome: boolean;
-  // Rows of the transcript at the app's width; `starts[i]` is the first row of item i,
-  // `ids[i]` a stable id for it.
+  // The main pane measures individual items at the current width as they come into view.
   transcript: {
-    rows: readonly string[];
-    starts: readonly number[];
+    render(index: number): readonly string[];
     ids: readonly string[];
     // Indexes of the user's turns, for jumping between prompts.
     users: readonly number[];
@@ -445,6 +443,12 @@ interface ActivitySearch {
   matchIndex: number;
   transcriptVersion: number;
   width: number;
+}
+
+interface PaneLayout {
+  width: number;
+  transcript: FullscreenFrame["transcript"];
+  tail(): Spacing | undefined;
 }
 
 // One spacing rule for history, the live region and the seam between them, so a
@@ -1770,28 +1774,9 @@ export class App {
     const active = this.eventView;
     this.eventView = this.main;
     const paneShown = this.mode !== "activity" || this.activeSource === "side";
-    const rows = paneShown ? this.transcriptRows() : [];
-    const entries = this.transcriptCache?.entries ?? [];
-    const starts = paneShown ? entries.map((entry) => entry.start) : [];
-    let index = this.itemIndex;
-    if (
-      paneShown &&
-      (index?.transcript !== this.transcript ||
-        index.version !== this.transcriptVersion ||
-        index.length !== this.transcript.length)
-    ) {
-      index = {
-        transcript: this.transcript,
-        version: this.transcriptVersion,
-        length: this.transcript.length,
-        ids: this.transcript.map((item) => this.itemId(item)),
-        users: this.transcript.flatMap((item, i) => (item.kind === "user" ? [i] : [])),
-      };
-      this.itemIndex = index;
-    }
-    const ids = paneShown && index ? index.ids : [];
-    const users = paneShown && index ? index.users : [];
-    const live = paneShown ? this.liveRows() : [];
+    const layout = paneShown ? this.fullscreenLayout() : undefined;
+    const transcript = layout?.transcript ?? { ids: [], users: [], render: () => [] };
+    const live = layout ? this.liveRows(layout.tail) : [];
     // Only an untouched session welcomes; command output (a `lines` item) ends it too.
     const welcome =
       !this.running && this.pendingInputs.length === 0 && this.transcript.length === 0;
@@ -1925,7 +1910,7 @@ export class App {
       mode: this.mode,
       source: this.activeSource,
       welcome,
-      transcript: { rows, starts, ids, users },
+      transcript,
       live,
       composer: {
         rows: composerRows.map(strip),
@@ -2036,8 +2021,80 @@ export class App {
         length: number;
         ids: string[];
         users: number[];
+        newest: Map<string, number>;
       }
     | undefined;
+  private paneLayout: PaneLayout | undefined;
+
+  // The index is independent of width. Changing width discards only the measurements.
+  // A block needs its nearest visible predecessor to decide whether to insert a gap.
+  private fullscreenLayout(): PaneLayout {
+    const items = this.main.transcript;
+    let index = this.itemIndex;
+    if (
+      index?.transcript !== items ||
+      index.version !== this.transcriptVersion ||
+      index.length !== items.length
+    ) {
+      const newest = new Map<string, number>();
+      const ids: string[] = [];
+      const users: number[] = [];
+      items.forEach((item, i) => {
+        ids.push(this.itemId(item));
+        if (item.kind === "user") users.push(i);
+        if (item.kind === "tool" && this.registry.supersedes(item.info.toolName))
+          newest.set(item.info.toolName, i);
+      });
+      index = {
+        transcript: items,
+        version: this.transcriptVersion,
+        length: items.length,
+        ids,
+        users,
+        newest,
+      };
+      this.itemIndex = index;
+    }
+    const { ids, users, newest } = index;
+    const width = this.options.width;
+    if (this.paneLayout?.width === width && this.paneLayout.transcript.ids === ids)
+      return this.paneLayout;
+
+    const blocks = new Map<number, { lines: string[]; spacing: Spacing } | undefined>();
+    const block = (i: number) => {
+      if (!blocks.has(i)) {
+        const item = items[i];
+        if (!item) return undefined;
+        // Scroll and copy can ask for rows while a side conversation has focus.
+        const previous = this.eventView;
+        this.eventView = this.main;
+        try {
+          blocks.set(i, this.transcriptBlock(item, i, newest, undefined, false));
+        } finally {
+          this.eventView = previous;
+        }
+      }
+      return blocks.get(i);
+    };
+    const tail = (i: number): Spacing | undefined => {
+      for (; i >= 0; i--) {
+        const entry = block(i);
+        if (entry) return entry.spacing;
+      }
+      return undefined;
+    };
+    const render = (i: number) => {
+      const entry = block(i);
+      if (!entry) return [];
+      const rows = this.toTerminalRows(entry.lines);
+      const previous = tail(i - 1);
+      return previous && gapBetween(previous, entry.spacing) ? ["", ...rows] : rows;
+    };
+    const transcript = { ids, users, render };
+    this.paneLayout = { width, transcript, tail: () => tail(ids.length - 1) };
+    return this.paneLayout;
+  }
+
   private nextItemId = 0;
 
   private itemId(item: TranscriptItem): string {
@@ -2080,14 +2137,13 @@ export class App {
   private toggleAt(item: TranscriptItem, index: number, row: number): boolean {
     // The item's rows open with the blank row that spaces it from the one above.
     const cache = this.transcriptCache;
-    const start = cache?.entries[index]?.start;
-    const end = cache?.entries[index + 1]?.start ?? cache?.rows.length;
-    let local = row;
-    if (cache && start !== undefined && end !== undefined) {
-      let lead = 0;
-      while (start + lead < end && stripAnsi(cache.rows[start + lead] ?? "").trim() === "") lead++;
-      local = row - lead;
-    }
+    const rows =
+      this.view === this.main && this.paneLayout
+        ? this.fullscreenLayout().transcript.render(index)
+        : cache?.rows.slice(cache.entries[index]?.start, cache.entries[index + 1]?.start);
+    let lead = 0;
+    while (rows && lead < rows.length && stripAnsi(rows[lead] ?? "").trim() === "") lead++;
+    const local = row - lead;
     if (local < 0) return false;
     if (item.kind === "tool") {
       item.expanded = !item.expanded;
@@ -2664,7 +2720,7 @@ export class App {
   // The live activity and composer region, rebuilt from state on every paint.
   // The live region above the composer: streaming text, running tools, compaction
   // progress and queued input, spaced against the transcript's tail.
-  private liveRows(): string[] {
+  private liveRows(tail = () => this.transcriptTail()): string[] {
     const { width, depth } = this.ctx;
     const lines: string[] = [];
     // In review the live blocks are part of the review rows instead.
@@ -2721,7 +2777,7 @@ export class App {
       const rows = userCell(pending.text, this.ctx, { queued: true, note });
       live.push({ lines: rows, spacing: { first: "user", last: "user", rows: rows.length } });
     }
-    let previous = this.transcriptTail();
+    let previous = tail();
     for (const block of live) {
       if (previous && gapBetween(previous, block.spacing) > 0) lines.push("");
       lines.push(...block.lines);

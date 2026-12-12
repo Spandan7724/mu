@@ -252,7 +252,7 @@ export class FullscreenSurface {
   private menuWidth: number | undefined;
   private sideScroll = 0;
   private live: readonly string[] = [];
-  private paneItems: { rows: readonly string[]; count: number } | undefined;
+  private paneItems: readonly string[] | undefined;
   private lastPaneRect: Rect | undefined;
   private info:
     | {
@@ -281,7 +281,7 @@ export class FullscreenSurface {
         query: string;
         matches: FindMatch[];
         current: number;
-        rows: readonly string[] | undefined;
+        transcript: FullscreenFrame["transcript"] | undefined;
         opened: string;
         // What find opened to show matches, by item, put back as it was when find closes
         // or moves to another query; an item the user opens or closes meanwhile stays.
@@ -305,8 +305,8 @@ export class FullscreenSurface {
   // Every item opened by ctrl+o.
   private allOpen = false;
   private images: KittyImages | undefined;
-  // Content rows when the view left the bottom; more since then is new output.
-  private leftAt: number | undefined;
+  // Committed items and live rows when the view left the bottom.
+  private leftAt: { items: number; live: number } | undefined;
 
   constructor(
     private terminal: Terminal,
@@ -374,7 +374,9 @@ export class FullscreenSurface {
   }
 
   get lineCount(): number {
-    return this.state?.transcript.rows.length ?? 0;
+    // Exact counts are for explicit callers only. Painting uses scroll estimates.
+    const t = this.state?.transcript;
+    return t ? t.ids.reduce((n, _, i) => n + t.render(i).length, 0) : 0;
   }
 
   stop(): void {
@@ -425,11 +427,13 @@ export class FullscreenSurface {
       windowHeight: kind ? windowHeight : Math.max(8, height - 8),
     });
     this.state = state;
-    // Images the rows just placed reach the terminal before the cells that show them.
-    const images = this.images?.takeTransmissions();
-    if (images) this.terminal.write(images);
     this.floatsSeen.clear();
-    this.screen.paint((frame) => this.draw(frame, state));
+    this.screen.paint((frame) => {
+      this.draw(frame, state);
+      // Visible items register images during layout, before their cells are emitted.
+      const images = this.images?.takeTransmissions();
+      if (images) this.terminal.write(images);
+    });
     for (const id of this.floatRows.keys()) if (!this.floatsSeen.has(id)) this.floatRows.delete(id);
   }
 
@@ -516,13 +520,13 @@ export class FullscreenSurface {
     // The item list changes only with the transcript; the live rows are one item at the
     // end that reads them as they are now.
     this.live = s.live;
-    if (this.paneItems?.rows !== t.rows || this.paneItems.count !== t.ids.length) {
-      const version = this.version(t.rows);
-      const items: ScrollItem[] = t.ids.map((id, i) => {
-        const start = t.starts[i] ?? 0;
-        const end = t.starts[i + 1] ?? t.rows.length;
-        return { id, version, estimate: end - start, render: () => t.rows.slice(start, end) };
-      });
+    if (this.paneItems !== t.ids) {
+      const version = this.version(t.ids);
+      const items: ScrollItem[] = t.ids.map((id, i) => ({
+        id,
+        version,
+        render: () => this.state?.transcript.render(i) ?? [],
+      }));
       const surface = this;
       items.push({
         id: "live",
@@ -531,7 +535,7 @@ export class FullscreenSurface {
         },
         render: () => surface.live,
       });
-      this.paneItems = { rows: t.rows, count: t.ids.length };
+      this.paneItems = t.ids;
       this.view.setItems(items);
     }
     const before = this.view.paintedRows;
@@ -554,22 +558,21 @@ export class FullscreenSurface {
   private findMatches(s: FullscreenFrame): FindMatch[] {
     const find = this.find;
     if (!find || !find.query) return [];
-    if (find.rows === s.transcript.rows) return find.matches;
+    if (find.transcript === s.transcript) return find.matches;
     const needle = find.query.toLowerCase();
     const t = s.transcript;
     const matches: FindMatch[] = [];
     for (let i = 0; i < t.ids.length; i++) {
-      const start = t.starts[i] ?? 0;
-      const end = t.starts[i + 1] ?? t.rows.length;
-      for (let row = start; row < end; row++) {
-        const text = stripAnsi(t.rows[row] ?? "");
+      const rows = t.render(i);
+      for (let row = 0; row < rows.length; row++) {
+        const text = stripAnsi(rows[row] ?? "");
         const lower = text.toLowerCase();
         let at = lower.indexOf(needle);
         while (at >= 0) {
           matches.push({
             id: t.ids[i] as string,
             item: i,
-            row: row - start,
+            row,
             col: stringWidth(text.slice(0, at)),
             width: Math.max(1, stringWidth(text.slice(at, at + needle.length))),
           });
@@ -577,7 +580,7 @@ export class FullscreenSurface {
         }
       }
     }
-    find.rows = t.rows;
+    find.transcript = t;
     find.matches = matches;
     find.current = Math.min(find.current, matches.length - 1);
     return matches;
@@ -738,7 +741,7 @@ export class FullscreenSurface {
 
   private resetFind(): void {
     if (!this.find) return;
-    this.find.rows = undefined;
+    this.find.transcript = undefined;
     this.find.current = -1;
   }
 
@@ -1722,10 +1725,12 @@ export class FullscreenSurface {
   private drawBadge(f: Frame): void {
     const notice = this.notice && this.notice.until > Date.now() ? this.notice.text : undefined;
     const s = this.state;
-    const total = (s?.transcript.rows.length ?? 0) + (s?.live.length ?? 0);
+    // Measuring more history or rewrapping old text is not new output.
+    const items = s?.transcript.ids.length ?? 0;
+    const live = s?.live.length ?? 0;
     if (s?.welcome || this.view.atBottom) this.leftAt = undefined;
-    else this.leftAt ??= total;
-    const fresh = this.leftAt !== undefined && total > this.leftAt;
+    else this.leftAt ??= { items, live };
+    const fresh = this.leftAt && (items > this.leftAt.items || live > this.leftAt.live);
     const text = notice ?? (fresh ? "new output ↓ · ctrl+end" : undefined);
     if (!text || this.paneRect.height < 2) return;
     const badge = ` ${text} `;
@@ -1833,7 +1838,7 @@ export class FullscreenSurface {
         query: "",
         matches: [],
         current: -1,
-        rows: undefined,
+        transcript: undefined,
         opened: "",
         restores: new Map(),
       };

@@ -879,6 +879,33 @@ describe("fullscreen surface", () => {
     expect(show().some((line) => line.trim() === "beta")).toBe(false);
   });
 
+  test("scrolling and resizing leave distant history unrendered until it comes into view", () => {
+    const { app, show, send, io } = setup(100, 24);
+    converse(app, 500);
+    const first = app.conversation()?.transcript[0];
+    if (first?.kind !== "user") throw new Error("expected a user turn");
+    const text = first.text;
+    let reads = 0;
+    Object.defineProperty(first, "text", {
+      get() {
+        reads++;
+        return text;
+      },
+    });
+    expect(show().join("\n")).toContain("question 499");
+    send({ type: "scroll", direction: "up", column: 5, row: 5 });
+    const before = show()[0]?.match(/question \d+/)?.[0];
+    expect(before).toBeDefined();
+    io.columns = 60;
+    const resized = show();
+    expect(resized[0]?.match(/question \d+/)?.[0]).toBe(before);
+    expect(resized.join("\n")).not.toContain("new output");
+    expect(reads).toBe(0);
+    send({ type: "key", key: { name: "home", ctrl: true, alt: false, shift: false } });
+    expect(show()[0]).toContain(text);
+    expect(reads).toBeGreaterThan(0);
+  });
+
   test("a narrower window keeps the same line of a long reply at the top", () => {
     const { app, show, send, io } = setup(120, 20);
     const text = Array.from({ length: 30 }, (_, i) => `Line ${i} ${"word ".repeat(18)}`).join(
