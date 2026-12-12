@@ -242,6 +242,43 @@ describe("scroll view", () => {
     expect(rendered).toBe(10);
   });
 
+  test("scrollbar metrics track measured heights, replacements and new widths", () => {
+    const view = new ScrollView();
+    view.setSize(20, 2);
+    view.setItems(items([3, 0, 4, 2]));
+    view.layout();
+    expect(view.metrics()).toEqual({ total: 5, top: 3, height: 2 });
+    view.rows(0);
+    view.rows(1);
+    expect(view.metrics()).toEqual({ total: 6, top: 4, height: 2 });
+    view.scrollBy(-1);
+    expect(view.metrics()).toEqual({ total: 9, top: 6, height: 2 });
+    view.setItems(items([6, 0, 4, 2]));
+    expect(view.metrics()).toEqual({ total: 7, top: 4, height: 2 });
+    view.setSize(30, 2);
+    view.layout();
+    expect(view.metrics()).toEqual({ total: 8, top: 5, height: 2 });
+  });
+
+  test("scrollbar queries do not read estimates across the whole list", () => {
+    const view = new ScrollView();
+    let reads = 0;
+    view.setItems(
+      items(Array(1000).fill(1)).map((item) => ({
+        ...item,
+        get estimate() {
+          reads++;
+          return 2;
+        },
+      })),
+    );
+    reads = 0;
+    view.setSize(10, 3);
+    view.layout();
+    expect(view.metrics().total).toBe(1997);
+    expect(reads).toBeLessThan(10);
+  });
+
   test("selection copies text across items in content coordinates", () => {
     const view = new ScrollView();
     const table = new StyleTable();

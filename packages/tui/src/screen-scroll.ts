@@ -59,6 +59,10 @@ export class ScrollView {
   private items: readonly ScrollItem[] = [];
   private indexById = new Map<string, number>();
   private measured = new Map<string, Measured>();
+  // Prefixes of the estimates are width-independent. A sparse Fenwick tree holds
+  // corrections for measured items, so a scrollbar query never scans the history.
+  private estimates: number[] = [0];
+  private corrections = new Map<number, number>();
   private anchor = { id: undefined as string | undefined, index: 0, offset: 0 };
   private following = true;
   private width = 0;
@@ -70,7 +74,19 @@ export class ScrollView {
 
   setItems(items: readonly ScrollItem[]): void {
     this.items = items;
-    this.indexById = new Map(items.map((item, i) => [item.id, i]));
+    this.indexById = new Map();
+    this.estimates = [0];
+    this.corrections = new Map();
+    let total = 0;
+    items.forEach((item, i) => {
+      this.indexById.set(item.id, i);
+      const estimate = item.estimate ?? 1;
+      total += estimate;
+      this.estimates.push(total);
+      const cached = this.measured.get(item.id);
+      if (cached?.version === item.version) this.correct(i, cached.lines.length - estimate);
+      else if (cached) this.measured.delete(item.id);
+    });
     if (this.anchor.id !== undefined) {
       const index = this.indexById.get(this.anchor.id);
       if (index !== undefined) this.anchor.index = index;
@@ -96,6 +112,10 @@ export class ScrollView {
           line: logicalLine(old.lines, this.anchor.offset),
           ...this.relayoutPart(old.lines),
         };
+    }
+    if (width !== this.width) {
+      this.measured = new Map();
+      this.corrections = new Map();
     }
     this.width = width;
     this.height = height;
@@ -130,17 +150,21 @@ export class ScrollView {
     if (cached && cached.version === item.version && cached.width === this.width)
       return cached.lines;
     const lines = item.render(this.width);
+    this.correct(index, lines.length - (cached?.lines.length ?? item.estimate ?? 1));
     this.measured.set(item.id, { version: item.version, width: this.width, lines });
     return lines;
   }
 
-  private knownHeight(index: number): number {
-    const item = this.items[index];
-    if (!item) return 0;
-    const cached = this.measured.get(item.id);
-    if (cached && cached.version === item.version && cached.width === this.width)
-      return cached.lines.length;
-    return item.estimate ?? 1;
+  private correct(index: number, delta: number): void {
+    if (!delta) return;
+    for (let i = index + 1; i <= this.items.length; i += i & -i)
+      this.corrections.set(i, (this.corrections.get(i) ?? 0) + delta);
+  }
+
+  private heightBefore(index: number): number {
+    let rows = this.estimates[index] ?? 0;
+    for (let i = index; i > 0; i -= i & -i) rows += this.corrections.get(i) ?? 0;
+    return rows;
   }
 
   scrollBy(delta: number): void {
@@ -257,12 +281,8 @@ export class ScrollView {
   // Total rows and the first visible row, for a scrollbar. Items never laid out at this
   // width count by their estimate, so the total can shift as they are measured.
   metrics(): { total: number; top: number; height: number } {
-    let total = 0;
-    let top = 0;
-    for (let i = 0; i < this.items.length; i++) {
-      if (i === this.anchor.index) top = total + this.anchor.offset;
-      total += this.knownHeight(i);
-    }
+    const total = this.heightBefore(this.items.length);
+    const top = this.heightBefore(this.anchor.index) + this.anchor.offset;
     return { total, top: Math.min(top, Math.max(0, total - this.height)), height: this.height };
   }
 
