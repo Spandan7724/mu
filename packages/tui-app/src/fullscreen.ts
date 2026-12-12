@@ -194,12 +194,65 @@ function makeTheme(depth: ColorDepth): Theme {
 
 // ── surface ──────────────────────────────────────────────────────────────────────────
 
-interface FindMatch {
+interface MatchingRow {
   id: string;
   item: number;
   row: number;
-  col: number;
-  width: number;
+  first: number;
+  text: string;
+}
+
+// A search belongs to one layout. Only the query changes as the user types, so keep
+// the plain text until the width or transcript changes, or the user closes find.
+class PaneSearch {
+  private text: { rows: string[]; revealed?: string }[] = [];
+  private next = 0;
+  private needle = "";
+  readonly matches: MatchingRow[] = [];
+  readonly byRow = new Map<string, MatchingRow>();
+  readonly closed: number[] = [];
+
+  constructor(readonly transcript: FullscreenFrame["transcript"]) {}
+
+  // Yield between batches so scrolling, editing the query and Escape remain responsive.
+  scan(query: string, includeClosed: boolean): boolean {
+    const needle = query.toLowerCase();
+    if (this.needle !== needle) {
+      this.needle = needle;
+      this.matches.length = 0;
+      this.closed.length = 0;
+      this.byRow.clear();
+      this.next = 0;
+    }
+    if (!needle) return true;
+    const t = this.transcript;
+    const deadline = performance.now() + 6;
+    const end = Math.min(this.next + 2048, t.ids.length);
+    while (this.next < end) {
+      const item = this.next++;
+      const id = t.ids[item] as string;
+      this.text[item] ??= { rows: t.render(item).map((line) => stripAnsi(line)) };
+      const entry = this.text[item];
+      const before = this.matches.length;
+      for (const [row, text] of entry.rows.entries()) {
+        const lower = text.toLowerCase();
+        let at = lower.indexOf(needle);
+        if (at < 0) continue;
+        const hit = { id, item, row, text, first: this.matches.length };
+        this.byRow.set(`${id}:${row}`, hit);
+        while (at >= 0) {
+          this.matches.push(hit);
+          at = lower.indexOf(needle, at + needle.length);
+        }
+      }
+      if (includeClosed && before === this.matches.length) {
+        entry.revealed ??= t.revealed(item);
+        if (entry.revealed.includes(needle)) this.closed.push(item);
+      }
+      if (performance.now() >= deadline) break;
+    }
+    return this.next === t.ids.length;
+  }
 }
 
 // What a copy came to: on the clipboard (a system tool confirmed it), sent to the
@@ -253,6 +306,7 @@ export class FullscreenSurface {
   private sideScroll = 0;
   private live: readonly string[] = [];
   private paneItems: readonly string[] | undefined;
+  private paneCount = 0;
   private lastPaneRect: Rect | undefined;
   private info:
     | {
@@ -279,10 +333,11 @@ export class FullscreenSurface {
   private find:
     | {
         query: string;
-        matches: FindMatch[];
+        search?: PaneSearch;
         current: number;
-        transcript: FullscreenFrame["transcript"] | undefined;
-        opened: string;
+        searching: boolean;
+        steps: number[];
+        opened: boolean;
         // What find opened to show matches, by item, put back as it was when find closes
         // or moves to another query; an item the user opens or closes meanwhile stays.
         restores: Map<number, () => void>;
@@ -427,6 +482,11 @@ export class FullscreenSurface {
       windowHeight: kind ? windowHeight : Math.max(8, height - 8),
     });
     this.state = state;
+    if (this.find && this.prepareFind(state)) {
+      // Opening matches changes the layout. Read it once more before drawing.
+      this.paint();
+      return;
+    }
     this.floatsSeen.clear();
     this.screen.paint((frame) => {
       this.draw(frame, state);
@@ -480,7 +540,7 @@ export class FullscreenSurface {
     if (s.welcome && !s.menu) this.drawWelcome(b, this.paneRect);
     else {
       this.drawPane(f, s);
-      if (this.find) this.drawMatches(f, s);
+      if (this.find) this.drawMatches(f);
     }
 
     if (s.held)
@@ -520,13 +580,17 @@ export class FullscreenSurface {
     // The item list changes only with the transcript; the live rows are one item at the
     // end that reads them as they are now.
     this.live = s.live;
-    if (this.paneItems !== t.ids) {
+    const from = this.paneItems === t.ids ? this.paneCount : 0;
+    if (this.paneItems !== t.ids || from !== t.ids.length) {
       const version = this.version(t.ids);
-      const items: ScrollItem[] = t.ids.map((id, i) => ({
-        id,
-        version,
-        render: () => this.state?.transcript.render(i) ?? [],
-      }));
+      const items: ScrollItem[] = [];
+      for (let i = from; i < t.ids.length; i++) {
+        items.push({
+          id: t.ids[i] as string,
+          version,
+          render: () => this.state?.transcript.render(i) ?? [],
+        });
+      }
       const surface = this;
       items.push({
         id: "live",
@@ -536,8 +600,10 @@ export class FullscreenSurface {
         render: () => surface.live,
       });
       this.paneItems = t.ids;
-      this.view.setItems(items);
+      this.paneCount = t.ids.length;
+      this.view.replaceTail(from, items);
     }
+    if (this.find?.steps.length) this.findStep();
     const before = this.view.paintedRows;
     const sameRect = sameRect_(this.lastPaneRect, this.paneRect);
     this.view.paint(f.buffer, this.paneRect, this.screen.ansi);
@@ -554,56 +620,54 @@ export class FullscreenSurface {
     this.drawScrollbar(f.buffer, this.view.metrics());
   }
 
-  // Every occurrence of the query in the pane's rows, oldest first.
-  private findMatches(s: FullscreenFrame): FindMatch[] {
+  // Returns true only when this step opened items and needs a fresh frame.
+  private prepareFind(s: FullscreenFrame): boolean {
     const find = this.find;
-    if (!find || !find.query) return [];
-    if (find.transcript === s.transcript) return find.matches;
-    const needle = find.query.toLowerCase();
-    const t = s.transcript;
-    const matches: FindMatch[] = [];
-    for (let i = 0; i < t.ids.length; i++) {
-      const rows = t.render(i);
-      for (let row = 0; row < rows.length; row++) {
-        const text = stripAnsi(rows[row] ?? "");
-        const lower = text.toLowerCase();
-        let at = lower.indexOf(needle);
-        while (at >= 0) {
-          matches.push({
-            id: t.ids[i] as string,
-            item: i,
-            row,
-            col: stringWidth(text.slice(0, at)),
-            width: Math.max(1, stringWidth(text.slice(at, at + needle.length))),
-          });
-          at = lower.indexOf(needle, at + needle.length);
-        }
-      }
+    if (!find || !find.query) return false;
+    if (find.search?.transcript !== s.transcript) find.search = new PaneSearch(s.transcript);
+    const search = find.search;
+    find.searching = !search.scan(find.query, !find.opened);
+    if (find.searching) {
+      // Use the normal cancellable render timer, without a frame's delay per chunk.
+      if (!this.timer) this.timer = setTimeout(() => this.renderNow(), 0);
+      return false;
     }
-    find.transcript = t;
-    find.matches = matches;
-    find.current = Math.min(find.current, matches.length - 1);
-    return matches;
+    find.current = Math.min(find.current, search.matches.length - 1);
+    if (find.steps.length && !find.opened) {
+      find.opened = true;
+      for (const index of search.closed) {
+        const restore = this.app().expandItem(index);
+        if (restore) find.restores.set(index, restore);
+      }
+      return find.restores.size > 0;
+    }
+    return false;
   }
 
-  private drawMatches(f: Frame, s: FullscreenFrame): void {
-    const matches = this.findMatches(s);
-    if (matches.length === 0) return;
-    const painted = this.view.paintedRows;
-    const onScreen = new Map<string, number>();
-    painted.forEach((row, y) => {
-      onScreen.set(`${row.id}:${row.row}`, y);
-    });
+  private drawMatches(f: Frame): void {
+    const find = this.find;
+    const search = find?.search;
+    if (!find?.query || !search?.matches.length) return;
+    const needle = find.query.toLowerCase();
     const b = f.buffer;
     const all = this.screen.style(this.theme.match);
     const current = this.screen.style(this.theme.highlight);
-    matches.forEach((match, i) => {
-      const y = onScreen.get(`${match.id}:${match.row}`);
-      if (y === undefined) return;
-      const style = i === this.find?.current ? current : all;
-      const x0 = this.paneRect.x + match.col;
-      for (let x = x0; x < x0 + match.width && x < this.paneRect.x + this.paneRect.width; x++)
-        b.styles[(this.paneRect.y + y) * b.width + x] = style;
+    this.view.paintedRows.forEach(({ id, row }, y) => {
+      const hit = search.byRow.get(`${id}:${row}`);
+      if (!hit) return;
+      const lower = hit.text.toLowerCase();
+      let i = hit.first;
+      for (
+        let at = lower.indexOf(needle);
+        at >= 0;
+        at = lower.indexOf(needle, at + needle.length)
+      ) {
+        const style = i++ === find.current ? current : all;
+        const x0 = this.paneRect.x + stringWidth(hit.text.slice(0, at));
+        const width = Math.max(1, stringWidth(hit.text.slice(at, at + needle.length)));
+        for (let x = x0; x < x0 + width && x < this.paneRect.x + this.paneRect.width; x++)
+          b.styles[(this.paneRect.y + y) * b.width + x] = style;
+      }
     });
   }
 
@@ -611,25 +675,20 @@ export class FullscreenSurface {
     const find = this.find;
     if (!find) return;
     const t = this.theme;
-    const total = find.matches.length;
-    // Matches inside closed calls count too; enter opens them.
-    let closed = 0;
-    if (find.query && find.opened !== find.query) {
-      const shown = new Set(find.matches.map((m) => m.item));
-      closed = this.app()
-        .findInItems(find.query)
-        .filter((index) => !shown.has(index)).length;
-    }
+    const total = find.search?.matches.length ?? 0;
+    const closed = find.opened ? 0 : (find.search?.closed.length ?? 0);
     const inClosed =
       closed > 0 ? ` · ${closed} closed item${closed === 1 ? "" : "s"} match, enter opens` : "";
     const count = !find.query
       ? "type to find"
-      : total === 0 && closed === 0
-        ? "no matches"
-        : `${find.current < 0 ? (total > 0 ? `${total} shown` : "") : `${find.current + 1} of ${total}`}${inClosed}`.replace(
-            /^ · /,
-            "",
-          );
+      : find.searching
+        ? "searching…"
+        : total === 0 && closed === 0
+          ? "no matches"
+          : `${find.current < 0 ? (total > 0 ? `${total} shown` : "") : `${find.current + 1} of ${total}`}${inClosed}`.replace(
+              /^ · /,
+              "",
+            );
     const box = { ...r, y: r.y + r.height - 3, height: 3 };
     f.buffer.fill(r);
     this.frame(f.buffer, box, t.frame, {
@@ -648,55 +707,34 @@ export class FullscreenSurface {
     f.region(r, "composer");
   }
 
-  // Opens calls whose hidden output matches, once per query, then steps to a match.
-  private findStep(direction: "older" | "newer"): void {
+  private findStep(): void {
     const find = this.find;
-    const s = this.state;
-    if (!find || !s || !find.query) return;
-    const app = this.app();
-    if (find.opened !== find.query) {
-      find.opened = find.query;
-      if (find.restores.size > 0) {
-        this.restoreFound();
-        this.paint();
-      }
-      const shown = new Set(this.findMatches(this.state ?? s).map((m) => m.item));
-      let opened = false;
-      for (const index of app.findInItems(find.query))
-        if (!shown.has(index)) {
-          const restore = app.expandItem(index);
-          if (restore) find.restores.set(index, restore);
-          opened = true;
-        }
-      if (opened) {
-        // Recount against the opened rows before stepping.
-        this.paint();
-        find.current = -1;
-      }
-    }
-    const matches = this.state ? this.findMatches(this.state) : [];
+    if (!find?.search || find.searching) return;
+    const steps = find.steps;
+    find.steps = [];
+    const matches = find.search.matches;
     if (matches.length === 0) return;
     if (find.current < 0) {
       // Start from the bottom of the view: the newest match above it.
       const painted = this.view.paintedRows;
       const last = painted.at(-1);
       const ids = this.state?.transcript.ids ?? [];
-      const bottom = last ? ids.indexOf(last.id) : ids.length;
-      let start = matches.length - 1;
-      for (let i = matches.length - 1; i >= 0; i--) {
-        const m = matches[i] as FindMatch;
-        if (m.item < bottom || (m.item === bottom && m.row <= (last?.row ?? 0))) {
-          start = i;
-          break;
-        }
+      const bottom = last && last.id !== "live" ? ids.indexOf(last.id) : ids.length;
+      let lo = 0;
+      let hi = matches.length;
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        const m = matches[mid] as MatchingRow;
+        if (m.item < bottom || (m.item === bottom && m.row <= (last?.row ?? 0))) lo = mid + 1;
+        else hi = mid;
       }
-      find.current = start;
-    } else if (direction === "older")
-      find.current = (find.current - 1 + matches.length) % matches.length;
-    else find.current = (find.current + 1) % matches.length;
+      find.current = lo ? lo - 1 : matches.length - 1;
+      steps.shift();
+    }
+    for (const delta of steps)
+      find.current = (find.current + delta + matches.length) % matches.length;
     const match = matches[find.current];
     if (match) this.view.revealRow(match.id, match.row);
-    this.requestRender();
   }
 
   // Closes what find opened, newest first, so nested state unwinds in order.
@@ -718,11 +756,9 @@ export class FullscreenSurface {
     if (k.name === "escape" || (k.ctrl && k.name === "c")) {
       this.closeFind();
     } else if (k.name === "return" || k.name === "up") {
-      this.findStep("older");
-      return true;
+      if (find.query) find.steps.push(-1);
     } else if (k.name === "down") {
-      this.findStep("newer");
-      return true;
+      if (find.query) find.steps.push(1);
     } else if (k.name === "backspace") {
       find.query = [...find.query].slice(0, -1).join("");
       this.resetFind();
@@ -741,7 +777,10 @@ export class FullscreenSurface {
 
   private resetFind(): void {
     if (!this.find) return;
-    this.find.transcript = undefined;
+    this.restoreFound();
+    this.find.opened = false;
+    this.find.steps = [];
+    this.find.searching = false;
     this.find.current = -1;
   }
 
@@ -1836,10 +1875,10 @@ export class FullscreenSurface {
     if (k.ctrl && k.name === "f" && s?.mode === "composing" && !s.window && !s.side) {
       this.find = {
         query: "",
-        matches: [],
         current: -1,
-        transcript: undefined,
-        opened: "",
+        searching: false,
+        steps: [],
+        opened: false,
         restores: new Map(),
       };
       this.requestRender();

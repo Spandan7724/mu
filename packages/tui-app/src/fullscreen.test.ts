@@ -844,6 +844,69 @@ describe("fullscreen surface", () => {
     expect(lines.some((line) => line.trim() === "gamma")).toBe(false);
   });
 
+  test("editing or clearing find immediately restores calls, even before the next step", () => {
+    const { app, show, send, type, key } = setup();
+    for (const event of tool("t1")) app.handleEvent(event);
+    show();
+    const ctrl = (name: string) =>
+      send({ type: "key", key: { name, ctrl: true, alt: false, shift: false } });
+    ctrl("f");
+    type("gamma");
+    key("return");
+    expect(show().join("\n")).toContain("alpha");
+    type("x");
+    expect(show().join("\n")).not.toContain("alpha");
+    key("backspace");
+    expect(show().join("\n")).toContain("1 closed item match");
+    key("return");
+    expect(show().join("\n")).toContain("alpha");
+    ctrl("u");
+    expect(show().join("\n")).not.toContain("alpha");
+  });
+
+  test("a large find can be edited, stepped, and cancelled between batches", () => {
+    const { app, show, send, type, key } = setup(100, 24);
+    converse(app, 2200);
+    show();
+    send({ type: "key", key: { name: "f", ctrl: true, alt: false, shift: false } });
+    type("question");
+    key("return");
+    expect(show().join("\n")).toContain("searching…");
+    type(" 219");
+    key("return");
+    key("up");
+    // A new turn arrives during the scan. Both queued steps apply to the new query.
+    converse(app, 1);
+    let lines = show();
+    for (let i = 0; i < 200 && lines.join("\n").includes("searching…"); i++) lines = show();
+    expect(lines.join("\n")).toContain("10 of 11");
+    key("backspace");
+    expect(show().join("\n")).toContain("searching…");
+    key("escape");
+    expect(show().join("\n")).not.toContain("searching…");
+  });
+
+  test("appending a turn during find keeps earlier items indexed", () => {
+    const { app, show, send, type } = setup();
+    converse(app, 50);
+    show();
+    send({ type: "key", key: { name: "f", ctrl: true, alt: false, shift: false } });
+    type("question");
+    expect(show().join("\n")).toContain("50 shown");
+    const first = app.conversation()?.transcript[0];
+    if (first?.kind !== "user") throw new Error("missing user turn");
+    let reads = 0;
+    Object.defineProperty(first, "text", {
+      get() {
+        reads++;
+        return "question 0";
+      },
+    });
+    converse(app, 1);
+    expect(show().join("\n")).toContain("51 shown");
+    expect(reads).toBe(0);
+  });
+
   test("a call the user opens or closes during find stays as the user left it", () => {
     const { app, show, send, type, key, mouse } = setup(80, 30);
     for (const event of tool("t1")) app.handleEvent(event);

@@ -143,6 +143,8 @@ export interface FullscreenFrame {
   // The main pane measures individual items at the current width as they come into view.
   transcript: {
     render(index: number): readonly string[];
+    // Text available by opening a call, group or thinking block.
+    revealed(index: number): string;
     ids: readonly string[];
     // Indexes of the user's turns, for jumping between prompts.
     users: readonly number[];
@@ -1775,7 +1777,12 @@ export class App {
     this.eventView = this.main;
     const paneShown = this.mode !== "activity" || this.activeSource === "side";
     const layout = paneShown ? this.fullscreenLayout() : undefined;
-    const transcript = layout?.transcript ?? { ids: [], users: [], render: () => [] };
+    const transcript = layout?.transcript ?? {
+      ids: [],
+      users: [],
+      render: () => [],
+      revealed: () => "",
+    };
     const live = layout ? this.liveRows(layout.tail) : [];
     // Only an untouched session welcomes; command output (a `lines` item) ends it too.
     const welcome =
@@ -2090,7 +2097,20 @@ export class App {
       const previous = tail(i - 1);
       return previous && gapBetween(previous, entry.spacing) ? ["", ...rows] : rows;
     };
-    const transcript = { ids, users, render };
+    const revealed = (i: number) => {
+      const item = items[i];
+      if (!item || item.kind === "user" || item.kind === "lines") return "";
+      if (item.kind === "assistant" && !this.expandableThinking(item).size) return "";
+      const previous = this.eventView;
+      this.eventView = this.main;
+      try {
+        const expanded = this.transcriptBlock(item, i, newest, undefined, true);
+        return stripAnsi((expanded?.lines ?? []).join("\n")).toLowerCase();
+      } finally {
+        this.eventView = previous;
+      }
+    };
+    const transcript = { ids, users, render, revealed };
     this.paneLayout = { width, transcript, tail: () => tail(ids.length - 1) };
     return this.paneLayout;
   }
@@ -2188,40 +2208,6 @@ export class App {
       return true;
     }
     return false;
-  }
-
-  private revealedText = new WeakMap<TranscriptItem, { key: string; text: string }>();
-
-  // Indexes of the items whose content, every part of it opened, contains `query`
-  // (case-insensitive): find in the fullscreen view opens those it lands on.
-  findInItems(query: string, source: ConversationSource = "main"): number[] {
-    const view = source === "side" ? this.side : this.main;
-    const needle = query.toLowerCase();
-    if (!view || !needle) return [];
-    const previous = this.eventView;
-    this.eventView = view;
-    try {
-      const newest = new Map<string, number>();
-      view.transcript.forEach((item, index) => {
-        if (item.kind === "tool" && this.registry.supersedes(item.info.toolName))
-          newest.set(item.info.toolName, index);
-      });
-      const found: number[] = [];
-      view.transcript.forEach((item, index) => {
-        // Items change in place while they run; the key notices that cheaply.
-        const key = `${this.options.width}:${revealKey(item)}`;
-        let cached = this.revealedText.get(item);
-        if (cached?.key !== key) {
-          const block = this.transcriptBlock(item, index, newest, undefined, true);
-          cached = { key, text: stripAnsi((block?.lines ?? []).join("\n")).toLowerCase() };
-          this.revealedText.set(item, cached);
-        }
-        if (cached.text.includes(needle)) found.push(index);
-      });
-      return found;
-    } finally {
-      this.eventView = previous;
-    }
   }
 
   // Opens one item fully: a call, a group with all its calls, or its thinking. Returns
@@ -4177,8 +4163,22 @@ export class App {
   }
 
   private pushTranscript(item: TranscriptItem): void {
-    this.transcript.push(item);
-    this.transcriptChangedFrom(this.transcript.length - 1);
+    const at = this.transcript.push(item) - 1;
+    const index = this.itemIndex;
+    // A plain append leaves measured rows and an in-progress find valid. A tool
+    // that supersedes another one also changes an older row, so rebuild for it.
+    if (
+      index?.transcript === this.transcript &&
+      index.length === at &&
+      index.version === this.transcriptVersion &&
+      !(item.kind === "tool" && this.registry.supersedes(item.info.toolName))
+    ) {
+      index.ids.push(this.itemId(item));
+      if (item.kind === "user") index.users.push(at);
+      index.length++;
+      index.version++;
+    }
+    this.transcriptChangedFrom(at);
   }
 
   private transcriptChangedFrom(index: number): void {
@@ -5357,16 +5357,6 @@ export class App {
       this.filterCommands();
     }
   }
-}
-
-// Changes when an item's content does: a call gets its result, a group another call.
-function revealKey(item: TranscriptItem): string {
-  if (item.kind === "tool") return `t${item.info.result ? 1 : 0}`;
-  if (item.kind === "activity")
-    return `a${item.tools.length}:${item.tools.filter((tool) => tool.info.result).length}`;
-  if (item.kind === "assistant") return `m${item.message.content.length}`;
-  if (item.kind === "lines") return `l${item.lines.length}`;
-  return "u";
 }
 
 function imagesOf(
