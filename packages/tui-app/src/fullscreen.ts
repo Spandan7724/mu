@@ -340,9 +340,9 @@ export class FullscreenSurface {
   private sideMax = 0;
   // What a drag is selecting: the pane, rows a float draws, or a composer's draft.
   private dragging: "pane" | RowsSelection | DraftDrag | undefined;
-  // The composers on screen, and how far each has scrolled.
+  // The composers on screen, how far each has scrolled and what the caret was at then.
   private drafts: Draft[] = [];
-  private draftTops = new WeakMap<Editor, number>();
+  private draftTops = new WeakMap<Editor, { top: number; at: string }>();
   // Selectable rows of the floats on screen, by float; a float not painted loses its own.
   private floatRows = new Map<string, RowsSelection>();
   private floatsSeen = new Set<string>();
@@ -921,10 +921,16 @@ export class FullscreenSurface {
     const inner = { x: r.x + 2, y: r.y + 1, width: r.width - 4, height: r.height - 2 };
     const caretRow = rows.findIndex((row) => row.includes(BLOCK_CURSOR_ON));
     // Scroll only as far as keeps the caret in view, so a click or drag never moves the
-    // rows under the pointer.
+    // rows under the pointer. The wheel may leave it behind until it moves or the draft
+    // or the box changes.
     const editor = rows.length > 0 ? labels.editor : undefined;
-    let start = (editor && this.draftTops.get(editor)) ?? 0;
-    if (caretRow >= 0) start = Math.min(caretRow, Math.max(start, caretRow - inner.height + 1));
+    const last = editor && this.draftTops.get(editor);
+    const at = editor
+      ? `${editor.offset}:${editor.text.length}:${rows.length}:${inner.width}x${inner.height}`
+      : "";
+    let start = last?.top ?? 0;
+    if (caretRow >= 0 && last?.at !== at)
+      start = Math.min(caretRow, Math.max(start, caretRow - inner.height + 1));
     start = Math.max(0, Math.min(rows.length - inner.height, start));
     b.pushClip(inner);
     rows.slice(start, start + inner.height).forEach((row, i) => {
@@ -932,7 +938,18 @@ export class FullscreenSurface {
     });
     b.popClip();
     if (editor) {
-      this.draftTops.set(editor, start);
+      this.draftTops.set(editor, { top: start, at });
+      // A draft taller than the box shows where it is on the box's right edge.
+      if (rows.length > inner.height) {
+        const thumb = scrollbarThumb(rows.length, start, inner.height, inner.height);
+        for (let i = 0; i < thumb.size; i++)
+          b.text(
+            r.x + r.width - 1,
+            inner.y + thumb.start + i,
+            "┃",
+            this.screen.style(this.theme.accent),
+          );
+      }
       const draft = { editor, rows, top: start, rect: inner, hidden: labels.hidden ?? 0 };
       this.drafts.push(draft);
       this.paintDraftSelection(b, draft);
@@ -2000,6 +2017,7 @@ export class FullscreenSurface {
       this.requestRender();
       return true;
     }
+    if (this.wheelDraft(direction, x, y)) return true;
     // Windows and full-screen review scroll in the app.
     if (s?.window) return false;
     if (s?.side) {
@@ -2304,6 +2322,23 @@ export class FullscreenSurface {
     return this.drafts.findLast(
       ({ rect: r }) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height,
     );
+  }
+
+  // Scrolls the composer under the pointer when its draft does not fit; at either end the
+  // wheel stops there rather than moving the conversation.
+  private wheelDraft(direction: "up" | "down", x: number, y: number): boolean {
+    const hit = this.screen.hitTest(x, y);
+    if (hit !== "composer" && hit !== "side" && hit !== "window") return false;
+    const draft = this.drafts.findLast(({ rect: r }) =>
+      contains({ x: r.x - 2, y: r.y - 1, width: r.width + 4, height: r.height + 2 }, x, y),
+    );
+    const last = draft && this.draftTops.get(draft.editor);
+    if (!draft || !last || draft.rows.length <= draft.rect.height) return false;
+    const step = wheelRows(draft.rect.height);
+    const max = draft.rows.length - draft.rect.height;
+    last.top = Math.max(0, Math.min(max, last.top + (direction === "up" ? -step : step)));
+    this.requestRender();
+    return true;
   }
 
   private pressDraft(draft: Draft, x: number, y: number, count: number): void {

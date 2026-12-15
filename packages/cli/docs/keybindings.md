@@ -65,7 +65,7 @@ In [fullscreen](using-mu.md#fullscreen), you review output in the conversation.
 | `Left`, `Right` in `/subagents` | Change the role's reasoning level immediately. Press `Enter` to choose a model |
 | `Tab` in `/resume` | Switch between this folder and every folder for the current profile |
 | `Delete` twice in `/diff` | Restore the selected file to its state before the session. This deletes a file the session created |
-| Mouse wheel | Scroll the pane, menu or preview under the pointer |
+| Mouse wheel | Scroll the pane, menu, preview or long draft under the pointer |
 | Click | Expand or collapse a group, call or thinking block, place the caret in the composer or choose a menu item |
 | Click an approval option | Answer the request. Click **Deny** once to enter an optional reason and again to confirm |
 | Drag, double-click, triple-click | Copy the selection, a word or a whole line |

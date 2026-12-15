@@ -631,6 +631,39 @@ describe("fullscreen surface", () => {
     expect(app.editor.selection?.from).toBe(0);
   });
 
+  test("the wheel scrolls a tall draft, not the conversation; typing returns to the caret", () => {
+    const { app, show, send, type, mouse } = setup();
+    converse(app, 30);
+    app.editor.setText(Array.from({ length: 20 }, (_, i) => `line-${i}.`).join("\n"));
+    const before = show();
+    const y = before.findIndex((line) => line.includes("line-19."));
+    expect(before.filter((line) => line.endsWith("┃")).length).toBeGreaterThan(0);
+    const wheel = (direction: "up" | "down", row: number) =>
+      send({ type: "scroll", direction, column: 10, row: row + 1 });
+    for (let i = 0; i < 30; i++) wheel("up", y);
+    let lines = show();
+    expect(lines.join("\n")).toContain("line-0.");
+    expect(lines.join("\n")).not.toContain("line-19.");
+    const box = lines.findIndex((line) => line.startsWith(" ╭"));
+    expect(lines.slice(0, box)).toEqual(before.slice(0, box));
+    // A click lands on the row shown, without moving it.
+    const row = lines.findIndex((line) => line.includes("line-2."));
+    mouse("press", 5, row);
+    mouse("release", 5, row);
+    expect(show()[row]).toContain("line-2.");
+    expect(app.editor.cursor.row).toBe(2);
+    for (let i = 0; i < 30; i++) wheel("down", y);
+    expect(show().join("\n")).toContain("line-19.");
+    type("x");
+    expect(show().join("\n")).toContain("xline-2.");
+    // A draft that fits leaves the wheel to the conversation.
+    app.editor.setText("short");
+    lines = show();
+    const at = lines.findIndex((line) => line.includes("short"));
+    wheel("up", at);
+    expect(show()[0]).not.toBe(lines[0]);
+  });
+
   test("a shell draft selects without its hidden !", () => {
     const { app, show, type, mouse } = setup();
     (
