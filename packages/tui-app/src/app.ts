@@ -140,6 +140,8 @@ export interface FullscreenFrame {
   source: ConversationSource;
   // No conversation yet: the welcome screen.
   welcome: boolean;
+  // mu's version, shown on the welcome screen.
+  version?: string;
   // The main pane measures individual items at the current width as they come into view.
   transcript: {
     render(index: number): readonly string[];
@@ -1917,6 +1919,7 @@ export class App {
       mode: this.mode,
       source: this.activeSource,
       welcome,
+      ...(this.options.version ? { version: this.options.version } : {}),
       transcript,
       live,
       composer: {

@@ -173,7 +173,8 @@ Register clickable rectangles with `frame.region(rect, id)`. The renderer's
 `hitTest(x, y)` returns the topmost region's ID. Grid coordinates start at zero.
 Subtract one from each mouse event's column and row before hit testing.
 
-`ScrollView` keeps a position in a list of variable-height items. For tests, feed
+`ScrollView` keeps a position in a list of variable-height items. Content shorter than
+the view sits at its top, or at its bottom with `new ScrollView({ rest: "bottom" })`. For tests, feed
 the renderer's output to `HeadlessTerminal.write()` and check `lines()` and `cursor`.
 
 ## Stability

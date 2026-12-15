@@ -1346,7 +1346,11 @@ export async function runInteractive(
       if (surface)
         surface.openInfo({
           title: "context",
-          render,
+          // A resumed session never shows the welcome screen, so the version is here too.
+          render: (width) => [
+            ...render(width),
+            `  ${styleText(`mu v${cliPackage.version}`, { dim: true }, depth)}`,
+          ],
           keys: "c compact now · esc close",
           onKey: (name) => {
             if (name !== "c") return false;

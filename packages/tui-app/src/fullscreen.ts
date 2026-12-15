@@ -289,7 +289,7 @@ function detailRows(item: SelectItem | undefined, width: number): string[] {
 export class FullscreenSurface {
   private screen: ScreenRenderer;
   private theme: Theme;
-  private view = new ScrollView();
+  private view = new ScrollView({ rest: "bottom" });
   private versions = new WeakMap<readonly string[], number>();
   private nextVersion = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -416,7 +416,7 @@ export class FullscreenSurface {
 
   clear(): void {
     this.cancel();
-    this.view = new ScrollView();
+    this.view = new ScrollView({ rest: "bottom" });
     this.paneItems = undefined;
     this.screen.invalidate();
   }
@@ -537,7 +537,7 @@ export class FullscreenSurface {
     this.paneRect = { x: 0, y: 0, width: Math.max(1, width - 1), height: Math.max(1, heldY) };
 
     // A menu covers the welcome; its hints would show around a narrow one.
-    if (s.welcome && !s.menu) this.drawWelcome(b, this.paneRect);
+    if (s.welcome && !s.menu) this.drawWelcome(b, this.paneRect, s.version);
     else {
       this.drawPane(f, s);
       if (this.find) this.drawMatches(f);
@@ -605,11 +605,14 @@ export class FullscreenSurface {
     }
     if (this.find?.steps.length) this.findStep();
     const before = this.view.paintedRows;
+    const beforeTop = this.view.paintedTop;
     const sameRect = sameRect_(this.lastPaneRect, this.paneRect);
     this.view.paint(f.buffer, this.paneRect, this.screen.ansi);
     this.lastPaneRect = { ...this.paneRect };
     // Content that moved by whole rows is shifted on the terminal, not rewritten.
-    const delta = sameRect ? rowShift(before, this.view.paintedRows) : 0;
+    // Short content rests at the bottom, so its first row moves up as it grows.
+    const shift = sameRect ? rowShift(before, this.view.paintedRows) : undefined;
+    const delta = shift === undefined ? 0 : shift + beforeTop - this.view.paintedTop;
     if (delta !== 0)
       f.scroll = {
         top: this.paneRect.y,
@@ -666,7 +669,7 @@ export class FullscreenSurface {
         const x0 = this.paneRect.x + stringWidth(hit.text.slice(0, at));
         const width = Math.max(1, stringWidth(hit.text.slice(at, at + needle.length)));
         for (let x = x0; x < x0 + width && x < this.paneRect.x + this.paneRect.width; x++)
-          b.styles[(this.paneRect.y + y) * b.width + x] = style;
+          b.styles[(this.view.paintedTop + y) * b.width + x] = style;
       }
     });
   }
@@ -796,12 +799,17 @@ export class FullscreenSurface {
     }
   }
 
-  private drawWelcome(b: ScreenBuffer, rect: Rect): void {
+  private drawWelcome(b: ScreenBuffer, rect: Rect, version?: string): void {
     const y = Math.max(0, Math.floor(rect.height / 2) - 3);
     const accent = this.screen.style({ ...this.theme.accent, bold: true });
     for (const [i, row] of MARK.entries())
       b.text(Math.floor((rect.width - stringWidth(row)) / 2), y + i, row, accent);
     const t = this.theme;
+    if (version) {
+      const label = `v${version}`;
+      const x = Math.floor((rect.width - stringWidth(label)) / 2);
+      b.text(Math.max(0, x), y + MARK.length, label, this.screen.style(t.faint));
+    }
     const hints = [
       this.span("/", { ...t.accent, bold: true }),
       this.span(" commands   ", t.faint),
@@ -2032,8 +2040,8 @@ export class FullscreenSurface {
       }
       if (hit === "pane") {
         const point = this.view.pointAt(x, y);
+        this.clearSelections();
         if (point) {
-          this.clearSelections();
           if (count === 2) this.view.selection = wordAt(this.view, point);
           else if (count >= 3) this.view.selection = lineAt(this.view, point);
           else {
@@ -2041,8 +2049,8 @@ export class FullscreenSurface {
             this.dragging = "pane";
           }
           if (count >= 2) this.copySelection();
-          this.requestRender();
         }
+        this.requestRender();
         return true;
       }
       return hit !== undefined && hit !== "";
@@ -2063,7 +2071,8 @@ export class FullscreenSurface {
     if (event.action === "drag" && this.dragging === "pane" && this.view.selection) {
       if (y < this.paneRect.y) this.view.scrollBy(-1);
       if (y >= this.paneRect.y + this.paneRect.height) this.view.scrollBy(1);
-      const point = this.view.pointAt(x, Math.max(0, Math.min(this.paneRect.height - 1, y)));
+      const bottom = this.paneRect.y + this.paneRect.height - 1;
+      const point = this.view.pointAt(x, Math.max(this.view.paintedTop, Math.min(bottom, y)));
       if (point) this.view.selection = { anchor: this.view.selection.anchor, head: point };
       this.requestRender();
       return true;
@@ -2256,14 +2265,14 @@ function sameRect_(a: Rect | undefined, b: Rect): boolean {
 function rowShift(
   before: readonly { id: string; row: number }[],
   after: readonly { id: string; row: number }[],
-): number {
-  if (before.length === 0 || after.length === 0) return 0;
+): number | undefined {
+  if (before.length === 0 || after.length === 0) return undefined;
   const same = (a?: { id: string; row: number }, b?: { id: string; row: number }) =>
     !!a && !!b && a.id === b.id && a.row === b.row;
   let delta = before.findIndex((row) => same(row, after[0]));
-  if (delta <= 0) {
+  if (delta < 0) {
     const down = after.findIndex((row) => same(row, before[0]));
-    if (down <= 0) return 0;
+    if (down < 0) return undefined;
     delta = -down;
   }
   // Most of the overlap has to agree; streamed rows at the end may differ.
@@ -2275,7 +2284,7 @@ function rowShift(
     overlap++;
     if (same(old, after[i])) agree++;
   }
-  return overlap > 0 && agree * 2 >= overlap ? delta : 0;
+  return overlap > 0 && agree * 2 >= overlap ? delta : undefined;
 }
 
 // The http(s) address around an index of text, without the punctuation that ends a

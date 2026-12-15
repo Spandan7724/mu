@@ -26,6 +26,7 @@ function setup(
   height = 24,
   copy?: (text: string) => Promise<CopyResult>,
   hooks: SurfaceHooks = {},
+  version?: string,
 ) {
   const written: string[] = [];
   const io = {
@@ -49,6 +50,7 @@ function setup(
     model: "fake/fake-1",
     cwd: "~/code/mu",
     contextWindow: 272_000,
+    ...(version ? { version } : {}),
     fullscreen: true,
     registry,
     callbacks: {
@@ -163,6 +165,67 @@ describe("fullscreen surface", () => {
     expect(screen.cursor.y).toBe(box + 1);
   });
 
+  test("the welcome screen shows the version under the mark until the first message", () => {
+    const { app, show } = setup(80, 24, undefined, {}, "1.2.3");
+    const lines = show();
+    const mark = lines.findIndex((line) => line.includes("█ ▀ █ █▄█"));
+    expect(lines[mark + 1]?.trim()).toBe("v1.2.3");
+    converse(app, 1);
+    expect(show().join("\n")).not.toContain("v1.2.3");
+  });
+
+  test("a short conversation rests on the composer and grows upward", () => {
+    const { app, show, surface, screen, written } = setup();
+    converse(app, 1);
+    let lines = show();
+    const box = lines.findIndex((line) => line.startsWith(" ╭"));
+    const first = lines.findIndex((line) => line.includes("question 0"));
+    expect(box - first).toBeLessThanOrEqual(2);
+    expect(lines.slice(0, first).every((line) => line === "")).toBe(true);
+    converse(app, 1);
+    surface.renderNow();
+    // Rows already on screen are shifted by the terminal, not written again.
+    const bytes = written.splice(0).join("");
+    expect(bytes.split("\x1b[").some((part) => /^\d*S/.test(part))).toBe(true);
+    screen.write(bytes);
+    lines = screen.lines().map((line) => line.trimEnd());
+    expect(lines.findIndex((line) => line.includes("question 0"))).toBeLessThan(first);
+    // The diffed screen matches one drawn from scratch.
+    surface.repaintAll();
+    expect(show()).toEqual(lines);
+  });
+
+  test("short content: the space above takes no click, and a drag into it selects from the top", () => {
+    const copied: string[] = [];
+    const { app, show, mouse } = setup(80, 24, async (text) => {
+      copied.push(text);
+      return { ok: true, via: "system" };
+    });
+    for (const event of tool("t1")) app.handleEvent(event);
+    const before = show();
+    mouse("press", 6, 1);
+    mouse("release", 6, 1);
+    expect(show()).toEqual(before);
+    const row = before.findIndex((line) => line.includes("ls"));
+    mouse("press", 78, row);
+    mouse("drag", 0, 1);
+    mouse("release", 0, 1);
+    expect(copied.join("")).toContain("ls");
+  });
+
+  test("find highlights matches where short content rests", () => {
+    const { app, show, screen, send, type, key } = setup();
+    converse(app, 2);
+    show();
+    send({ type: "key", key: { name: "f", ctrl: true, alt: false, shift: false } });
+    type("question 1");
+    key("enter");
+    const lines = show();
+    const y = lines.findIndex((line) => line.includes("question 1") && !line.includes("│"));
+    const x = lines[y]?.indexOf("question 1") ?? -1;
+    expect(screen.styleAt(x, y)).not.toEqual(screen.styleAt(x - 1, y));
+  });
+
   test("the wheel scrolls back; the badge appears only when new output arrives", () => {
     const { app, show, send } = setup();
     converse(app, 30);
@@ -229,7 +292,7 @@ describe("fullscreen surface", () => {
     const title = lines.findIndex((line) => line.includes("run bash"));
     expect(title).toBeGreaterThan(0);
     expect(lines.join("\n")).toContain("allow once");
-    const behind = lines.findIndex((line) => line.includes("question 0"));
+    const behind = lines.findIndex((line) => line.includes("question 2"));
     expect(screen.styleAt(4, behind).dim).toBe(true);
   });
 
@@ -805,11 +868,15 @@ describe("fullscreen surface", () => {
     ran("c1", "echo one", "first-output");
     ran("c2", "echo two", "second-output");
     app.handleEvent({ type: "agent_end", messages: [] } as unknown as AgentEvent);
+    // Rows move up as calls open, so the next one can land under the last click; another
+    // column keeps two quick clicks from counting as a double click.
+    let x = 6;
     const click = (text: string) => {
       const y = show().findIndex((line) => line.includes(text));
       expect(y).toBeGreaterThanOrEqual(0);
-      mouse("press", 6, y);
-      mouse("release", 6, y);
+      x += 2;
+      mouse("press", x, y);
+      mouse("release", x, y);
       return show();
     };
     let lines = click("Ran 2 commands");

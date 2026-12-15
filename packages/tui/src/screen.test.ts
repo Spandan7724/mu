@@ -203,6 +203,23 @@ describe("scroll view", () => {
     expect(view.layout().map((r) => r.line)).toEqual(["i1.1", "i1.2", "i1.3"]);
   });
 
+  test("short content can rest at the bottom until the view is full", () => {
+    const view = new ScrollView({ rest: "bottom" });
+    const table = new StyleTable();
+    const buffer = new ScreenBuffer(10, 4, table);
+    const rect = { x: 0, y: 0, width: 10, height: 4 };
+    view.setItems(items([2]));
+    view.paint(buffer, rect, new AnsiCache(table));
+    expect(buffer.lines().map((line) => line.trimEnd())).toEqual(["", "", "i0.0", "i0.1"]);
+    expect(view.paintedTop).toBe(2);
+    expect(view.pointAt(1, 1)).toBeUndefined();
+    expect(view.pointAt(1, 3)).toEqual({ id: "i0", row: 1, col: 1 });
+    view.setItems(items([2, 4]));
+    view.paint(buffer, rect, new AnsiCache(table));
+    expect(buffer.lines()[0]?.trimEnd()).toBe("i1.0");
+    expect(view.paintedTop).toBe(0);
+  });
+
   test("growth above the anchor does not move what is on screen", () => {
     const view = new ScrollView();
     view.setSize(10, 2);

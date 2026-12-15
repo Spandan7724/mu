@@ -72,6 +72,10 @@ export class ScrollView {
   private paintedRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
   selection: { anchor: ContentPoint; head: ContentPoint } | undefined;
 
+  // Content shorter than the view sits at its top, or with `rest: "bottom"` at its bottom,
+  // growing upward until the view is full.
+  constructor(private readonly options: { rest?: "top" | "bottom" } = {}) {}
+
   setItems(items: readonly ScrollItem[]): void {
     this.replaceTail(0, items);
   }
@@ -160,6 +164,12 @@ export class ScrollView {
   // The content row on each screen row of the last paint.
   get paintedRows(): readonly { id: string; row: number }[] {
     return this.painted;
+  }
+
+  // The screen row of the first painted row: below the view's top when short content
+  // rests at the bottom.
+  get paintedTop(): number {
+    return this.paintedRect.y;
   }
 
   get atBottom(): boolean {
@@ -313,17 +323,20 @@ export class ScrollView {
     this.setSize(rect.width, rect.height);
     const rows = this.layout();
     this.painted = rows.map(({ id, row }) => ({ id, row }));
-    this.paintedRect = rect;
+    const gap = this.options.rest === "bottom" ? Math.max(0, rect.height - rows.length) : 0;
+    const top = rect.y + gap;
+    this.paintedRect = { ...rect, y: top, height: rect.height - gap };
     buffer.pushClip(rect);
     buffer.fill(rect, base);
     rows.forEach((row, i) => {
-      buffer.spans(rect.x, rect.y + i, cache.get(row.line, base));
+      buffer.spans(rect.x, top + i, cache.get(row.line, base));
     });
     if (this.selection) this.paintSelection(buffer);
     buffer.popClip();
   }
 
-  // The content point under a screen cell of the last paint.
+  // The content point under a screen cell of the last paint. Below the last row it is that
+  // row's end; above the first there is none.
   pointAt(x: number, y: number): ContentPoint | undefined {
     const r = this.paintedRect;
     if (x < r.x || x >= r.x + r.width || y < r.y) return undefined;
