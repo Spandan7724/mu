@@ -1,13 +1,93 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-15
 
-- `mu` now opens [fullscreen](packages/cli/docs/using-mu.md#fullscreen), with floating windows, mouse selection and in-place search.
-  To keep the previous interface, run `mu --tui-mode inline` or set `"tuiMode": "inline"` in `~/.mu/config.json`.
-- The fullscreen welcome screen opens with an animated ASCII picture and lists the folder's
-  last three sessions: Tab, then Enter resumes one. Set `"welcomeAnimation": false` to keep
-  the picture still; it is still over SSH by default.
-- Drag-copy in fullscreen, select and edit draft text in its composer, and switch `/resume` to every folder with Tab.
+### Highlights
+
+- **Mu opens fullscreen.** `mu` and `mu browser` now use the whole terminal. The composer
+  stays in place while you scroll the conversation, and menus, approvals and diffs open in
+  floating windows. See [Fullscreen](packages/cli/docs/using-mu.md#fullscreen).
+- **The previous interface is still here.** Run `mu --tui-mode inline`, or set
+  `"tuiMode": "inline"` in `~/.mu/config.json`, to keep the conversation in your terminal's
+  scrollback.
+
+### Fullscreen
+
+**Reading and searching**
+
+- Scroll with the wheel or Page Up. Your place stays fixed while new output arrives, and
+  Ctrl+End follows it again. Ctrl+Up and Ctrl+Down jump between your prompts.
+- Click a group to list its calls, and a call to see its output. Ctrl+O opens or closes
+  everything.
+- Ctrl+F searches the conversation, including inside closed calls, and works in subagent
+  and shell windows too.
+- Replies stream in whole words, and tables grow a row at a time, so text already on
+  screen doesn't move.
+- PNG attachments and tool results show as images in kitty and Ghostty. `MU_IMAGES`
+  overrides the detection.
+
+**Mouse, selection and copy**
+
+- Drag to copy from the conversation, a window or a preview. Wrapped lines are rejoined.
+  Double-click takes a word and triple-click a line.
+- Ctrl+click or Alt+click opens a link. Over SSH, Mu copies the address instead.
+- In the composer, click to place the caret and select draft text with the mouse or
+  Shift+arrows. Ctrl+C copies it, Ctrl+X cuts it, and typing replaces it.
+- Answer an approval by clicking an option.
+
+**Menus and windows**
+
+- The welcome screen lists the folder's last three sessions: press Tab, then Enter to
+  resume one. Its opening animation is off over SSH; set `"welcomeAnimation": false` to turn
+  it off everywhere.
+- `/` opens a palette with commands in groups.
+- `/resume` shows the selected session's latest exchange beside the list.
+- `/model` and `/subagents` change the reasoning level with Left and Right.
+- `/diff` lists the changed files. Press Delete twice to put one file back as it was before
+  the session.
+- `/mcp` lets you pick a server and then an action.
+- `MU_ACCENT` sets the accent color.
+
+Fullscreen hasn't been tested by hand in iTerm2 or Windows Terminal. `mu agents` keeps its
+own screen, and `--tui-mode` doesn't apply to it.
+
+### Both interfaces
+
+- `/context` is new and shows what fills the context window.
+- In `/resume`, Tab lists sessions from every folder. Choosing one from another folder
+  shows and copies the command that resumes it there.
+- The composer takes Ctrl+A, Ctrl+E, Ctrl+U, Ctrl+K, Ctrl+W, Alt+Backspace and word
+  movement with Alt or Ctrl and the arrow keys.
+- Long hyphenated words wrap after a hyphen, and a word that exactly fills a row stays on it.
+- Hebrew, Arabic, Devanagari and other text with combining marks lines up correctly.
+- Suspending Mu with `kill -TSTP` gives the shell a clean terminal, and resuming redraws
+  the app.
+
+### Layer packages
+
+No exports were removed.
+
+`@mu-agent/tui`:
+
+- New screen engine for apps that own the whole terminal: `ScreenRenderer`, `ScrollView`,
+  layout helpers, and `HeadlessTerminal` for tests. See
+  [Fullscreen rendering](packages/tui/README.md#fullscreen-rendering).
+- `new InputDecoder({ mouse: true })` decodes mouse and focus events. This adds `mouse` and
+  `focus` to the `InputEvent` type, so an exhaustive `switch` over it needs two more cases.
+- `Editor` has selection, word movement and line-editing methods.
+- `renderMarkdown` takes `partialLastLine` for text that is still streaming.
+- `Terminal` handles `SIGTSTP` and `SIGCONT`. Set `onResume` to redraw after a resume.
+
+`@mu-agent/agent`:
+
+- `agent.revertFile(path)` restores one file to its state before the session and tells the
+  model.
+- `FileSessionStore.recent()` lists sessions by last use, reading only the start of each file.
+- `/mcp` returns its server list as `McpCommandData`.
+
+`@mu-agent/core`:
+
+- `Command.group` names the menu section a command belongs to.
 
 ## 0.4.2 — 2026-12-11
 
