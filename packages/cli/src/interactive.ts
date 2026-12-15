@@ -2389,13 +2389,18 @@ export async function runInteractive(
       ? await unavailableSubagentPins({ profile: profile.name, extensions })
       : []),
   ];
-  if (startupNotices.length > 0) commitLines([...startupNotices.map((line) => `  ${line}`), ""]);
+  // Fullscreen keeps its welcome screen and shows them on it.
+  if (surface) app.appendNotices(startupNotices);
+  else if (startupNotices.length > 0)
+    commitLines([...startupNotices.map((line) => `  ${line}`), ""]);
   void modelCatalog?.ensureFresh().then((refresh) => {
     if (exiting || !refresh.ok) return;
     adoptRefreshedModels();
     paint();
     if (!refresh.warnings?.length) return;
-    commitLines(refresh.warnings.map((warning) => `  model discovery warning · ${warning}`));
+    const warnings = refresh.warnings.map((warning) => `model discovery warning · ${warning}`);
+    if (surface) app.appendNotices(warnings);
+    else commitLines(warnings.map((warning) => `  ${warning}`));
     paint();
   });
   const stopResize = terminal.onResize(() => {

@@ -188,7 +188,9 @@ describe("fullscreen surface", () => {
     const { surface, show, type } = setup(120, 40, undefined, { animateWelcome: true }, "1.2.3");
     const hands = (lines: string[]) => lines.join("").match(/[@$Q]/g)?.length ?? 0;
     expect(hands(show())).toBeLessThan(5);
-    await Bun.sleep(400);
+    // The hands slide in over the first seconds; how far by a given moment is the machine's.
+    const started = Date.now();
+    while (hands(show()) <= 20 && Date.now() - started < 2_000) await Bun.sleep(40);
     expect(hands(show())).toBeGreaterThan(20);
     expect(show().join("\n")).not.toContain("v1.2.3");
     type("h");
@@ -1056,6 +1058,39 @@ describe("fullscreen surface", () => {
     numbers.forEach((n, i) => {
       if (i > 0) expect(n).toBe((numbers[i - 1] as number) + 1);
     });
+  });
+
+  test("startup notices show on the welcome screen, then in the conversation", () => {
+    const { app, show } = setup(60, 24);
+    const long =
+      "Only edits and writes can be undone outside a git repository; run git init first.";
+    app.appendNotices([long]);
+    app.appendNotices(["model discovery warning · offline"]);
+    let lines = show();
+    const mark = lines.findIndex((line) => line.includes("█▀▄▀█ █ █"));
+    const notice = lines.findIndex((line) => line.startsWith("   Only edits"));
+    const box = lines.findIndex((line) => line.startsWith(" ╭"));
+    expect(mark).toBeGreaterThanOrEqual(0);
+    expect(notice).toBeGreaterThan(mark);
+    expect(lines[box - 1]).toBe("   model discovery warning · offline");
+    expect(lines[notice + 1]?.startsWith("   ")).toBe(true);
+    converse(app, 1);
+    lines = show();
+    expect(lines.some((line) => line.includes("█▀▄▀█ █ █"))).toBe(false);
+    const said = lines.findIndex((line) => line.startsWith("  Only edits"));
+    expect(said).toBeGreaterThanOrEqual(0);
+    expect(lines.findIndex((line) => line.includes("question 0"))).toBeGreaterThan(said);
+  });
+
+  test("many startup notices leave room for the welcome screen and say how many are hidden", () => {
+    const { app, show } = setup(80, 24);
+    app.appendNotices(Array.from({ length: 20 }, (_, i) => `notice ${i}`));
+    const text = show().join("\n");
+    expect(text).toContain("█▀▄▀█ █ █");
+    expect(text).toContain("notice 0");
+    expect(text).toMatch(/… 1[5-9] more lines, shown with your first message/);
+    converse(app, 1);
+    expect(show().join("\n")).toContain("notice 19");
   });
 
   test("command output ends the welcome screen at once; no banner in the transcript", () => {

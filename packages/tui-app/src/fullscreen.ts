@@ -67,6 +67,8 @@ const WELCOME_FRAME_MS = 1000 / 30;
 const HANDS_MIN_ROWS = 8;
 const HANDS_MIN_WIDTH = 60;
 const RECENT_MAX = 3;
+// Rows startup notices may take on the welcome screen.
+const NOTICE_MAX = 6;
 
 // ── colour ───────────────────────────────────────────────────────────────────────────
 
@@ -640,8 +642,11 @@ export class FullscreenSurface {
 
     // A menu covers the welcome; its hints would show around a narrow one.
     this.recentRows = [];
-    if (s.welcome && !s.menu) this.drawWelcome(f, this.paneRect, s);
-    else {
+    if (s.welcome && !s.menu) {
+      const rows = this.drawNotices(b, this.paneRect, s.notices);
+      const height = Math.max(1, this.paneRect.height - (rows > 0 ? rows + 1 : 0));
+      this.drawWelcome(f, { ...this.paneRect, height }, s);
+    } else {
       if (!s.welcome) this.leaveWelcome();
       this.drawPane(f, s);
       if (this.find) this.drawMatches(f);
@@ -973,6 +978,23 @@ export class FullscreenSurface {
 
   // The hands, the mark and version under their touch, recent sessions and the keys. A
   // shorter window takes a small mark between the hands, then drops the hands.
+  // Startup notices rest on the composer under the welcome picture; returns their rows.
+  // With the first message they become rows of the conversation, in full.
+  private drawNotices(b: ScreenBuffer, rect: Rect, notices: readonly string[]): number {
+    const width = Math.max(1, rect.width - 6);
+    const rows = notices.flatMap((notice) => wrapText(notice, width).map(withoutSoftWrapMarks));
+    const max = Math.max(1, Math.min(NOTICE_MAX, Math.floor(rect.height / 3)));
+    const shown = rows.length > max ? rows.slice(0, max - 1) : rows;
+    if (shown.length < rows.length)
+      shown.push(`… ${rows.length - shown.length} more lines, shown with your first message`);
+    const faint = this.screen.style(this.theme.faint);
+    const top = rect.y + rect.height - shown.length;
+    shown.forEach((row, i) => {
+      b.text(3, top + i, truncateToWidth(row, width), faint);
+    });
+    return shown.length;
+  }
+
   private drawWelcome(f: Frame, rect: Rect, s: FullscreenFrame): void {
     const b = f.buffer;
     const t = this.theme;

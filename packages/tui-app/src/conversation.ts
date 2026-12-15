@@ -208,6 +208,9 @@ export type TranscriptItem =
       render?: (width: number) => string[];
       tool?: boolean;
       owner?: string;
+      // What a startup notice says. It does not begin the conversation, so the fullscreen
+      // welcome screen stays and shows it there.
+      notices?: readonly string[];
     }
   | {
       kind: "user";

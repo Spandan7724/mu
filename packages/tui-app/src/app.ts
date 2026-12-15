@@ -140,6 +140,8 @@ export interface FullscreenFrame {
   source: ConversationSource;
   // No conversation yet: the welcome screen.
   welcome: boolean;
+  // Startup notices the welcome screen shows; afterwards they are rows of the transcript.
+  notices: readonly string[];
   // mu's version, shown on the welcome screen.
   version?: string;
   // The main pane measures individual items at the current width as they come into view.
@@ -1595,6 +1597,21 @@ export class App {
     this.eventView = previous;
   }
 
+  // Something to know at startup, as rows of the main conversation (see `notices`).
+  appendNotices(notices: readonly string[]): void {
+    if (notices.length === 0) return;
+    const render = (width: number) => [
+      ...notices.flatMap((notice) =>
+        wrapText(notice, Math.max(1, width - 2 * MARGIN.length)).map((row) => MARGIN + row),
+      ),
+      "",
+    ];
+    const previous = this.eventView;
+    this.eventView = this.main;
+    this.pushTranscript({ kind: "lines", lines: render(this.options.width), render, notices });
+    this.eventView = previous;
+  }
+
   // Rows drawn now at the inline width, and how to draw them at another.
   private drawn(make: (ctx: RenderContext) => string[]): {
     lines: string[];
@@ -1786,9 +1803,17 @@ export class App {
       revealed: () => "",
     };
     const live = layout ? this.liveRows(layout.tail) : [];
-    // Only an untouched session welcomes; command output (a `lines` item) ends it too.
+    // Only an untouched session welcomes; command output (a `lines` item) ends it too, but
+    // not a startup notice.
+    const notices: string[] = [];
     const welcome =
-      !this.running && this.pendingInputs.length === 0 && this.transcript.length === 0;
+      !this.running &&
+      this.pendingInputs.length === 0 &&
+      this.transcript.every((item) => {
+        if (item.kind !== "lines" || !item.notices) return false;
+        notices.push(...item.notices);
+        return true;
+      });
     this.eventView = active;
 
     const editorWidth = composerContentWidth(this.options.width) + MARGIN.length;
@@ -1919,6 +1944,7 @@ export class App {
       mode: this.mode,
       source: this.activeSource,
       welcome,
+      notices: welcome ? notices : [],
       ...(this.options.version ? { version: this.options.version } : {}),
       transcript,
       live,
