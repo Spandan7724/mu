@@ -1,3 +1,6 @@
+export const TUI_MODES = ["inline", "fullscreen"] as const;
+export type TuiMode = (typeof TUI_MODES)[number];
+
 export interface ParsedArgs {
   mode:
     | "tui"
@@ -24,8 +27,8 @@ export interface ParsedArgs {
   maxCostUsd?: number | undefined;
   permissionMode?: string | undefined;
   allowAll: boolean;
-  // The fullscreen surface instead of the inline one (interactive app only).
-  fullscreen?: boolean | undefined;
+  // Which surface draws the interactive app; unset, the user config decides.
+  tuiMode?: TuiMode | undefined;
   noInstructions: boolean;
   noCheckpoints: boolean;
   addDirs: string[];
@@ -188,12 +191,16 @@ export function parseArgs(argv: string[]): ParsedArgs {
       case "--no-instructions":
         parsed.noInstructions = true;
         break;
-      case "--fullscreen":
-        parsed.fullscreen = true;
+      case "--tui-mode": {
+        const value = argv[++i];
+        parsed.tuiMode = TUI_MODES.find((mode) => mode === value);
+        if (!parsed.tuiMode) {
+          parsed.errors.push(
+            `--tui-mode expects ${TUI_MODES.join(" or ")}${value ? `, got "${value}"` : ""}`,
+          );
+        }
         break;
-      case "--inline":
-        parsed.fullscreen = false;
-        break;
+      }
       case "--no-checkpoints":
         parsed.noCheckpoints = true;
         break;
@@ -236,8 +243,8 @@ export function parseArgs(argv: string[]): ParsedArgs {
       "--system-prompt and --append-system-prompt work with the app, -p and --rpc",
     );
   }
-  if (parsed.fullscreen !== undefined && parsed.mode !== "tui") {
-    parsed.errors.push("--fullscreen and --inline work with the interactive app only");
+  if (parsed.tuiMode !== undefined && parsed.mode !== "tui") {
+    parsed.errors.push("--tui-mode works with the interactive app only");
   }
   if (parsed.images.length > 0 && parsed.mode !== "headless") {
     parsed.errors.push("--image works with -p; in the app, paste or drop the image instead");
@@ -352,8 +359,9 @@ Options for both agents:
                              (default: the level last chosen for the model)
       --profile <name>       profile to load: coding, browser, or a module path/package
       --resume <session>     resume an earlier session (interactive, -p or --rpc)
-      --fullscreen           use the fullscreen app (alternate screen, mouse); --inline
-                             for the default inline one; config: "fullscreen": true
+      --tui-mode <mode>      how the app uses the terminal: inline (default, keeps
+                             scrollback) or fullscreen (alternate screen, mouse);
+                             config: "fullscreen": true
       --permission-mode <mode>
                              start in this mode (see each agent above)
       --allow-all            start in the profile's unrestricted mode (yolo / autonomous)

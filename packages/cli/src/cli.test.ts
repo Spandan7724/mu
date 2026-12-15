@@ -107,14 +107,20 @@ describe("parseArgs", () => {
     expect(HELP_TEXT).toContain("--no-instructions");
   });
 
-  test("the fullscreen surface is chosen per invocation and only for the app", () => {
-    expect(parseArgs(["--fullscreen"]).fullscreen).toBe(true);
-    expect(parseArgs(["--inline"]).fullscreen).toBe(false);
-    expect(parseArgs([]).fullscreen).toBeUndefined();
-    expect(parseArgs(["-p", "hi", "--fullscreen"]).errors).toContain(
-      "--fullscreen and --inline work with the interactive app only",
+  test("the TUI mode is chosen per invocation and only for the app", () => {
+    const fullscreen = parseArgs(["--tui-mode", "fullscreen"]);
+    expect(fullscreen.tuiMode).toBe("fullscreen");
+    expect(fullscreen.errors).toEqual([]);
+    expect(parseArgs(["--tui-mode", "inline"]).tuiMode).toBe("inline");
+    expect(parseArgs([]).tuiMode).toBeUndefined();
+    expect(parseArgs(["--tui-mode"]).errors).toEqual(["--tui-mode expects inline or fullscreen"]);
+    expect(parseArgs(["--tui-mode", "alt"]).errors).toEqual([
+      '--tui-mode expects inline or fullscreen, got "alt"',
+    ]);
+    expect(parseArgs(["-p", "hi", "--tui-mode", "fullscreen"]).errors).toContain(
+      "--tui-mode works with the interactive app only",
     );
-    expect(HELP_TEXT).toContain("--fullscreen");
+    expect(HELP_TEXT).toContain("--tui-mode");
   });
 
   test("checkpoints can be turned off for one invocation", () => {
