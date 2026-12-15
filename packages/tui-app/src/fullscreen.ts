@@ -808,7 +808,7 @@ export class FullscreenSurface {
     if (version) {
       const label = `v${version}`;
       const x = Math.floor((rect.width - stringWidth(label)) / 2);
-      b.text(Math.max(0, x), y + MARK.length, label, this.screen.style(t.faint));
+      b.text(Math.max(0, x), y + MARK.length + 1, label, this.screen.style(t.faint));
     }
     const hints = [
       this.span("/", { ...t.accent, bold: true }),
@@ -821,7 +821,7 @@ export class FullscreenSurface {
       this.span(" find", t.faint),
     ];
     const w = hints.reduce((sum, h) => sum + stringWidth(h.text), 0);
-    b.spans(Math.max(0, Math.floor((rect.width - w) / 2)), y + 4, hints);
+    b.spans(Math.max(0, Math.floor((rect.width - w) / 2)), y + (version ? 5 : 4), hints);
   }
 
   // A rounded frame; labels sit on the edges.

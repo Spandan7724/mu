@@ -169,7 +169,8 @@ describe("fullscreen surface", () => {
     const { app, show } = setup(80, 24, undefined, {}, "1.2.3");
     const lines = show();
     const mark = lines.findIndex((line) => line.includes("█ ▀ █ █▄█"));
-    expect(lines[mark + 1]?.trim()).toBe("v1.2.3");
+    expect(lines[mark + 1]).toBe("");
+    expect(lines[mark + 2]?.trim()).toBe("v1.2.3");
     converse(app, 1);
     expect(show().join("\n")).not.toContain("v1.2.3");
   });
