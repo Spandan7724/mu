@@ -1,4 +1,6 @@
+import type { FileSessionStore } from "@mu-agent/agent";
 import type { SessionStore, SessionTree } from "@mu-agent/core";
+import { sanitizeTerminalText } from "@mu-agent/tui";
 
 export const SESSION_TITLE_MAX_LENGTH = 120;
 
@@ -194,4 +196,21 @@ export async function allFolderResumeItems(
 // A path as one shell word (POSIX shells).
 export function shellQuote(path: string): string {
   return /^[\w@%+=:,./~-]+$/.test(path) ? path : `'${path.replace(/'/g, `'\\''`)}'`;
+}
+
+// The sessions last used in a folder, for the welcome screen: those with a title or a
+// first prompt to name them by, without `current`.
+export async function recentSessions(
+  store: Pick<FileSessionStore, "recent">,
+  current: string,
+  limit = 3,
+): Promise<{ id: string; title: string; usedAt: number }[]> {
+  const found: { id: string; title: string; usedAt: number }[] = [];
+  for await (const { sessionId, usedAt, start } of store.recent()) {
+    if (found.length >= limit) break;
+    const title = sanitizeTerminalText(sessionPickerLabel(start, sessionId));
+    if (sessionId === current || title === sessionId) continue;
+    found.push({ id: sessionId, title, usedAt });
+  }
+  return found;
 }

@@ -9,7 +9,7 @@ export const PICTURE_HEIGHT = 280;
 // its strokes cover, in percent.
 export const GLYPHS: readonly (readonly [string, readonly number[]])[] = [
   [" ", [0, 0, 0, 0, 0, 0, 0, 0]],
-  ["\"", [32, 32, 42, 42, 0, 0, 0, 0]],
+  ['"', [32, 32, 42, 42, 0, 0, 0, 0]],
   ["#", [23, 23, 81, 86, 86, 81, 2, 2]],
   ["$", [52, 59, 90, 68, 73, 100, 12, 16]],
   ["%", [55, 24, 100, 50, 58, 100, 2, 5]],

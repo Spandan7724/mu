@@ -31,6 +31,8 @@ export interface UserConfig {
   showThinking?: boolean | undefined;
   // True starts the interactive app fullscreen; --fullscreen / --inline override it.
   fullscreen?: boolean | undefined;
+  // Plays the fullscreen welcome picture; unset, everywhere but over SSH.
+  welcomeAnimation?: boolean | undefined;
   [key: string]: unknown;
 }
 
@@ -72,6 +74,7 @@ const userConfigSchema = z
     skills: z.record(z.string().min(1), z.enum(["on", "manual", "off"])).optional(),
     showThinking: z.boolean().optional(),
     fullscreen: z.boolean().optional(),
+    welcomeAnimation: z.boolean().optional(),
   })
   .loose();
 

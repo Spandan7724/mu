@@ -46,12 +46,27 @@ import {
   stripAnsi,
   styleText,
 } from "./style.ts";
+import {
+  type ArtCell,
+  type ArtColors,
+  handsRows,
+  LARGE_MARK,
+  MARK,
+  markCells,
+  markLit,
+  WELCOME_DONE,
+  WelcomeArt,
+} from "./welcome-art.ts";
 
 // Rows a wheel notch scrolls: fewer on a short pane, so a notch never skips much of it.
 const wheelRows = (height: number) => (height < 16 ? 1 : height < 30 ? 2 : 3);
 const DRAFT_MIN = 3;
 const DRAFT_MAX = 8;
-const MARK = ["█▀▄▀█ █ █", "█ ▀ █ █▄█"];
+// The welcome picture: frames a second while it opens, and the least room it needs.
+const WELCOME_FRAME_MS = 1000 / 30;
+const HANDS_MIN_ROWS = 8;
+const HANDS_MIN_WIDTH = 60;
+const RECENT_MAX = 3;
 
 // ── colour ───────────────────────────────────────────────────────────────────────────
 
@@ -115,6 +130,26 @@ export function setAccent(name: AccentName): void {
 
 export function currentAccent(): AccentName {
   return accentName;
+}
+
+const WELCOME_KEYS: [string, string][] = [
+  ["/", "commands"],
+  ["@", "files"],
+  ["!", "shell"],
+];
+
+// The nearest of the 256 colours: the cube, or the grey ramp for dark and dull shades,
+// where the cube's steps are too wide to shade with.
+function cube256(rgb: RGB): number {
+  const [r, g, b] = rgb;
+  const steps = [0, 95, 135, 175, 215, 255];
+  const index = 16 + 36 * cube(r) + 6 * cube(g) + cube(b);
+  const off = (c: readonly number[]) =>
+    (r - (c[0] as number)) ** 2 + (g - (c[1] as number)) ** 2 + (b - (c[2] as number)) ** 2;
+  const grey = Math.max(0, Math.min(23, Math.round(((r + g + b) / 3 - 8) / 10)));
+  const level = 8 + grey * 10;
+  const nearest = [steps[cube(r)] ?? 0, steps[cube(g)] ?? 0, steps[cube(b)] ?? 0];
+  return off([level, level, level]) < off(nearest) ? 232 + grey : index;
 }
 
 function cube(v: number): number {
@@ -269,6 +304,31 @@ export interface SurfaceHooks {
   copy?: (text: string) => Promise<CopyResult>;
   // "remote" when a browser would open on another machine (SSH): the link is copied.
   openLink?: (url: string) => "opened" | "remote" | "failed";
+  // Plays the welcome picture once; without it the finished picture shows.
+  animateWelcome?: boolean;
+  resumeSession?: (id: string) => void;
+}
+
+// An earlier session offered on the welcome screen.
+export interface RecentSession {
+  id: string;
+  title: string;
+  usedAt: number;
+}
+
+// How long ago, in the largest whole unit.
+export function timeAgo(then: number, now: number): string {
+  const minutes = Math.floor(Math.max(0, now - then) / 60_000);
+  const count = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return count(minutes, "minute");
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return count(hours, "hour");
+  const days = Math.floor(hours / 24);
+  if (days < 14) return count(days, "day");
+  if (days < 60) return count(Math.floor(days / 7), "week");
+  if (days < 365) return count(Math.floor(days / 30), "month");
+  return count(Math.floor(days / 365), "year");
 }
 
 interface Point {
@@ -382,6 +442,16 @@ export class FullscreenSurface {
   // Every item opened by ctrl+o.
   private allOpen = false;
   private images: KittyImages | undefined;
+  // The welcome picture, made when first drawn. `openedAt` is when it began to play, its
+  // timer runs only until it is finished, and it plays once.
+  private art: WelcomeArt | undefined;
+  private openedAt: number | undefined;
+  private openTimer: ReturnType<typeof setInterval> | undefined;
+  private opened = false;
+  private recent: readonly RecentSession[] = [];
+  // The recent session Tab selected, and where each was drawn for clicks.
+  private recentAt: number | undefined;
+  private recentRows: { y: number; x: number; width: number; id: string }[] = [];
   // Committed items and live rows when the view left the bottom.
   private leftAt: { items: number; live: number } | undefined;
 
@@ -458,11 +528,20 @@ export class FullscreenSurface {
 
   stop(): void {
     this.cancel();
+    this.settleWelcome();
+  }
+
+  // Earlier sessions to offer on the welcome screen, newest first.
+  setRecentSessions(sessions: readonly RecentSession[]): void {
+    this.recent = sessions.slice(0, RECENT_MAX);
+    this.recentAt = undefined;
+    if (this.state?.welcome) this.requestRender();
   }
 
   // Leaves the alternate screen; `after` (the resume hint) lands on the main screen.
   finish(after = ""): void {
     this.cancel();
+    this.settleWelcome();
     if (this.images) {
       if (this.started) this.terminal.write(this.images.release());
       setInlineImages(undefined);
@@ -560,8 +639,10 @@ export class FullscreenSurface {
     this.paneRect = { x: 0, y: 0, width: Math.max(1, width - 1), height: Math.max(1, heldY) };
 
     // A menu covers the welcome; its hints would show around a narrow one.
-    if (s.welcome && !s.menu) this.drawWelcome(b, this.paneRect, s.version);
+    this.recentRows = [];
+    if (s.welcome && !s.menu) this.drawWelcome(f, this.paneRect, s);
     else {
+      if (!s.welcome) this.leaveWelcome();
       this.drawPane(f, s);
       if (this.find) this.drawMatches(f);
     }
@@ -822,29 +903,188 @@ export class FullscreenSurface {
     }
   }
 
-  private drawWelcome(b: ScreenBuffer, rect: Rect, version?: string): void {
-    const y = Math.max(0, Math.floor(rect.height / 2) - 3);
-    const accent = this.screen.style({ ...this.theme.accent, bold: true });
-    for (const [i, row] of MARK.entries())
-      b.text(Math.floor((rect.width - stringWidth(row)) / 2), y + i, row, accent);
-    const t = this.theme;
-    if (version) {
-      const label = `v${version}`;
-      const x = Math.floor((rect.width - stringWidth(label)) / 2);
-      b.text(Math.max(0, x), y + MARK.length + 1, label, this.screen.style(t.faint));
+  // Seconds into the opening picture; starts it the first time the welcome is drawn.
+  private welcomeTime(): number {
+    if (!this.opened) {
+      this.opened = true;
+      if (this.hooks.animateWelcome) {
+        this.openedAt = performance.now();
+        this.openTimer = setInterval(() => {
+          if (this.welcomeTime() >= WELCOME_DONE) this.settleWelcome();
+          // Out of focus nobody watches; the clock runs on.
+          if (this.focused || this.openedAt === undefined) this.renderNow();
+        }, WELCOME_FRAME_MS);
+      }
     }
-    const hints = [
-      this.span("/", { ...t.accent, bold: true }),
-      this.span(" commands   ", t.faint),
-      this.span("@", { ...t.link, bold: true }),
-      this.span(" files   ", t.faint),
-      this.span("!", { ...t.mutate, bold: true }),
-      this.span(" shell   ", t.faint),
-      this.span("ctrl+f", { ...t.task, bold: true }),
-      this.span(" find", t.faint),
-    ];
-    const w = hints.reduce((sum, h) => sum + stringWidth(h.text), 0);
-    b.spans(Math.max(0, Math.floor((rect.width - w) / 2)), y + (version ? 5 : 4), hints);
+    if (this.openedAt === undefined) return WELCOME_DONE;
+    return (performance.now() - this.openedAt) / 1000;
+  }
+
+  private settleWelcome(): void {
+    if (this.openTimer) clearInterval(this.openTimer);
+    this.openTimer = undefined;
+    this.openedAt = undefined;
+  }
+
+  private leaveWelcome(): void {
+    this.settleWelcome();
+    this.opened = true;
+    this.art = undefined;
+    this.recentAt = undefined;
+  }
+
+  private artColors(): ArtColors {
+    const light = paletteName() === "light";
+    const { hue, chroma } = ACCENTS[accentName];
+    return {
+      paper: terminalBackground() ?? (light ? [255, 255, 255] : [20, 20, 24]),
+      light,
+      you: light ? oklch(0.55, 0.12, 62) : oklch(0.83, 0.1, 62),
+      mu: oklch(light ? 0.5 : 0.84, chroma, hue),
+      flash: light ? [10, 60, 56] : [255, 255, 250],
+      mark: accentRgb(light),
+    };
+  }
+
+  private drawCells(
+    b: ScreenBuffer,
+    x: number,
+    y: number,
+    cells: readonly ArtCell[],
+    bold = false,
+  ) {
+    const { depth, accent, mutate } = this.theme;
+    for (const cell of cells) {
+      // Steps of five: near shades share a style.
+      const [r, g, bl] = cell.color.map((v) =>
+        Math.max(0, Math.min(255, Math.round(v / 5) * 5)),
+      ) as unknown as RGB;
+      const style: CellStyle =
+        depth === "truecolor"
+          ? { fg: 0x1000000 | (r << 16) | (g << 8) | bl }
+          : depth === "ansi256"
+            ? { fg: cube256([r, g, bl]) }
+            : cell.side === "mu"
+              ? accent
+              : mutate;
+      b.text(x + cell.x, y + cell.y, cell.ch, this.screen.style(bold ? { ...style, bold } : style));
+    }
+  }
+
+  // The hands, the mark and version under their touch, recent sessions and the keys. A
+  // shorter window takes a small mark between the hands, then drops the hands.
+  private drawWelcome(f: Frame, rect: Rect, s: FullscreenFrame): void {
+    const b = f.buffer;
+    const t = this.theme;
+    const { width, height } = rect;
+    const time = this.welcomeTime();
+    const colors = this.artColors();
+    const version = s.version ? `v${s.version}` : "";
+    const faint = this.screen.style(t.faint);
+    const middle = (w: number) => Math.max(0, Math.floor((width - w) / 2));
+
+    const recent = this.hooks.resumeSession && height >= 14 ? this.recent : [];
+    const below = (recent.length > 0 ? recent.length + 1 : 0) + 1;
+    const room = height - below - 2;
+    // The mark rises one row beside mu's lowest fingers.
+    const named = LARGE_MARK.length + 1;
+    const large = room - named >= 12 && width >= HANDS_MIN_WIDTH;
+    const rows = Math.min(large ? room - named : room, handsRows(width));
+    const hands = width >= HANDS_MIN_WIDTH && rows >= HANDS_MIN_ROWS;
+
+    let y: number;
+    if (hands) {
+      const top = Math.max(0, Math.floor((room - rows - (large ? named : 0)) / 2));
+      this.art ??= new WelcomeArt();
+      this.drawCells(b, 0, top, this.art.hands(width, rows, time, colors));
+      const mark = large ? LARGE_MARK : MARK;
+      const markY = large ? top + rows - 1 : top + rows - MARK.length;
+      const markWidth = stringWidth(mark[0] as string);
+      this.drawCells(b, middle(markWidth), markY, markCells(mark, time, colors), true);
+      if (large && markLit(time))
+        b.text(middle(stringWidth(version)), markY + mark.length + 1, version, faint);
+      y = markY + mark.length + (large ? 3 : 1);
+    } else {
+      const block = MARK.length + (version ? 2 : 0) + 1 + below;
+      const top = Math.max(0, Math.floor((height - block) / 2));
+      const accent = this.screen.style({ ...t.accent, bold: true });
+      for (const [i, row] of MARK.entries()) b.text(middle(stringWidth(row)), top + i, row, accent);
+      b.text(middle(stringWidth(version)), top + MARK.length + 1, version, faint);
+      y = top + MARK.length + (version ? 3 : 1);
+    }
+
+    const w = Math.min(72, width - 4);
+    const x = middle(w);
+    if (recent.length > 0) {
+      this.drawRecent(b, recent, { x, y, width: w, height: recent.length });
+      y += recent.length + 1;
+    }
+    const keys: [string, string][] =
+      recent.length === 0
+        ? WELCOME_KEYS
+        : this.recentAt === undefined
+          ? [["tab", "recent sessions"], ...WELCOME_KEYS]
+          : [
+              ["↑↓", "select"],
+              ["enter", "resume"],
+              ["esc", "back"],
+            ];
+    const wide = (list: [string, string][]) =>
+      list.reduce((n, [key, word]) => n + stringWidth(key) + 1 + stringWidth(word), 0) +
+      3 * (list.length - 1);
+    const shown = [...keys];
+    while (shown.length > 1 && wide(shown) > w - 2) shown.pop();
+    const spans = shown.flatMap(([key, word], i) => [
+      this.span(key, { ...t.link, bold: true }),
+      this.span(` ${word}${i < shown.length - 1 ? "   " : ""}`, t.faint),
+    ]);
+    b.spans(recent.length > 0 ? x + 1 : middle(wide(shown)), y, spans);
+    if (hands && !large && version && wide(shown) + version.length + 4 < w)
+      b.text(x + w - 1 - version.length, y, version, faint);
+  }
+
+  private drawRecent(b: ScreenBuffer, recent: readonly RecentSession[], r: Rect): void {
+    const t = this.theme;
+    const now = Date.now();
+    recent.forEach((session, i) => {
+      const y = r.y + i;
+      const on = this.recentAt === i;
+      if (on) b.text(r.x, y, " ".repeat(r.width), this.screen.style(t.highlight));
+      const age = timeAgo(session.usedAt, now);
+      const room = Math.max(8, r.width - stringWidth(age) - 5);
+      const title = truncateToWidth(session.title, room);
+      b.text(r.x + 1, y, title, this.screen.style(on ? t.highlight : t.text));
+      b.text(
+        r.x + r.width - 1 - stringWidth(age),
+        y,
+        age,
+        this.screen.style(on ? t.highlight : t.faint),
+      );
+      this.recentRows.push({ x: r.x, y, width: r.width, id: session.id });
+    });
+  }
+
+  // Tab goes into the recent sessions and the arrows move there; typing leaves them.
+  private recentKey(k: Key, s: FullscreenFrame): boolean {
+    const last = this.recentRows.length - 1;
+    const idle = s.welcome && s.mode === "composing" && s.composer.empty && !s.side && !s.window;
+    if (!idle || last < 0 || k.ctrl || k.alt || k.shift) {
+      this.recentAt = undefined;
+      return false;
+    }
+    const at = this.recentAt;
+    if (k.name === "tab") this.recentAt = at === undefined || at >= last ? 0 : at + 1;
+    else if (at === undefined) return false;
+    else if (k.name === "down") this.recentAt = Math.min(last, at + 1);
+    else if (k.name === "up") this.recentAt = at === 0 ? undefined : at - 1;
+    else {
+      this.recentAt = undefined;
+      const id = this.recentRows[at]?.id;
+      if (k.name === "return" && id) this.hooks.resumeSession?.(id);
+      else if (k.name !== "escape") return false;
+    }
+    this.requestRender();
+    return true;
   }
 
   // A rounded frame; labels sit on the edges.
@@ -1881,6 +2121,11 @@ export class FullscreenSurface {
     if (event.type === "mouse") return this.mouse(event);
     if (event.type !== "key") return false;
     const k = event.key;
+    if (this.openedAt !== undefined) {
+      // Any key finishes the opening picture, and still does what it does.
+      this.settleWelcome();
+      this.requestRender();
+    }
     // With a selection on screen, ctrl+c copies it instead of clearing or exiting.
     if (k.ctrl && k.name === "c" && !k.alt) {
       const text = this.selectionText();
@@ -1916,6 +2161,7 @@ export class FullscreenSurface {
       }
     } else this.winFind = undefined;
     if (s && !s.approval && !s.prompt && !s.menu && !s.tasks && this.draftKey(k)) return true;
+    if (s && !s.approval && this.recentKey(k, s)) return true;
     const composing = s && s.mode === "composing" && !s.window && !s.side;
     const levels = s?.menu?.items[s.menu.selected]?.levels;
     if (levels && (k.name === "left" || k.name === "right") && !k.ctrl && !k.alt) {
@@ -2060,6 +2306,13 @@ export class FullscreenSurface {
         return true;
       }
       if ((event.ctrl || event.alt) && this.openLinkAt(hit, x, y)) return true;
+      const session = hit
+        ? undefined
+        : this.recentRows.find((row) => row.y === y && x >= row.x && x < row.x + row.width);
+      if (session && !s?.menu && !s?.prompt) {
+        this.hooks.resumeSession?.(session.id);
+        return true;
+      }
       const rows = this.floatAt(hit, x, y);
       if (rows) {
         const point = rows.pointAt(x, y);

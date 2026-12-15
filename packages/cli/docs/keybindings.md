@@ -63,6 +63,7 @@ In [fullscreen](using-mu.md#fullscreen), you review output in the conversation.
 | `x` twice in a shell window | Stop the running command |
 | `Left`, `Right` in `/model` | Choose a reasoning level. Press `Enter` to apply the model and level |
 | `Left`, `Right` in `/subagents` | Change the role's reasoning level immediately. Press `Enter` to choose a model |
+| `Tab` on the welcome screen | Choose a recent session; `Enter` resumes it, `Esc` goes back |
 | `Tab` in `/resume` | Switch between this folder and every folder for the current profile |
 | `Delete` twice in `/diff` | Restore the selected file to its state before the session. This deletes a file the session created |
 | Mouse wheel | Scroll the pane, menu, preview or long draft under the pointer |

@@ -82,6 +82,7 @@ export const FULLSCREEN_KEYBINDING_GROUPS: KeybindingGroup[] = [
   {
     title: "Conversation",
     bindings: [
+      { keys: "tab", description: "on the welcome screen: choose a recent session" },
       { keys: "wheel · pgup · pgdn", description: "scroll" },
       { keys: "ctrl+home · ctrl+end", description: "the start · the newest output" },
       { keys: "ctrl+↑ · ctrl+↓", description: "the previous · next prompt" },

@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Run [`mu --fullscreen`](packages/cli/docs/using-mu.md#fullscreen) for floating windows, mouse selection and in-place search. Inline remains the default.
+- The fullscreen welcome screen opens with an animated ASCII picture and lists the folder's
+  last three sessions: Tab, then Enter resumes one. Set `"welcomeAnimation": false` to keep
+  the picture still; it is still over SSH by default.
 - `@mu-agent/agent` takes `zod` as a peer dependency (`^4.4.3`) and uses your project's
   copy. With 0.4.0, `npm install @mu-agent/agent zod` installed a second zod, and tools
   defined with it failed to typecheck.

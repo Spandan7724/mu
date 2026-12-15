@@ -6,6 +6,7 @@ import {
   type CopyResult,
   FullscreenSurface,
   type SurfaceHooks,
+  timeAgo,
   webAddressAt,
 } from "./fullscreen.ts";
 import { KittyImages, setInlineImages } from "./images.ts";
@@ -165,14 +166,93 @@ describe("fullscreen surface", () => {
     expect(screen.cursor.y).toBe(box + 1);
   });
 
-  test("the welcome screen shows the version under the mark until the first message", () => {
-    const { app, show } = setup(80, 24, undefined, {}, "1.2.3");
-    const lines = show();
-    const mark = lines.findIndex((line) => line.includes("█ ▀ █ █▄█"));
+  test("the welcome screen shows the version until the first message", () => {
+    // Short: the small mark between the hands, the version at the end of the keys.
+    const small = setup(80, 24, undefined, {}, "1.2.3");
+    expect(small.show().some((line) => /\/ commands.*v1\.2\.3/.test(line))).toBe(true);
+    converse(small.app, 1);
+    expect(small.show().join("\n")).not.toContain("v1.2.3");
+    // Tall: the large mark, a blank row, the version.
+    const lines = setup(120, 40, undefined, {}, "1.2.3").show();
+    const mark = lines.findIndex((line) => line.includes("██      ██  ██████"));
     expect(lines[mark + 1]).toBe("");
     expect(lines[mark + 2]?.trim()).toBe("v1.2.3");
-    converse(app, 1);
+    // Too narrow or short for the hands: the mark alone.
+    const bare = setup(50, 16, undefined, {}, "1.2.3").show();
+    expect(bare.findIndex((line) => line.trim() === "v1.2.3")).toBe(
+      bare.findIndex((line) => line.includes("█ ▀ █ █▄█")) + 2,
+    );
+  });
+
+  test("the welcome picture plays once, any key finishes it and still acts", async () => {
+    const { surface, show, type } = setup(120, 40, undefined, { animateWelcome: true }, "1.2.3");
+    const hands = (lines: string[]) => lines.join("").match(/[@$Q]/g)?.length ?? 0;
+    expect(hands(show())).toBeLessThan(5);
+    await Bun.sleep(400);
+    expect(hands(show())).toBeGreaterThan(20);
     expect(show().join("\n")).not.toContain("v1.2.3");
+    type("h");
+    const settled = show();
+    expect(settled.join("\n")).toContain("v1.2.3");
+    expect(settled.some((line) => line.includes("❯ h"))).toBe(true);
+    await Bun.sleep(80);
+    expect(show()).toEqual(settled);
+    surface.finish();
+  });
+
+  test("tab chooses a recent session on the welcome screen, enter or a click resumes it", () => {
+    const resumed: string[] = [];
+    const { surface, show, key, type, mouse, app } = setup(120, 40, undefined, {
+      resumeSession: (id) => void resumed.push(id),
+    });
+    expect(show().join("\n")).not.toContain("recent sessions");
+    surface.setRecentSessions([
+      { id: "a", title: "Retry deliveries", usedAt: Date.now() - 2 * 3_600_000 },
+      { id: "b", title: "Move date parsing", usedAt: Date.now() - 3 * 86_400_000 },
+    ]);
+    let lines = show();
+    expect(lines.find((line) => line.includes("Retry deliveries"))).toContain("2 hours ago");
+    expect(lines.join("\n")).toContain("tab recent sessions");
+    key("return");
+    expect(resumed).toEqual([]);
+    key("tab");
+    key("down");
+    expect(show().join("\n")).toContain("enter resume");
+    key("return");
+    expect(resumed).toEqual(["b"]);
+    // Typing leaves the list and goes to the composer.
+    key("tab");
+    type("x");
+    lines = show();
+    expect(lines.join("\n")).not.toContain("enter resume");
+    expect(app.editor.text).toBe("x");
+    const row = lines.findIndex((line) => line.includes("Retry deliveries"));
+    mouse("press", 40, row);
+    mouse("release", 40, row);
+    expect(resumed).toEqual(["b", "a"]);
+    converse(app, 1);
+    expect(show().join("\n")).not.toContain("Retry deliveries");
+    key("tab");
+    key("return");
+    expect(resumed).toEqual(["b", "a"]);
+  });
+
+  test("session ages use the largest whole unit", () => {
+    const day = 86_400_000;
+    const ago = (ms: number) => timeAgo(0, ms);
+    expect(
+      [0, 60_000, 3_599_000, 3 * 3_600_000, day, 13 * day, 20 * day, 70 * day, 800 * day].map(ago),
+    ).toEqual([
+      "just now",
+      "1 minute ago",
+      "59 minutes ago",
+      "3 hours ago",
+      "1 day ago",
+      "13 days ago",
+      "2 weeks ago",
+      "2 months ago",
+      "2 years ago",
+    ]);
   });
 
   test("a short conversation rests on the composer and grows upward", () => {

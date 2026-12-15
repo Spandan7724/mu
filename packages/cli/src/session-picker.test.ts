@@ -3,6 +3,7 @@ import { MemorySessionStore, SESSION_VERSION, SessionTree, userMessage } from "@
 import {
   allFolderResumeItems,
   normalizeSessionTitle,
+  recentSessions,
   resumePickerItems,
   sessionPickerLabel,
   sessionPreview,
@@ -179,5 +180,29 @@ describe("every folder's sessions", () => {
     expect(shellQuote(folders.get("b") ?? "")).toBe("'/srv/other app'");
     expect(shellQuote("/home/me/code/mu")).toBe("/home/me/code/mu");
     expect(shellQuote("/tmp/it's")).toBe(`'/tmp/it'\\''s'`);
+  });
+});
+
+describe("recent sessions", () => {
+  test("names each by title or first prompt, without the current or unnamed ones", async () => {
+    const store = {
+      async *recent() {
+        for (const [i, [id, prompt]] of [
+          ["now", "current"],
+          ["a", "fix \u001b[31mthe\nbuild"],
+          ["empty", undefined],
+          ["b", "second"],
+          ["c", "third"],
+          ["d", "fourth"],
+        ].entries() as Iterable<[number, [string, string | undefined]]>)
+          yield { sessionId: id, usedAt: 100 - i, start: session(id, prompt) };
+      },
+    };
+    const found = await recentSessions(store, "now");
+    expect(found.map((item) => [item.id, item.title])).toEqual([
+      ["a", "fix the build"],
+      ["b", "second"],
+      ["c", "third"],
+    ]);
   });
 });

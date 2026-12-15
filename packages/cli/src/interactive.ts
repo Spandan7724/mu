@@ -40,6 +40,7 @@ import {
   type DiffCommandData,
   defaultModelId,
   defaultThinkingLevel,
+  FileSessionStore,
   type ForkedCommandData,
   type ForkPointsCommandData,
   type LoadedImage,
@@ -140,6 +141,7 @@ import { SessionLeases, type SessionOwnerState, sessionOwnerState } from "./sess
 import {
   allFolderResumeItems,
   normalizeSessionTitle,
+  recentSessions,
   resumePickerItems,
   SESSION_TITLE_MAX_LENGTH,
   shellQuote,
@@ -476,13 +478,16 @@ export async function runInteractive(
   let app: App;
   const userConfig = await loadUserConfig(undefined, () => {});
   const fullscreen = args.fullscreen ?? userConfig.fullscreen === true;
+  const remote = Boolean(process.env.SSH_TTY || process.env.SSH_CONNECTION);
   // Fullscreen draws from the app itself, so it ignores the inline frames passed to it.
   const surface = fullscreen
     ? new FullscreenSurface(terminal, () => app, depth, 16, {
         runCommand: (text) => void runCommand(text),
+        animateWelcome: userConfig.welcomeAnimation ?? !remote,
+        resumeSession: (sessionId) => void resumeSession(sessionId),
         openLink: (url) => {
           // A browser started over SSH would open on the remote machine.
-          if (process.env.SSH_TTY || process.env.SSH_CONNECTION) return "remote";
+          if (remote) return "remote";
           return openLink(url) ? "opened" : "failed";
         },
         copy: async (text) => {
@@ -1151,60 +1156,7 @@ export async function runInteractive(
               });
               return;
             }
-            void (async () => {
-              try {
-                if (activeRun || agent.isRunning) {
-                  commitLines(["  Cannot resume during a run."]);
-                  paint();
-                  return;
-                }
-                const conflict = ownerConflict(await sessionOwnerState(sessionId), {
-                  agentView: `  ${sessionId} is live in agent view · exit and run mu --resume ${sessionId}`,
-                });
-                if (conflict) {
-                  commitLines([conflict]);
-                  paint();
-                  return;
-                }
-                await leases.claim(sessionId);
-                const tree = await agent.sessionStore.load(sessionId);
-                if (!tree) {
-                  await leases.keepOnly(agent.sessionId);
-                  commitLines([`  no such session: ${sessionId}`]);
-                  paint();
-                  return;
-                }
-                if (activeRun || agent.isRunning) {
-                  await leases.keepOnly(agent.sessionId);
-                  commitLines(["  Cannot resume during a run."]);
-                  paint();
-                  return;
-                }
-                const stopped = agent.backgroundWork;
-                try {
-                  agent.resume(tree);
-                } finally {
-                  await leases.keepOnly(agent.sessionId);
-                }
-                sessionResumable = true;
-                showSessionInFooter(agent, app);
-                app.replaceTranscript(tree.messagesAt(), app.banner(), (width) =>
-                  app.banner(width),
-                );
-                commitLines([
-                  `  resumed ${sessionId}`,
-                  ...(stopped.length > 0 ? [`  ${stoppedBackgroundNotice(stopped)}`] : []),
-                  "",
-                ]);
-              } catch (error) {
-                commitLines([
-                  `  Could not resume ${sessionId}: ${
-                    error instanceof Error ? error.message : String(error)
-                  }`,
-                ]);
-              }
-              paint();
-            })();
+            void resumeSession(sessionId);
           },
           ...(deleteSession && !everyFolder
             ? {
@@ -1264,6 +1216,7 @@ export async function runInteractive(
       startNewInteractiveSession(agent, app, renderer);
       void leases.keepOnly(agent.sessionId);
       sessionResumable = false;
+      loadRecentSessions();
       return stopped.length > 0
         ? { handled: true, message: stoppedBackgroundNotice(stopped) }
         : { handled: true };
@@ -2171,6 +2124,69 @@ export async function runInteractive(
     paint();
   }
 
+  // Continues a session of this folder in place of the current one.
+  async function resumeSession(sessionId: string): Promise<void> {
+    try {
+      if (activeRun || agent.isRunning) {
+        commitLines(["  Cannot resume during a run."]);
+        paint();
+        return;
+      }
+      const conflict = ownerConflict(await sessionOwnerState(sessionId), {
+        agentView: `  ${sessionId} is live in agent view · exit and run mu --resume ${sessionId}`,
+      });
+      if (conflict) {
+        commitLines([conflict]);
+        paint();
+        return;
+      }
+      await leases.claim(sessionId);
+      const tree = await agent.sessionStore.load(sessionId);
+      if (!tree) {
+        await leases.keepOnly(agent.sessionId);
+        commitLines([`  no such session: ${sessionId}`]);
+        paint();
+        return;
+      }
+      if (activeRun || agent.isRunning) {
+        await leases.keepOnly(agent.sessionId);
+        commitLines(["  Cannot resume during a run."]);
+        paint();
+        return;
+      }
+      const stopped = agent.backgroundWork;
+      try {
+        agent.resume(tree);
+      } finally {
+        await leases.keepOnly(agent.sessionId);
+      }
+      sessionResumable = true;
+      showSessionInFooter(agent, app);
+      app.replaceTranscript(tree.messagesAt(), app.banner(), (width) => app.banner(width));
+      commitLines([
+        `  resumed ${sessionId}`,
+        ...(stopped.length > 0 ? [`  ${stoppedBackgroundNotice(stopped)}`] : []),
+        "",
+      ]);
+    } catch (error) {
+      commitLines([
+        `  Could not resume ${sessionId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      ]);
+    }
+    paint();
+  }
+
+  // The welcome screen's recent sessions, read after the first paint.
+  function loadRecentSessions(): void {
+    const store = agent.sessionStore;
+    if (!surface || !(store instanceof FileSessionStore)) return;
+    recentSessions(store, agent.sessionId)
+      .then((sessions) => surface.setRecentSessions(sessions))
+      .catch(() => {});
+  }
+
   async function runCommand(text: string): Promise<void> {
     const source = app.activeConversation;
     const target = activeAgent();
@@ -2430,6 +2446,7 @@ export async function runInteractive(
 
   for (const event of decoder.push(backgroundProbe?.leftover ?? "")) handleInput(event);
   paint();
+  if (!args.resumeSessionId) loadRecentSessions();
 
   try {
     for await (const chunk of process.stdin) {

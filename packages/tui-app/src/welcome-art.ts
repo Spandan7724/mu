@@ -297,7 +297,8 @@ export class WelcomeArt {
         const ch = k > 0.7 ? "*" : k > 0.4 ? "+" : k > 0.2 ? "'" : ".";
         cells.push({ x, y, ch, color: mix(paper, color, 0.25 + 0.75 * k), side });
       }
-    if (after > 0) cells.push({ ...place(CONTACT.x, CONTACT.y), ch: "*", color: flash, side: "mu" });
+    if (after > 0)
+      cells.push({ ...place(CONTACT.x, CONTACT.y), ch: "*", color: flash, side: "mu" });
     if (done) this.still = { key, cells };
     return cells;
   }

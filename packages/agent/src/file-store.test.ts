@@ -264,4 +264,38 @@ describe("session output folders", () => {
     expect((await stat(fresh)).isDirectory()).toBe(true);
     expect((await stat(current)).isDirectory()).toBe(true);
   });
+
+  test("recent lists the last written first and reads only each file's start", async () => {
+    const root = await mkdtemp(join(tmpdir(), "mu-file-store-"));
+    const store = new FileSessionStore({ root });
+    for (const [i, id] of ["old", "new"].entries()) {
+      const tree = new SessionTree({
+        type: "session",
+        version: SESSION_VERSION,
+        id,
+        createdAt: "2026-07-27T00:00:00.000Z",
+        profile: "coding",
+        environment: {},
+      });
+      tree.appendMessage(userMessage(`prompt ${id}`));
+      tree.appendMessage(userMessage("x".repeat(400_000)));
+      await store.save(id, tree);
+      const file = join(root, `${Buffer.from(id).toString("base64url")}.jsonl`);
+      await utimes(file, new Date(), new Date((i + 1) * 1_000_000));
+    }
+    await writeFile(join(root, "broken.jsonl"), "not json\n");
+    const found = [];
+    for await (const item of store.recent()) found.push(item);
+    const good = found.filter((item) => item.sessionId !== "broken");
+    expect(good.map((item) => [item.sessionId, item.usedAt])).toEqual([
+      ["new", 2_000_000],
+      ["old", 1_000_000],
+    ]);
+    expect(good[0]?.start.activePath()).toHaveLength(1);
+    const missing = [];
+    for await (const item of new FileSessionStore({ root, scope: "none" }).recent())
+      missing.push(item);
+    expect(missing).toEqual([]);
+    await rm(root, { recursive: true, force: true });
+  });
 });

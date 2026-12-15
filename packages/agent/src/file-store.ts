@@ -25,6 +25,7 @@ export interface FileSessionStoreOptions {
 }
 
 const HEADER_CHUNK_BYTES = 64 * 1024;
+const START_BYTES = 256 * 1024;
 const OUTPUT_FOLDER = "output";
 export const OUTPUT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -55,6 +56,20 @@ async function firstLine(path: string): Promise<string> {
   const text = await readFile(path, "utf8");
   const end = text.indexOf("\n");
   return end === -1 ? text : text.slice(0, end);
+}
+
+// The complete lines in a file's first chunk; at least the header.
+async function fileStart(path: string): Promise<string> {
+  const file = await open(path, "r");
+  try {
+    const buffer = Buffer.alloc(START_BYTES);
+    const { bytesRead } = await file.read(buffer, 0, START_BYTES, 0);
+    const end = buffer.subarray(0, bytesRead).lastIndexOf(0x0a);
+    if (end !== -1) return buffer.toString("utf8", 0, end + 1);
+  } finally {
+    await file.close();
+  }
+  return `${await firstLine(path)}\n`;
 }
 
 export class FileSessionStore implements SessionStore {
@@ -214,6 +229,31 @@ export class FileSessionStore implements SessionStore {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
       throw error;
+    }
+  }
+
+  // Sessions by when their file was last written, newest first, each with only its start
+  // read: enough for its header and first prompt, however long it grew.
+  async *recent(): AsyncGenerator<{ sessionId: string; usedAt: number; start: SessionTree }> {
+    const names = await readdir(this.dir).catch(() => [] as string[]);
+    const files = await Promise.all(
+      names
+        .filter((name) => name.endsWith(".jsonl"))
+        .map(async (name) => {
+          const info = await stat(join(this.dir, name)).catch(() => undefined);
+          return info?.isFile() ? { name, usedAt: info.mtimeMs } : undefined;
+        }),
+    );
+    const newest = files
+      .filter((file) => file !== undefined)
+      .sort((a, b) => b.usedAt - a.usedAt || a.name.localeCompare(b.name));
+    for (const { name, usedAt } of newest) {
+      try {
+        const start = SessionTree.fromJsonl(await fileStart(join(this.dir, name)));
+        yield { sessionId: start.header?.id ?? this.fallbackId(name), usedAt, start };
+      } catch {
+        // Unreadable, or deleted since it was listed.
+      }
     }
   }
 

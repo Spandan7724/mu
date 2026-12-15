@@ -8,6 +8,8 @@ Run `mu --fullscreen` to keep the composer in place while you scroll the convers
 
 To use fullscreen by default, set `"fullscreen": true` in [`~/.mu/config.json`](configuration.md). Run `mu --inline` to switch back for one session.
 
+The welcome screen lists the last three sessions used in this folder. Press `Tab`, choose one with the arrow keys and press `Enter` to resume it, or click it. Any key finishes the opening animation. To turn it off, set [`"welcomeAnimation": false`](configuration.md).
+
 Scroll with the wheel or `Page Up`. Your place stays fixed as new output arrives. Press `Ctrl+End` to follow it again. Click a group to list its calls, then click a call to see its output. `Ctrl+O` opens or closes all calls and thinking blocks.
 
 Press `Ctrl+F` and type a search term. Press `Enter` to reveal matches inside closed calls. When you change the query or press `Esc`, Mu closes calls it opened for the search. Calls you opened or closed yourself stay as you left them.
