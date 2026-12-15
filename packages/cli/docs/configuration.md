@@ -19,7 +19,7 @@ Mu reports a file it can't parse, or a key with the wrong type, when it starts, 
   "permissionMode": { "coding": "accept-edits" },
   "permissions": [{ "permission": "bash", "pattern": "git push *", "action": "deny" }],
   "showThinking": false,
-  "fullscreen": true,
+  "tuiMode": "fullscreen",
   "skills": { "release-notes": "manual" },
   "subagents": { "coding": { "counsel": { "thinking": "xhigh" } } },
   "instructions": { "claudeRules": false },
@@ -36,7 +36,7 @@ Mu reports a file it can't parse, or a key with the wrong type, when it starts, 
 | `permissionMode` | object | `/permissions`, `Shift+Tab` | The mode the app starts in, keyed by profile: `coding` or `browser`. |
 | `permissions` | array | You | [Permission rules](permissions.md#write-rules) for every project. |
 | `showThinking` | boolean | `/show-thinking` | Whether Mu shows the model's thinking as it runs and lets you expand it later. |
-| `fullscreen` | boolean | You | Start the interactive app in [fullscreen](using-mu.md#fullscreen). Defaults to `false` (inline). `--tui-mode` overrides this setting for one run. |
+| `tuiMode` | string | You | How the interactive app uses the terminal: `"inline"` (the default) or [`"fullscreen"`](using-mu.md#fullscreen). `--tui-mode` overrides this setting for one run. |
 | `welcomeAnimation` | boolean | You | Play the picture on the [fullscreen](using-mu.md#fullscreen) welcome screen when Mu starts. Without this setting it plays everywhere except over SSH. `false` always shows the finished picture, and `true` plays it over SSH too. |
 | `skills` | object | `/skills` | `"on"`, `"manual"` or `"off"` for each [skill](skills.md), keyed by skill name. A skill not listed is on, or manual if its frontmatter sets `disable-model-invocation: true`. |
 | `subagents` | object | `/subagents` | The model and level for each [subagent](subagents.md#choose-a-model-for-a-subagent), keyed by profile and then `task`, `counsel` or `recall`. Each entry takes `model`, `thinking` or both. |

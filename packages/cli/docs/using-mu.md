@@ -6,7 +6,7 @@ Run `mu` in a project to open the app. You type requests in the composer at the 
 
 Run `mu --tui-mode fullscreen` to keep the composer in place while you scroll the conversation. Mu uses the terminal's alternate screen. When you exit, Mu restores your shell screen and prints the resume command. The conversation stays out of terminal scrollback.
 
-To use fullscreen by default, set `"fullscreen": true` in [`~/.mu/config.json`](configuration.md). Run `mu --tui-mode inline` to switch back for one session.
+To use fullscreen by default, set `"tuiMode": "fullscreen"` in [`~/.mu/config.json`](configuration.md). Run `mu --tui-mode inline` to switch back for one session.
 
 The welcome screen lists the last three sessions used in this folder. Press `Tab`, choose one with the arrow keys and press `Enter` to resume it, or click it. Any key finishes the opening animation. To turn it off, set [`"welcomeAnimation": false`](configuration.md).
 

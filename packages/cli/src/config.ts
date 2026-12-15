@@ -15,6 +15,7 @@ import {
 } from "@mu-agent/agent";
 import { updateFile } from "@mu-agent/agent/internal";
 import { z } from "zod";
+import { TUI_MODES, type TuiMode } from "./args.ts";
 import { muAuthFile } from "./identity.ts";
 
 export interface UserConfig {
@@ -29,8 +30,8 @@ export interface UserConfig {
   skills?: SkillStates;
   // False hides thinking blocks in the TUI; what the model is sent is unchanged.
   showThinking?: boolean | undefined;
-  // True starts the interactive app fullscreen; --tui-mode overrides it.
-  fullscreen?: boolean | undefined;
+  // Which surface draws the interactive app; --tui-mode overrides it.
+  tuiMode?: TuiMode | undefined;
   // Plays the fullscreen welcome picture; unset, everywhere but over SSH.
   welcomeAnimation?: boolean | undefined;
   [key: string]: unknown;
@@ -73,7 +74,7 @@ const userConfigSchema = z
       .optional(),
     skills: z.record(z.string().min(1), z.enum(["on", "manual", "off"])).optional(),
     showThinking: z.boolean().optional(),
-    fullscreen: z.boolean().optional(),
+    tuiMode: z.enum(TUI_MODES).optional(),
     welcomeAnimation: z.boolean().optional(),
   })
   .loose();

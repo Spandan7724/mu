@@ -361,7 +361,7 @@ Options for both agents:
       --resume <session>     resume an earlier session (interactive, -p or --rpc)
       --tui-mode <mode>      how the app uses the terminal: inline (default, keeps
                              scrollback) or fullscreen (alternate screen, mouse);
-                             config: "fullscreen": true
+                             config: "tuiMode": "fullscreen"
       --permission-mode <mode>
                              start in this mode (see each agent above)
       --allow-all            start in the profile's unrestricted mode (yolo / autonomous)

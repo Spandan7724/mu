@@ -47,6 +47,18 @@ describe("user model configuration", () => {
     });
   });
 
+  test("the TUI mode takes a known mode and reports any other", async () => {
+    const root = await mkdtemp(join(tmpdir(), "mu-user-config-"));
+    const file = join(root, "config.json");
+    await Bun.write(file, JSON.stringify({ tuiMode: "fullscreen" }));
+    expect(await loadUserConfig(file)).toEqual({ tuiMode: "fullscreen" });
+
+    await Bun.write(file, JSON.stringify({ tuiMode: "alt" }));
+    const warnings: string[] = [];
+    expect(await loadUserConfig(file, (message) => warnings.push(message))).toEqual({});
+    expect(warnings[0]).toContain("tuiMode");
+  });
+
   test("skill states are saved by name and a skill back at its default is dropped", async () => {
     const root = await mkdtemp(join(tmpdir(), "mu-user-config-"));
     const file = join(root, "config.json");
