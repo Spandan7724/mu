@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Run [`mu --tui-mode fullscreen`](packages/cli/docs/using-mu.md#fullscreen) for floating windows, mouse selection and in-place search. Inline remains the default.
+- `mu` now opens [fullscreen](packages/cli/docs/using-mu.md#fullscreen), with floating windows, mouse selection and in-place search.
+  To keep the previous interface, run `mu --tui-mode inline` or set `"tuiMode": "inline"` in `~/.mu/config.json`.
 - The fullscreen welcome screen opens with an animated ASCII picture and lists the folder's
   last three sessions: Tab, then Enter resumes one. Set `"welcomeAnimation": false` to keep
   the picture still; it is still over SSH by default.

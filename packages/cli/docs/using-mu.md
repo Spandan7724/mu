@@ -1,12 +1,10 @@
 # Use the app
 
-Run `mu` in a project to open the app. You type requests in the composer at the bottom, and Mu's replies, tool calls and file changes appear above it. By default, Mu runs inline on your terminal's normal screen, so earlier output stays in your terminal's scrollback.
+Run `mu` in a project to open the app. You type requests in the composer at the bottom, and Mu's replies, tool calls and file changes appear above it. By default, the app is [fullscreen](#fullscreen). It can also run [inline](#inline) on your terminal's normal screen.
 
 ## Fullscreen
 
-Run `mu --tui-mode fullscreen` to keep the composer in place while you scroll the conversation. Mu uses the terminal's alternate screen. When you exit, Mu restores your shell screen and prints the resume command. The conversation stays out of terminal scrollback.
-
-To use fullscreen by default, set `"tuiMode": "fullscreen"` in [`~/.mu/config.json`](configuration.md). Run `mu --tui-mode inline` to switch back for one session.
+The composer stays in place while you scroll the conversation. Mu uses the terminal's alternate screen. When you exit, Mu restores your shell screen and prints the resume command. The conversation stays out of terminal scrollback.
 
 The welcome screen lists the last three sessions used in this folder. Press `Tab`, choose one with the arrow keys and press `Enter` to resume it, or click it. Any key finishes the opening animation. To turn it off, set [`"welcomeAnimation": false`](configuration.md).
 
@@ -19,6 +17,12 @@ Drag to copy text, including inside a window or session preview. Mu rejoins wrap
 In the `/resume` picker, press `Tab` to see sessions from every folder for the same profile. If you choose a session from another folder, Mu shows and tries to copy the command to resume it there. You can delete sessions only in the current folder view.
 
 See [fullscreen keys and mouse controls](keybindings.md#fullscreen) for navigation and shortcuts.
+
+## Inline
+
+Run `mu --tui-mode inline` to use your terminal's normal screen. The conversation stays in your terminal's scrollback, and you scroll, select and search it with the terminal's own controls.
+
+To use inline every time, set `"tuiMode": "inline"` in [`~/.mu/config.json`](configuration.md). Run `mu --tui-mode fullscreen` to switch back for one session.
 
 ## Write a request
 
@@ -51,7 +55,7 @@ A message sent into a running task adjusts the task. It doesn't cancel tool call
 
 Tool calls appear as one-line summaries, such as the file an edit changed and how many lines it added and removed. With `/show-thinking` on, one row shows the latest sentence while the model thinks.
 
-In the inline app, press `Ctrl+O` to open review mode. Use the arrow keys to select a row and `Enter` to expand it to the full command output, diff or thinking text. Type `/` in review mode to search the transcript.
+In fullscreen, click a call to see its output, or press `Ctrl+O` to open all of them. In the inline app, press `Ctrl+O` to open review mode. Use the arrow keys to select a row and `Enter` to expand it to the full command output, diff or thinking text. Type `/` in review mode to search the transcript.
 
 Press `Alt+T` to collapse everything you expanded.
 

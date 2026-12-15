@@ -71,7 +71,7 @@ To keep the context small, the model sees one line per server instead of every t
 
 Each call asks for permission as `mcp_call: <server>/<tool>`, so you can write [permission rules](permissions.md#write-rules) for particular tools. With `"exposure": "direct"`, the server's tools are offered to the model as separate tools named `mcp_<server>_<tool>`.
 
-In the app, a server's calls appear as one row, such as `github — opened · search_issues ✓  add_labels ✗`. Select it in review mode (`Ctrl+O`) to see each call and its error.
+In the app, a server's calls appear as one row, such as `github — opened · search_issues ✓  add_labels ✗`. Click it, or press `Ctrl+O`, to see each call and its error. In the inline app, select it in review mode (`Ctrl+O`).
 
 ## Limitations
 

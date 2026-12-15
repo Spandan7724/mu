@@ -37,6 +37,10 @@ export interface UserConfig {
   [key: string]: unknown;
 }
 
+export function resolveTuiMode(flag: TuiMode | undefined, config: UserConfig): TuiMode {
+  return flag ?? config.tuiMode ?? "fullscreen";
+}
+
 export const PINNABLE_SUBAGENTS = ["task", "counsel", "recall"] as const;
 // Pins for removed roles are dropped rather than invalidating the whole config.
 const RETIRED_SUBAGENTS = new Set(["search"]);

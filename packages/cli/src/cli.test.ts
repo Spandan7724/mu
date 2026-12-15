@@ -113,9 +113,9 @@ describe("parseArgs", () => {
     expect(fullscreen.errors).toEqual([]);
     expect(parseArgs(["--tui-mode", "inline"]).tuiMode).toBe("inline");
     expect(parseArgs([]).tuiMode).toBeUndefined();
-    expect(parseArgs(["--tui-mode"]).errors).toEqual(["--tui-mode expects inline or fullscreen"]);
+    expect(parseArgs(["--tui-mode"]).errors).toEqual(["--tui-mode expects fullscreen or inline"]);
     expect(parseArgs(["--tui-mode", "alt"]).errors).toEqual([
-      '--tui-mode expects inline or fullscreen, got "alt"',
+      '--tui-mode expects fullscreen or inline, got "alt"',
     ]);
     expect(parseArgs(["-p", "hi", "--tui-mode", "fullscreen"]).errors).toContain(
       "--tui-mode works with the interactive app only",

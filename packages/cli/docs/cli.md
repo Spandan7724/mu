@@ -26,7 +26,7 @@
 | `--json` | With `-p`, print every event as a JSON line instead. |
 | `--image <file>` | With `-p`, attach a PNG, JPEG, GIF or WebP image. Repeatable. |
 | `--rpc` | Run in [RPC mode](rpc.md). |
-| `--tui-mode <mode>` | Choose how the app uses the terminal. `inline` (the default) uses the normal screen and scrollback. `fullscreen` opens the [fullscreen app](using-mu.md#fullscreen) with mouse controls in the alternate screen. Overrides `tuiMode` in `~/.mu/config.json`. |
+| `--tui-mode <mode>` | Choose how the app uses the terminal. `fullscreen` (the default) opens the [fullscreen app](using-mu.md#fullscreen) with mouse controls in the alternate screen. `inline` uses the normal screen and scrollback. Overrides `tuiMode` in `~/.mu/config.json`. |
 | `--model <ref>` | Use this model, such as `anthropic/claude-opus-5`. Defaults to `model` in `~/.mu/config.json`. |
 | `--thinking <level>` | Use this reasoning level. Defaults to the level last chosen for the model. |
 | `--profile <name>` | Load `coding`, `browser`, or a profile from a module path or package. |

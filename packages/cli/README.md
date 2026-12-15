@@ -97,7 +97,8 @@ user's repository.
 
 During a run, Enter queues your message for after the run and Tab sends it into the
 current run; with an empty draft, Tab sends the newest queued message. `Ctrl+O` opens
-transcript review, where Enter opens a tool row or a `›` thinking row to its full text;
+or closes all calls and thinking blocks (with `--tui-mode inline`, it opens transcript
+review, where Enter opens a tool row or a `›` thinking row to its full text);
 `Alt+T` collapses everything opened, `Shift+Tab` cycles permission modes, and a leading `!`
 runs a command directly without a model call. Direct shell commands are still recorded as
 session context.

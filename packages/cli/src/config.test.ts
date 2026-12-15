@@ -13,6 +13,7 @@ import {
   loadUserConfig,
   readSkillStates,
   resolveCliModel,
+  resolveTuiMode,
   saveDefaultModel,
   savePermissionMode,
   saveShowThinking,
@@ -57,6 +58,13 @@ describe("user model configuration", () => {
     const warnings: string[] = [];
     expect(await loadUserConfig(file, (message) => warnings.push(message))).toEqual({});
     expect(warnings[0]).toContain("tuiMode");
+  });
+
+  test("the app is fullscreen unless the flag or the config says otherwise", () => {
+    expect(resolveTuiMode(undefined, {})).toBe("fullscreen");
+    expect(resolveTuiMode(undefined, { tuiMode: "inline" })).toBe("inline");
+    expect(resolveTuiMode("fullscreen", { tuiMode: "inline" })).toBe("fullscreen");
+    expect(resolveTuiMode("inline", {})).toBe("inline");
   });
 
   test("skill states are saved by name and a skill back at its default is dropped", async () => {

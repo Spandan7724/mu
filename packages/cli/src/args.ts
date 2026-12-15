@@ -1,4 +1,4 @@
-export const TUI_MODES = ["inline", "fullscreen"] as const;
+export const TUI_MODES = ["fullscreen", "inline"] as const;
 export type TuiMode = (typeof TUI_MODES)[number];
 
 export interface ParsedArgs {
@@ -359,9 +359,9 @@ Options for both agents:
                              (default: the level last chosen for the model)
       --profile <name>       profile to load: coding, browser, or a module path/package
       --resume <session>     resume an earlier session (interactive, -p or --rpc)
-      --tui-mode <mode>      how the app uses the terminal: inline (default, keeps
-                             scrollback) or fullscreen (alternate screen, mouse);
-                             config: "tuiMode": "fullscreen"
+      --tui-mode <mode>      how the app uses the terminal: fullscreen (default,
+                             alternate screen, mouse) or inline (keeps scrollback);
+                             config: "tuiMode": "inline"
       --permission-mode <mode>
                              start in this mode (see each agent above)
       --allow-all            start in the profile's unrestricted mode (yolo / autonomous)
@@ -396,7 +396,7 @@ Slash commands in every session:
 
 In the app:
   !<command>       run a shell command yourself    @<path>    mention a file
-  ctrl+o           review tool output              esc        stop the current run
+  ctrl+o           expand tool output              esc        stop the current run
   shift+tab        cycle permission mode           ctrl+v     attach the clipboard's image
   ctrl+c           exit
   Paste or drop an image file's path to attach it.

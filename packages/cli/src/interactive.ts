@@ -86,6 +86,7 @@ import {
   loadUserConfig,
   type PinnableSubagent,
   readSubagentPins,
+  resolveTuiMode,
   type SubagentPin,
   saveDefaultModel,
   savePermissionMode,
@@ -477,7 +478,7 @@ export async function runInteractive(
   const depth = muColorDepth();
   let app: App;
   const userConfig = await loadUserConfig(undefined, () => {});
-  const fullscreen = (args.tuiMode ?? userConfig.tuiMode) === "fullscreen";
+  const fullscreen = resolveTuiMode(args.tuiMode, userConfig) === "fullscreen";
   const remote = Boolean(process.env.SSH_TTY || process.env.SSH_CONNECTION);
   // Fullscreen draws from the app itself, so it ignores the inline frames passed to it.
   const surface = fullscreen
