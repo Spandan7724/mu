@@ -190,8 +190,12 @@ describe("fullscreen surface", () => {
     expect(hands(show())).toBeLessThan(5);
     // The hands slide in over the first seconds; how far by a given moment is the machine's.
     const started = Date.now();
-    while (hands(show()) <= 20 && Date.now() - started < 2_000) await Bun.sleep(40);
-    expect(hands(show())).toBeGreaterThan(20);
+    let drawn = hands(show());
+    while (drawn <= 20 && Date.now() - started < 2_000) {
+      await Bun.sleep(40);
+      drawn = hands(show());
+    }
+    expect(drawn).toBeGreaterThan(20);
     expect(show().join("\n")).not.toContain("v1.2.3");
     type("h");
     const settled = show();

@@ -140,23 +140,28 @@ describe("Windows portability", () => {
       const manager = new ProcessManager(shellSpawner(root));
       const task = manager.start(command);
 
-      for (let attempt = 0; attempt < 100; attempt++) {
-        if (await readFile(marker, "utf8").catch(() => "")) break;
-        await Bun.sleep(50);
+      try {
+        const deadline = Date.now() + SHELL_TEST_TIMEOUT_MS / 2;
+        while (Date.now() < deadline) {
+          if (await readFile(marker, "utf8").catch(() => "")) break;
+          await Bun.sleep(50);
+        }
+        const beforeKill = await readFile(marker, "utf8").catch(() => "");
+        expect({
+          marker: beforeKill,
+          output: manager.output(task.id, "start")?.text ?? "",
+          task: manager.get(task.id),
+        }).toMatchObject({ marker: expect.stringMatching(/\d+/) });
+
+        manager.kill(task.id);
+        await manager.wait(task.id);
+        const afterKill = await readFile(marker, "utf8");
+        await Bun.sleep(250);
+
+        expect(await readFile(marker, "utf8")).toBe(afterKill);
+      } finally {
+        manager.kill(task.id);
       }
-      const beforeKill = await readFile(marker, "utf8").catch(() => "");
-      expect({
-        marker: beforeKill,
-        output: manager.output(task.id, "start")?.text ?? "",
-        task: manager.get(task.id),
-      }).toMatchObject({ marker: expect.stringMatching(/\d+/) });
-
-      manager.kill(task.id);
-      await manager.wait(task.id);
-      const afterKill = await readFile(marker, "utf8");
-      await Bun.sleep(250);
-
-      expect(await readFile(marker, "utf8")).toBe(afterKill);
     },
     SHELL_TEST_TIMEOUT_MS,
   );
