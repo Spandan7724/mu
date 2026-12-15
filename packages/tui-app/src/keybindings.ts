@@ -106,6 +106,11 @@ export const FULLSCREEN_KEYBINDING_GROUPS: KeybindingGroup[] = [
         keys: "ctrl+click · alt+click",
         description: "open a link (over SSH: copy it); alt where ctrl+click is the terminal's",
       },
+      {
+        keys: "drag · shift+arrows",
+        description:
+          "in the composer: select draft text (ctrl+shift+←→ by word) — ctrl+c copies, ctrl+x cuts, typing replaces it",
+      },
       { keys: "shift+drag", description: "the terminal's own selection" },
     ],
   },

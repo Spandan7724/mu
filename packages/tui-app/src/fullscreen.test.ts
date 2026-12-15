@@ -522,6 +522,131 @@ describe("fullscreen surface", () => {
     expect(app.editor.offset).toBe(first.length + 1 + "second ".length);
   });
 
+  test("a drag selects draft text without copying; ctrl+c copies, typing replaces", () => {
+    const copied: string[] = [];
+    const { app, show, type, mouse, send, screen } = setup(40, 24, async (text) => {
+      copied.push(text);
+      return { ok: true, via: "system" };
+    });
+    const ctrl = (name: string) =>
+      send({ type: "key", key: { name, ctrl: true, alt: false, shift: false } });
+    const draft = "alpha beta gamma delta epsilon zeta eta theta iota kappa";
+    type(draft);
+    let lines = show();
+    const at = (word: string) => {
+      const y = lines.findIndex((line) => line.includes(word));
+      return { x: (lines[y] ?? "").indexOf(word), y };
+    };
+    const beta = at("beta");
+    const kappa = at("kappa");
+    expect(kappa.y).toBeGreaterThan(beta.y);
+    const drag = () => {
+      mouse("press", beta.x, beta.y);
+      mouse("drag", kappa.x + 4, kappa.y);
+      mouse("release", kappa.x + 4, kappa.y);
+    };
+    drag();
+    lines = show();
+    expect(app.editor.selectedText).toBe(draft.slice("alpha ".length));
+    expect(screen.styleAt(beta.x, beta.y).inverse).toBe(true);
+    expect(screen.styleAt(beta.x - 1, beta.y).inverse).toBeFalsy();
+    expect(screen.styleAt(kappa.x + 4, kappa.y).inverse).toBe(true);
+    expect(screen.styleAt(kappa.x + 5, kappa.y).inverse).toBeFalsy();
+    expect(lines.join("\n")).toContain("ctrl+c copy");
+    expect(copied).toEqual([]);
+    // The wrapped rows copy as the one line they are; the draft stays.
+    ctrl("c");
+    expect(copied).toEqual([draft.slice("alpha ".length)]);
+    expect(app.editor.text).toBe(draft);
+    expect(app.editor.selection).toBeUndefined();
+    // Backwards, then cut.
+    mouse("press", beta.x + 3, beta.y);
+    mouse("drag", beta.x, beta.y);
+    mouse("release", beta.x, beta.y);
+    ctrl("x");
+    expect(copied.at(-1)).toBe("beta");
+    expect(app.editor.text).toBe(draft.replace("beta", ""));
+    app.editor.setText(draft);
+    show();
+    drag();
+    type("z");
+    expect(app.editor.text).toBe("alpha z");
+  });
+
+  test("double and triple clicks and shift+arrows select in the draft; one selection at a time", () => {
+    const { app, show, type, key, mouse, send } = setup();
+    converse(app, 1);
+    type("one two");
+    send({ type: "key", key: { name: "return", ctrl: false, alt: true, shift: false } });
+    type("three");
+    const lines = show();
+    const y = lines.findIndex((line) => line.includes("one two"));
+    const x = lines[y]?.indexOf("two") ?? -1;
+    const click = () => {
+      mouse("press", x, y);
+      mouse("release", x, y);
+    };
+    click();
+    expect(app.editor.selection).toBeUndefined();
+    click();
+    expect(app.editor.selectedText).toBe("two");
+    click();
+    expect(app.editor.selectedText).toBe("one two");
+    const shift = (name: string, ctrl = false) =>
+      send({ type: "key", key: { name, ctrl, alt: false, shift: true } });
+    app.editor.setOffset(app.editor.text.length);
+    shift("left");
+    shift("left", true);
+    expect(app.editor.selectedText).toBe("three");
+    shift("up");
+    expect(app.editor.selectedText).toBe("one two\nthree");
+    key("delete");
+    expect(app.editor.text).toBe("");
+    // Selecting in the conversation drops the draft's selection.
+    type("again");
+    shift("home");
+    const now = show();
+    const q = now.findIndex((line) => line.includes("question 0"));
+    mouse("press", 3, q);
+    mouse("drag", 8, q);
+    expect(app.editor.selection).toBeUndefined();
+  });
+
+  test("dragging past the top of a tall draft scrolls it, and the rows stay put on a click", () => {
+    const { app, show, mouse } = setup();
+    const rows = Array.from({ length: 20 }, (_, i) => `line-${i}`);
+    app.editor.setText(rows.join("\n"));
+    const before = show();
+    const y = before.findIndex((line) => line.includes("line-13"));
+    mouse("press", 6, y);
+    mouse("release", 6, y);
+    expect(show().findIndex((line) => line.includes("line-13"))).toBe(y);
+    mouse("press", 5, y);
+    for (let i = 0; i < 30; i++) {
+      mouse("drag", 3, 2);
+      show();
+    }
+    mouse("release", 3, 2);
+    expect(show().join("\n")).toContain("line-0");
+    expect(app.editor.selection?.from).toBe(0);
+  });
+
+  test("a shell draft selects without its hidden !", () => {
+    const { app, show, type, mouse } = setup();
+    (
+      app as unknown as { options: { callbacks: { onShell: () => void } } }
+    ).options.callbacks.onShell = () => {};
+    type("!ls -la");
+    const lines = show();
+    const y = lines.findIndex((line) => line.includes("ls -la"));
+    const x = lines[y]?.indexOf("ls") ?? -1;
+    for (let i = 0; i < 3; i++) {
+      mouse("press", x, y);
+      mouse("release", x, y);
+    }
+    expect(app.editor.selectedText).toBe("ls -la");
+  });
+
   test("tab in a picker that has another view calls it and names it in the keys", () => {
     const { app, show, key } = setup(100, 30);
     let tabs = 0;

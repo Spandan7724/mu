@@ -2307,6 +2307,11 @@ export class App {
     if (this.itemWindow) this.itemWindow.scroll = Math.max(0, rows);
   }
 
+  // The editor of the composer that takes typing: an open window's, or the conversation's.
+  get draftEditor(): Editor | undefined {
+    return this.itemWindow ? this.itemWindow.view?.editor : this.editor;
+  }
+
   get openWindowKind(): "subagent" | "shell" | undefined {
     return this.itemWindow?.kind;
   }
@@ -4951,7 +4956,8 @@ export class App {
         }
         const before = this.editor.textBeforeCursor;
         const marker = [...this.images.keys()].find((known) => before.endsWith(known));
-        if (marker) this.editor.spliceBeforeCursor(this.editor.offset - marker.length, "");
+        if (marker && !this.editor.selection)
+          this.editor.spliceBeforeCursor(this.editor.offset - marker.length, "");
         else this.editor.backspace();
         return;
       }

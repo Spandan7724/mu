@@ -7,10 +7,12 @@ import {
   BLOCK_CURSOR_ON,
   type CellStyle,
   clipboardSequence,
+  type Editor,
   type Frame,
   graphemes,
   graphemeWidth,
   type InputEvent,
+  type Key,
   type Rect,
   RowsSelection,
   renderMarkdown,
@@ -286,6 +288,23 @@ function detailRows(item: SelectItem | undefined, width: number): string[] {
     : [...rows.slice(0, 2), truncateToWidth(rows.slice(2).join(" "), width)];
 }
 
+// A composer as last painted, for the mouse and its selection.
+interface Draft {
+  editor: Editor;
+  // Every row the editor drew, the first one on screen and where they are.
+  rows: readonly string[];
+  top: number;
+  rect: Rect;
+  // Characters that open the draft but are not shown (the `!` of shell mode).
+  hidden: number;
+}
+
+// A drag in a composer: the editor and the character it started on.
+interface DraftDrag {
+  editor: Editor;
+  start: { from: number; to: number };
+}
+
 export class FullscreenSurface {
   private screen: ScreenRenderer;
   private theme: Theme;
@@ -319,8 +338,11 @@ export class FullscreenSurface {
       }
     | undefined;
   private sideMax = 0;
-  // What a drag is selecting: the pane, or rows a float draws.
-  private dragging: "pane" | RowsSelection | undefined;
+  // What a drag is selecting: the pane, rows a float draws, or a composer's draft.
+  private dragging: "pane" | RowsSelection | DraftDrag | undefined;
+  // The composers on screen, and how far each has scrolled.
+  private drafts: Draft[] = [];
+  private draftTops = new WeakMap<Editor, number>();
   // Selectable rows of the floats on screen, by float; a float not painted loses its own.
   private floatRows = new Map<string, RowsSelection>();
   private floatsSeen = new Set<string>();
@@ -488,6 +510,7 @@ export class FullscreenSurface {
       return;
     }
     this.floatsSeen.clear();
+    this.drafts = [];
     this.screen.paint((frame) => {
       this.draw(frame, state);
       // Visible items register images during layout, before their cells are emitted.
@@ -870,6 +893,8 @@ export class FullscreenSurface {
       topRight: styleText(`${s.facts.model} · ${s.facts.thinking}`, { dim: !focused }, depth),
       ...(title ? { topLeft: title } : {}),
       bottomLeft: styleText(s.facts.cwd, { dim: true }, depth),
+      editor: this.app().editor,
+      hidden: s.composer.title === "shell" ? 1 : 0,
     });
     if (s.composer.empty && focused && s.welcome)
       f.buffer.text(r.x + 5, r.y + 1, "ask mu anything", this.screen.style(this.theme.faint));
@@ -882,19 +907,36 @@ export class FullscreenSurface {
     r: Rect,
     rows: readonly string[],
     focused: boolean,
-    labels: { topLeft?: string; topRight?: string; bottomLeft?: string },
+    labels: {
+      topLeft?: string;
+      topRight?: string;
+      bottomLeft?: string;
+      editor?: Editor | undefined;
+      hidden?: number;
+    },
   ): void {
     const b = f.buffer;
     b.fill(r);
     this.frame(b, r, focused ? this.theme.frame : this.theme.faint, labels);
     const inner = { x: r.x + 2, y: r.y + 1, width: r.width - 4, height: r.height - 2 };
     const caretRow = rows.findIndex((row) => row.includes(BLOCK_CURSOR_ON));
-    const start = Math.max(0, Math.min(rows.length - inner.height, caretRow - inner.height + 1));
+    // Scroll only as far as keeps the caret in view, so a click or drag never moves the
+    // rows under the pointer.
+    const editor = rows.length > 0 ? labels.editor : undefined;
+    let start = (editor && this.draftTops.get(editor)) ?? 0;
+    if (caretRow >= 0) start = Math.min(caretRow, Math.max(start, caretRow - inner.height + 1));
+    start = Math.max(0, Math.min(rows.length - inner.height, start));
     b.pushClip(inner);
     rows.slice(start, start + inner.height).forEach((row, i) => {
       this.ansi(b, inner.x, inner.y + i, row);
     });
     b.popClip();
+    if (editor) {
+      this.draftTops.set(editor, start);
+      const draft = { editor, rows, top: start, rect: inner, hidden: labels.hidden ?? 0 };
+      this.drafts.push(draft);
+      this.paintDraftSelection(b, draft);
+    }
     if (focused && caretRow >= start && caretRow < start + inner.height) {
       const row = rows[caretRow] ?? "";
       f.cursor = {
@@ -1470,7 +1512,10 @@ export class FullscreenSurface {
             { x: r.x + 1, y: r.y + r.height - 1 - box, width: r.width - 2, height: box },
             win.editor,
             !find,
-            { topRight: styleText("message the subagent", { dim: true }, t.depth) },
+            {
+              topRight: styleText("message the subagent", { dim: true }, t.depth),
+              editor: this.app().draftEditor,
+            },
           );
         else if (win.note)
           b.text(inner.x, r.y + r.height - 2, win.note, this.screen.style(t.faint));
@@ -1661,6 +1706,8 @@ export class FullscreenSurface {
         const focused = s.composer.focused && !s.menu && !s.prompt;
         this.editorBox(f, box, s.composer.rows, focused, {
           topRight: styleText(`${s.facts.model} · ${s.facts.thinking}`, { dim: !focused }, t.depth),
+          editor: this.app().editor,
+          hidden: s.composer.title === "shell" ? 1 : 0,
         });
         f.region(r, "side");
       },
@@ -1851,6 +1898,7 @@ export class FullscreenSurface {
         return true;
       }
     } else this.winFind = undefined;
+    if (s && !s.approval && !s.prompt && !s.menu && !s.tasks && this.draftKey(k)) return true;
     const composing = s && s.mode === "composing" && !s.window && !s.side;
     const levels = s?.menu?.items[s.menu.selected]?.levels;
     if (levels && (k.name === "left" || k.name === "right") && !k.ctrl && !k.alt) {
@@ -2034,8 +2082,10 @@ export class FullscreenSurface {
         this.requestRender();
         return true;
       }
-      if (hit === "composer" && s) {
-        this.placeCaret(s, x, y);
+      const draft =
+        hit === "composer" || hit === "side" || hit === "window" ? this.draftAt(x, y) : undefined;
+      if (draft) {
+        this.pressDraft(draft, x, y, count);
         return true;
       }
       if (hit === "pane") {
@@ -2054,6 +2104,16 @@ export class FullscreenSurface {
         return true;
       }
       return hit !== undefined && hit !== "";
+    }
+    const drag = this.dragging;
+    if (
+      drag &&
+      drag !== "pane" &&
+      !(drag instanceof RowsSelection) &&
+      (event.action === "drag" || event.action === "release")
+    ) {
+      this.dragDraft(drag, x, y, event.action === "release");
+      return true;
     }
     const rows = this.dragging instanceof RowsSelection ? this.dragging : undefined;
     if (rows?.selection && (event.action === "drag" || event.action === "release")) {
@@ -2135,13 +2195,15 @@ export class FullscreenSurface {
 
   private selectionText(): string {
     if (this.view.selection) return this.view.selectedText();
+    for (const { editor } of this.drafts) if (editor.selection) return editor.selectedText;
     for (const rows of this.floatRows.values()) if (rows.selection) return rows.text();
     return "";
   }
 
-  // One selection at a time, across the pane and every float.
+  // One selection at a time, across the pane, the composer and every float.
   private clearSelections(): void {
     this.view.selection = undefined;
+    for (const { editor } of this.drafts) editor.clearSelection();
     for (const rows of this.floatRows.values()) rows.selection = undefined;
   }
 
@@ -2162,48 +2224,152 @@ export class FullscreenSurface {
     }
   }
 
-  // Maps a click in the composer to an offset in the draft, through the rows the editor
-  // drew: a row a wrap broke continues its line (one space further when the break took one).
-  private placeCaret(s: FullscreenFrame, x: number, y: number): void {
-    const editor = this.app().editor;
-    const lines = editor.text.split("\n");
-    const rows = s.composer.rows;
-    const caretRow = rows.findIndex((row) => row.includes(BLOCK_CURSOR_ON));
-    const inner = this.composerRect.height - 2;
-    const start = Math.max(0, Math.min(rows.length - inner, caretRow - inner + 1));
-    const target = start + (y - this.composerRect.y - 1);
-    if (target < 0 || target >= rows.length) return;
-    // Every row opens with the marker or its indent, two columns.
-    const plain = (row: string) => [...graphemes(stripAnsi(row))].slice(2).join("");
+  // Where each row the editor drew starts and ends in the draft: a row a wrap broke
+  // continues its line (one space further when the break took one).
+  private draftRows(draft: Draft): { from: number; text: string }[] {
+    const lines = draft.editor.text.split("\n");
+    const out: { from: number; text: string }[] = [];
     let line = 0;
-    let before = 0;
-    for (let r = 0; r < target; r++) {
-      const row = rows[r] ?? "";
-      if (row.includes(SOFT_WRAP_SPACE)) before += plain(row).length + 1;
-      else if (row.includes(SOFT_WRAP)) before += plain(row).length;
+    let lineStart = 0;
+    let within = draft.hidden;
+    for (const row of draft.rows) {
+      const text = lines[line];
+      if (text === undefined) break;
+      // Every row opens with the marker or its indent, two columns.
+      const plain = [...graphemes(stripAnsi(row))].slice(2).join("");
+      // The caret past the end of a line draws a space the draft does not have.
+      const shown = plain.slice(0, Math.max(0, text.length - within));
+      out.push({ from: lineStart + within, text: shown });
+      if (row.includes(SOFT_WRAP_SPACE)) within += plain.length + 1;
+      else if (row.includes(SOFT_WRAP)) within += plain.length;
       else {
+        lineStart += text.length + 1;
         line++;
-        before = 0;
+        within = 0;
       }
     }
-    if (line >= lines.length) return;
-    // Shell mode hides the `!` that starts the draft.
-    const hidden = line === 0 && s.composer.title === "shell" ? 1 : 0;
-    const col = x - (this.composerRect.x + 2) - 2;
-    let within = 0;
+    return out;
+  }
+
+  // The character under a screen cell, as a range of the draft; empty past a row's end.
+  // Above or below the box it is the nearest row out of view, so a drag there scrolls.
+  private draftCell(draft: Draft, x: number, y: number): { from: number; to: number } | undefined {
+    const rows = this.draftRows(draft);
+    const { rect, top } = draft;
+    const inBox = Math.max(-1, Math.min(rect.height, y - rect.y));
+    const row = rows[Math.max(0, Math.min(rows.length - 1, top + inBox))];
+    if (!row) return undefined;
+    const col = x - rect.x - 2;
+    let from = row.from;
     let width = 0;
-    for (const g of graphemes(plain(rows[target] ?? ""))) {
+    for (const g of graphemes(row.text)) {
       const w = graphemeWidth(g);
-      if (width + w > col) break;
+      if (width + w > col) return { from, to: from + g.length };
       width += w;
-      within += g.length;
+      from += g.length;
     }
-    const text = lines[line] ?? "";
-    const offset =
-      lines.slice(0, line).reduce((sum, l) => sum + l.length + 1, 0) +
-      Math.min(text.length, hidden + before + within);
-    editor.setOffset(offset);
+    return { from, to: from };
+  }
+
+  private paintDraftSelection(b: ScreenBuffer, draft: Draft): void {
+    const range = draft.editor.selection;
+    if (!range) return;
+    const { rect, top } = draft;
+    const x0 = rect.x + 2;
+    const right = rect.x + rect.width;
+    const invert = (x: number, y: number, width: number, inverse: boolean) =>
+      b.restyle({ x, y, width: Math.max(0, Math.min(width, right - x)), height: 1 }, (id) =>
+        b.table.with(id, { inverse }),
+      );
+    this.draftRows(draft)
+      .slice(top, top + rect.height)
+      .forEach((row, i) => {
+        const y = rect.y + i;
+        // The block caret would read as one more selected character.
+        invert(x0, y, right - x0, false);
+        const end = row.from + row.text.length;
+        const from = Math.max(range.from, row.from);
+        const to = Math.min(range.to, end);
+        if (to < from) return;
+        const x = x0 + stringWidth(row.text.slice(0, from - row.from));
+        // A selected line break shows as one cell past the line's end.
+        const lineBreak = range.to > end && draft.editor.text[end] === "\n" ? 1 : 0;
+        const width = stringWidth(row.text.slice(from - row.from, to - row.from));
+        invert(x, y, width + lineBreak, true);
+      });
+  }
+
+  private draftAt(x: number, y: number): Draft | undefined {
+    // A float's composer is painted after the one it covers.
+    return this.drafts.findLast(
+      ({ rect: r }) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height,
+    );
+  }
+
+  private pressDraft(draft: Draft, x: number, y: number, count: number): void {
+    const { editor } = draft;
+    const cell = this.draftCell(draft, x, y);
+    this.clearSelections();
+    if (cell) {
+      if (count === 2) editor.selectWord(cell.from);
+      else if (count >= 3) {
+        const text = editor.text;
+        const start = text.lastIndexOf("\n", cell.from - 1) + 1;
+        const end = text.indexOf("\n", cell.from);
+        editor.select(Math.max(start, draft.hidden), end === -1 ? text.length : end);
+      } else {
+        editor.setOffset(cell.from);
+        this.dragging = { editor, start: cell };
+      }
+      if (count >= 2) this.hintDraftCopy(editor);
+    }
     this.requestRender();
+  }
+
+  private dragDraft(drag: DraftDrag, x: number, y: number, done: boolean): void {
+    const { editor, start } = drag;
+    if (done) {
+      this.dragging = undefined;
+      this.hintDraftCopy(editor);
+    } else {
+      const draft = this.drafts.find((d) => d.editor === editor);
+      const cell = draft && this.draftCell(draft, x, y);
+      // Both the cell pressed and the cell under the pointer are part of it.
+      if (cell && cell.from === start.from) editor.setOffset(start.from);
+      else if (cell && cell.from > start.from) editor.select(start.from, cell.to);
+      else if (cell) editor.select(start.to, cell.from);
+    }
+    this.requestRender();
+  }
+
+  // Unlike the conversation, a draft is edited: copying on release would overwrite the
+  // clipboard someone is about to paste over the selection.
+  private hintDraftCopy(editor: Editor): void {
+    if (!editor.selection) return;
+    this.notice = { text: "ctrl+c copy · ctrl+x cut", until: Date.now() + 2_000 };
+    setTimeout(() => this.requestRender(), 2_050);
+  }
+
+  // Selection keys in the composer that takes typing. True when one was handled.
+  private draftKey(k: Key): boolean {
+    const editor = this.app().draftEditor;
+    if (!editor || editor.isEmpty || !this.drafts.some((d) => d.editor === editor)) return false;
+    if (k.shift) {
+      const name = k.name;
+      const arrow = name === "left" || name === "right";
+      if (!arrow && name !== "up" && name !== "down" && name !== "home" && name !== "end")
+        return false;
+      if (!arrow && (k.ctrl || k.alt)) return false;
+      if (!editor.selection) this.clearSelections();
+      editor.extendSelection(name, k.ctrl || k.alt);
+    } else if (!editor.selection) return false;
+    else if (k.ctrl && k.name === "x") {
+      this.copyText(editor.selectedText);
+      editor.deleteSelection();
+    } else if (k.name === "delete") editor.deleteSelection();
+    else return false;
+    this.requestRender();
+    return true;
   }
 
   private copySelection(): void {

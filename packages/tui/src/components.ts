@@ -84,6 +84,8 @@ export class Editor {
   private col = 0;
   private history: string[] = [];
   private historyIndex = -1;
+  // Where a selection started, as an offset; it runs from here to the cursor.
+  private anchor: number | undefined;
 
   get text(): string {
     return this.lines.join("\n");
@@ -116,7 +118,69 @@ export class Editor {
     this.setOffset(start + replacement.length);
   }
 
+  // The selected range of `text`, if it holds anything.
+  get selection(): { from: number; to: number } | undefined {
+    if (this.anchor === undefined) return undefined;
+    const head = this.offset;
+    if (this.anchor === head) return undefined;
+    return { from: Math.min(this.anchor, head), to: Math.max(this.anchor, head) };
+  }
+
+  get selectedText(): string {
+    const range = this.selection;
+    return range ? this.text.slice(range.from, range.to) : "";
+  }
+
+  // Selects between two offsets and leaves the cursor on the second.
+  select(anchor: number, head: number): void {
+    this.setOffset(anchor);
+    const from = this.offset;
+    this.setOffset(head);
+    this.anchor = from;
+  }
+
+  // The word around an offset; nothing on a space.
+  selectWord(offset: number): void {
+    const text = this.text;
+    let from = offset;
+    let to = offset;
+    while (from > 0 && /\S/.test(text[from - 1] ?? "")) from--;
+    while (to < text.length && /\S/.test(text[to] ?? "")) to++;
+    if (/\S/.test(text[offset] ?? "")) this.select(from, to);
+    else this.setOffset(offset);
+  }
+
+  // Moves the cursor as the arrow keys do, selecting what it passes.
+  extendSelection(
+    direction: "left" | "right" | "up" | "down" | "home" | "end",
+    byWord = false,
+  ): void {
+    const anchor = this.anchor ?? this.offset;
+    this.anchor = undefined;
+    if (byWord && (direction === "left" || direction === "right")) this.moveWord(direction);
+    else if (direction === "up" && this.row === 0) this.move("home");
+    else if (direction === "down" && this.row === this.lines.length - 1) this.move("end");
+    else this.move(direction);
+    this.anchor = anchor;
+  }
+
+  clearSelection(): void {
+    this.anchor = undefined;
+  }
+
+  // True when there was a selection to delete.
+  deleteSelection(): boolean {
+    const range = this.selection;
+    this.anchor = undefined;
+    if (!range) return false;
+    const text = this.text;
+    this.setText(text.slice(0, range.from) + text.slice(range.to));
+    this.setOffset(range.from);
+    return true;
+  }
+
   setOffset(offset: number): void {
+    this.anchor = undefined;
     let remaining = Math.max(0, offset);
     for (let row = 0; row < this.lines.length; row++) {
       const length = (this.lines[row] ?? "").length;
@@ -140,6 +204,7 @@ export class Editor {
   }
 
   setText(text: string): void {
+    this.anchor = undefined;
     this.lines = text.split("\n");
     this.row = this.lines.length - 1;
     this.col = (this.lines[this.row] ?? "").length;
@@ -147,6 +212,7 @@ export class Editor {
   }
 
   insert(text: string): void {
+    this.deleteSelection();
     this.historyIndex = this.history.length;
     // Terminals disagree on whether pasted line endings arrive as LF, CRLF,
     // or bare CR. Never retain a carriage return in the editor: rendering one
@@ -178,6 +244,7 @@ export class Editor {
   }
 
   backspace(): void {
+    if (this.deleteSelection()) return;
     if (this.col > 0) {
       this.historyIndex = this.history.length;
       const line = this.lines[this.row] ?? "";
@@ -200,6 +267,7 @@ export class Editor {
 
   // Readline's line edits: what is cut stays within the cursor's line.
   deleteToLineStart(): void {
+    if (this.deleteSelection()) return;
     if (this.col === 0) {
       this.backspace();
       return;
@@ -211,6 +279,7 @@ export class Editor {
   }
 
   deleteToLineEnd(): void {
+    if (this.deleteSelection()) return;
     const line = this.lines[this.row] ?? "";
     if (this.col === line.length) {
       // At the end of a line, the line break goes, joining the next line.
@@ -227,6 +296,7 @@ export class Editor {
 
   // The word before the cursor and the spaces after it, as readline's ctrl+w.
   deleteWordBefore(): void {
+    if (this.deleteSelection()) return;
     if (this.col === 0) {
       this.backspace();
       return;
@@ -239,6 +309,7 @@ export class Editor {
   }
 
   moveWord(direction: "left" | "right"): void {
+    this.anchor = undefined;
     this.historyIndex = this.history.length;
     const line = this.lines[this.row] ?? "";
     if (direction === "left") {
@@ -261,6 +332,13 @@ export class Editor {
 
   move(direction: "left" | "right" | "up" | "down" | "home" | "end"): void {
     this.historyIndex = this.history.length;
+    const range = this.selection;
+    this.anchor = undefined;
+    // Left and right leave a selection at its near end.
+    if (range && (direction === "left" || direction === "right")) {
+      this.setOffset(direction === "left" ? range.from : range.to);
+      return;
+    }
     const line = this.lines[this.row] ?? "";
     switch (direction) {
       case "left":
@@ -309,6 +387,7 @@ export class Editor {
     this.lines = [""];
     this.row = 0;
     this.col = 0;
+    this.anchor = undefined;
     return text;
   }
 
