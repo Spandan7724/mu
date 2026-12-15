@@ -6,10 +6,35 @@
 - The fullscreen welcome screen opens with an animated ASCII picture and lists the folder's
   last three sessions: Tab, then Enter resumes one. Set `"welcomeAnimation": false` to keep
   the picture still; it is still over SSH by default.
+- Drag-copy in fullscreen, select and edit draft text in its composer, and switch `/resume` to every folder with Tab.
+
+## 0.4.2 — 2026-12-11
+
+### Terminal UI
+
+- Your messages appear in bright white on dark terminals. Light terminals are unchanged.
+- File citations at the end of a paragraph stay together on their own row, even when
+  separated by middle dots, dashes, or words such as “and”.
+
+## 0.4.1 — 2026-12-09
+
+### CLI and terminal UI
+
+- `/copy` copies the last answer as Markdown.
+- Markdown tables wrap long cells and stack rows in narrow terminals. Boxed tables
+  retain their row breaks when copied from Ghostty. Inline code and file citations
+  are easier to distinguish.
+- Live thinking takes one row; completed thinking remains available in Ctrl+O review.
+- Browser hand-off can resume after you solve a CAPTCHA without leaving the page.
+- On Windows, shell commands prefer `pwsh` when available, preserve native exit codes,
+  and use UTF-8. Shell hooks run in PowerShell.
+- `/resume` and opening a fork show the session's context use again instead of 0.0%.
+
+### `@mu-agent/agent`
+
 - `@mu-agent/agent` takes `zod` as a peer dependency (`^4.4.3`) and uses your project's
   copy. With 0.4.0, `npm install @mu-agent/agent zod` installed a second zod, and tools
   defined with it failed to typecheck.
-- `/resume` and opening a fork show the session's context use again instead of 0.0%.
 
 ## 0.4.0 — 2026-12-09
 

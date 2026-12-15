@@ -29,7 +29,7 @@ test("the prompt is static and covers the loop, refs, commits, untrusted content
     "commit: true",
     'marked untrusted="true"',
     "prompt injection",
-    "Login walls, two-factor codes from an authenticator or phone, CAPTCHAs",
+    "CAPTCHAs, and payment details are the user's to handle. Call handoff",
     "Entering the code asks the user",
     "change it",
     "notes",

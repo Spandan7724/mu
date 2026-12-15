@@ -53,7 +53,8 @@ export function resolvePowerShell(): PowerShell {
   return resolved;
 }
 
-const UTF8_OUTPUT = "try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}\n";
+// Same line as the command, so PowerShell's error positions match what the model wrote.
+const UTF8_OUTPUT = "try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}; ";
 
 // `-Command` exits 0 or 1 from the last statement's `$?`, losing a native
 // command's own exit code, and 5.1 also fails a successful native command whose

@@ -32,6 +32,9 @@ test("the agent is woken once the page settles outside the sign-in flow", async 
   tab.url = "https://www.linkedin.com/checkpoint/challenge/abc";
   await wait(40);
   expect(woken).toHaveLength(0);
+  tab.url = "https://www.linkedin.com/captcha/";
+  await wait(40);
+  expect(woken).toHaveLength(0);
   tab.url = "https://www.linkedin.com/feed/";
   tab.title = "Feed | LinkedIn";
   await wait(40);
@@ -180,7 +183,7 @@ describeWithBrowser(
 
     test("a ref the agent names is watched until it is gone", async () => {
       const page = await run("navigate", { url: site.url("saved-jobs") });
-      const ref = /- dialog "Sign in" \[ref=(e\d+)\]/.exec(page)?.[1];
+      const ref = /- dialog "Sign in" \[ref=(f?\d*e\d+)\]/.exec(page)?.[1];
       expect(ref).toBeDefined();
       const tab = await profile.browser.activeTab();
       const blocker = await pageBlocker(tab, ref);
@@ -215,6 +218,84 @@ describeWithBrowser(
       expect(await pageBlocker(await profile.browser.activeTab(), undefined)).toBeUndefined();
     });
 
+    test("a visible CAPTCHA frame keeps the hand-off pending until it disappears", async () => {
+      const url = site.url("sectioned-page");
+      await run("navigate", { url });
+      const tab = await profile.browser.activeTab();
+      await tab.session.send("Runtime.evaluate", {
+        expression: `document.body.insertAdjacentHTML('afterbegin', '<iframe title="CAPTCHA" srcdoc="Human check"></iframe>')`,
+      });
+      const blocker = await pageBlocker(tab, undefined);
+      expect(blocker?.what).toBe("the check frame on the page");
+
+      const { handoffs, woken } = harness();
+      handoffs.start(tab, "complete the CAPTCHA", blocker);
+      try {
+        await wait(60);
+        expect(handoffs.pending?.reason).toBe("complete the CAPTCHA");
+        expect(woken).toHaveLength(0);
+        await tab.session.send("Runtime.evaluate", {
+          expression: `document.querySelector('iframe[title="CAPTCHA"]').remove()`,
+        });
+        await until(() => woken.length === 1);
+        expect(tab.url).toBe(url);
+        expect(handoffs.pending).toBeUndefined();
+      } finally {
+        handoffs.cancel();
+      }
+    });
+
+    test("on a CAPTCHA address that submits to itself, the check frame going away wakes the agent", async () => {
+      const url = `${site.origin}/recaptcha/demo`;
+      const page = await run("navigate", { url });
+      const tab = await profile.browser.activeTab();
+      const checkbox = /checkbox "I'm not a robot" \[ref=(f?\d*e\d+)\]/.exec(page)?.[1];
+      expect(checkbox).toBeDefined();
+      for (const ref of [undefined, checkbox]) {
+        if (ref === checkbox) await run("navigate", { url });
+        const blocker = await pageBlocker(tab, ref);
+        expect(blocker?.challenge).toBe(true);
+        const { handoffs, woken } = harness();
+        handoffs.start(tab, "complete the CAPTCHA", blocker);
+        try {
+          await wait(100);
+          expect(woken).toHaveLength(0);
+          await tab.session.send("Runtime.evaluate", {
+            expression: "document.querySelector('form').submit()",
+          });
+          await until(() => woken.length === 1);
+          expect(JSON.stringify(woken[0])).toContain(`(still at \\"${url}\\")`);
+        } finally {
+          handoffs.cancel();
+        }
+      }
+    });
+
+    test("a named CAPTCHA that reloads with a new widget keeps the hand-off pending", async () => {
+      const url = `${site.origin}/recaptcha/demo`;
+      const page = await run("navigate", { url });
+      const tab = await profile.browser.activeTab();
+      const ref = /checkbox "I'm not a robot" \[ref=(f?\d*e\d+)\]/.exec(page)?.[1];
+      const blocker = await pageBlocker(tab, ref);
+      const { handoffs, woken } = harness();
+      handoffs.start(tab, "complete the CAPTCHA", blocker);
+      try {
+        await tab.session.send("Page.reload", {});
+        await wait(300);
+        expect(woken).toHaveLength(0);
+        expect(handoffs.pending).toBeDefined();
+      } finally {
+        handoffs.cancel();
+      }
+    });
+
+    test("a sign-in pop-up is not a CAPTCHA, so its address still holds the agent", async () => {
+      await run("navigate", { url: site.url("saved-jobs") });
+      expect((await pageBlocker(await profile.browser.activeTab(), undefined))?.challenge).toBe(
+        false,
+      );
+    });
+
     test("on a sign-in address, a blocker going away does not wake the agent early", async () => {
       const { handoffs, woken } = harness();
       const tab = fakeTab("https://accounts.example.com/signin/password");
@@ -226,6 +307,22 @@ describeWithBrowser(
       tab.url = "https://app.example.com/home";
       await wait(60);
       expect(woken).toHaveLength(1);
+    });
+
+    test("on a CAPTCHA address, a challenge going away wakes the agent", async () => {
+      const { handoffs, woken } = harness();
+      const tab = fakeTab("https://www.google.com/recaptcha/api2/demo");
+      let present = true;
+      handoffs.start(tab, "complete the CAPTCHA", {
+        what: "the check frame on the page",
+        challenge: true,
+        present: async () => present,
+      });
+      await wait(40);
+      expect(woken).toHaveLength(0);
+      present = false;
+      await until(() => woken.length === 1);
+      expect(tab.url).toBe("https://www.google.com/recaptcha/api2/demo");
     });
   },
 );

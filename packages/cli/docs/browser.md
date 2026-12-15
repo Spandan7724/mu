@@ -52,7 +52,7 @@ mu browser -p "email alex@example.com saying I'm running late" --permission-mode
 
 ## When a site needs you
 
-When a site asks for a sign-in, a captcha or a two-factor code, the agent hands the browser window to you. Complete the step in the window. The agent continues when the page moves on, or when you reply in Mu.
+When a site asks for a sign-in, a two-factor code, or a CAPTCHA, the agent hands the browser window to you. Complete the step in the window. The agent continues when the page moves on or when you reply in Mu. If you started Chrome with `--headless`, rerun without that flag to use the browser window.
 
 ## Pages are untrusted
 
