@@ -499,6 +499,9 @@ async function discoverModelSources(options: ModelDiscoveryOptions): Promise<Dis
     );
   }
 
+  // Attached before awaiting the public catalog: a provider failing first (offline DNS)
+  // would otherwise be an unhandled rejection.
+  const providerResults = Promise.allSettled(sources);
   try {
     const publicModels = await publicSource;
     discovered.push(...publicModels.models);
@@ -509,7 +512,7 @@ async function discoverModelSources(options: ModelDiscoveryOptions): Promise<Dis
     failures.push(message(error));
   }
 
-  const settled = await Promise.allSettled(sources);
+  const settled = await providerResults;
   for (const result of settled) {
     if (result.status === "rejected") {
       failures.push(message(result.reason));

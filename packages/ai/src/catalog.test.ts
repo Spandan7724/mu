@@ -444,6 +444,46 @@ describe("catalog refresh merges rather than replaces", () => {
     expect(warnings).toEqual(["models.dev is offline"]);
   });
 
+  test("a provider failing before the public catalog answers is a warning, not an unhandled rejection", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const warnings: string[] = [];
+      const provider = {
+        id: "offline",
+        discoverModels: async () => {
+          throw new Error("getaddrinfo ENOTFOUND");
+        },
+      } as unknown as Provider;
+      const discovered = await discoverModels({
+        providers: [provider],
+        fetch: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          return Response.json({
+            google: {
+              models: {
+                usable: {
+                  id: "slow-catalog-test",
+                  tool_call: true,
+                  limit: { context: 1, output: 1 },
+                },
+              },
+            },
+          });
+        },
+        onWarning: (warning) => warnings.push(warning),
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(discovered.map((model) => model.id)).toContain("slow-catalog-test");
+      expect(warnings).toEqual(["getaddrinfo ENOTFOUND"]);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
   test("an empty Codex account catalog keeps bundled plan models and is reported", async () => {
     const warnings: string[] = [];
     await refreshModels({
