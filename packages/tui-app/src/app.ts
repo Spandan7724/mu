@@ -5307,7 +5307,8 @@ export class App {
   }
 
   private filterCommands(): void {
-    const query = this.inputEditor.text.slice(1).toLowerCase();
+    // Only the command word filters, so arguments typed after it keep its row.
+    const query = (this.inputEditor.text.slice(1).split(" ")[0] ?? "").toLowerCase();
     this.commandList.setItems(
       query.length === 0
         ? this.menuCommands
@@ -5388,6 +5389,7 @@ export class App {
       // History keeps the command that ran, not the filter text that chose it.
       editor.setText(command);
       editor.submit();
+      if (editor !== this.editor) this.editor.remember(command);
       if (command.length > 1 && !this.handleLocalCommand(command)) {
         this.options.callbacks.onCommand?.(command);
       }

@@ -1831,6 +1831,26 @@ describe("input handling", () => {
     expect(h.submitted).toEqual(["draft"]);
   });
 
+  test("Ctrl+P keeps the command row while arguments are typed", () => {
+    const h = harness();
+    h.app.setCommands([{ label: "model" }, { label: "login" }]);
+    feed(h.app, "draft\u0010mo\tgp");
+    const bottom = h.app.renderBottom().map(stripAnsi).join("\n");
+    expect(bottom).toContain("/model gp");
+    expect(bottom).not.toContain("no matches");
+    expect(bottom).not.toContain("login");
+  });
+
+  test("a command run from Ctrl+P is recalled by Up after the draft", () => {
+    const h = harness();
+    h.app.setCommands([{ label: "model" }]);
+    feed(h.app, "draft\u0010model\r");
+    expect(h.app.editor.text).toBe("draft");
+    h.app.editor.setText("");
+    press(h.app, "up");
+    expect(h.app.editor.text).toBe("/model");
+  });
+
   test("a typed slash command submits as a command, not a prompt", () => {
     const h = harness();
     h.app.setCommands([{ label: "model" }]);

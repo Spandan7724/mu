@@ -380,15 +380,19 @@ export class Editor {
 
   submit(): string {
     const text = this.text;
-    if (text.trim().length > 0) {
-      this.history.push(text);
-      this.historyIndex = this.history.length;
-    }
+    this.remember(text);
     this.lines = [""];
     this.row = 0;
     this.col = 0;
     this.anchor = undefined;
     return text;
+  }
+
+  // Adds an entry submitted elsewhere (the command palette) without touching the draft.
+  remember(text: string): void {
+    if (text.trim().length === 0) return;
+    this.history.push(text);
+    this.historyIndex = this.history.length;
   }
 
   replaceHistory(entries: readonly string[]): void {
