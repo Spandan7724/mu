@@ -597,6 +597,7 @@ function conversationView(
 export class App {
   readonly registry: RendererRegistry;
   private spinner = new Spinner();
+  private commandEditor: Editor | undefined;
   private commandList = new SelectList([]);
   private mode: AppMode = "composing";
   // Review's first visible row. The wheel moves it alone; a key press brings the
@@ -1002,7 +1003,7 @@ export class App {
   }
 
   get isShellMode(): boolean {
-    return this.options.callbacks.onShell !== undefined && this.editor.text.startsWith("!");
+    return this.options.callbacks.onShell !== undefined && this.inputEditor.text.startsWith("!");
   }
 
   // Opens a selection list (used by /model and /resume).
@@ -1024,8 +1025,13 @@ export class App {
     return true;
   }
 
+  private get inputEditor(): Editor {
+    return this.mode === "select" && this.commandEditor ? this.commandEditor : this.editor;
+  }
+
   openCommandMenu(): void {
-    this.editor.setText("/");
+    this.commandEditor = this.editor.isEmpty ? undefined : new Editor();
+    (this.commandEditor ?? this.editor).setText("/");
     this.commandList.setItems(this.menuCommands);
     this.mode = "select";
   }
@@ -1818,7 +1824,7 @@ export class App {
 
     const editorWidth = composerContentWidth(this.options.width) + MARGIN.length;
     const strip = (line: string) => (line.startsWith(MARGIN) ? line.slice(MARGIN.length) : line);
-    const composerRows = this.editor.render(
+    const composerRows = this.inputEditor.render(
       editorWidth,
       depth,
       this.mode === "composing" || this.mode === "select" || this.mode === "mention",
@@ -1840,7 +1846,9 @@ export class App {
       menu = {
         kind: this.mode === "select" ? "commands" : "mentions",
         query:
-          this.mode === "select" ? this.editor.text : this.editor.text.slice(this.mentionStart),
+          this.mode === "select"
+            ? this.inputEditor.text
+            : this.editor.text.slice(this.mentionStart),
         items: this.commandList.list,
         selected: this.commandList.selectedIndex,
         keys: ["↑↓ select", "tab complete", "enter run", "esc close"],
@@ -2903,7 +2911,7 @@ export class App {
         );
       } else {
         composerLines.push(
-          ...this.editor.render(
+          ...this.inputEditor.render(
             composerWidth,
             depth,
             this.mode !== "activity",
@@ -4786,6 +4794,11 @@ export class App {
         this.refreshPicker();
         return;
       }
+      if (this.mode === "select" && this.commandEditor) {
+        this.commandEditor.insert(event.text.replace(/[\r\n]+/g, " "));
+        this.filterCommands();
+        return;
+      }
       if (!this.isShellMode && this.options.callbacks.onPaste?.(event.text)) return;
       // A paste never submits, however many newlines it contains.
       this.editor.insert(event.text);
@@ -4853,6 +4866,11 @@ export class App {
 
     if (this.mode === "prompt") {
       this.handlePromptKey(key);
+      return;
+    }
+
+    if (key.ctrl && key.name === "p" && (this.mode === "composing" || this.mode === "mention")) {
+      this.openCommandMenu();
       return;
     }
 
@@ -5031,11 +5049,11 @@ export class App {
         }
         if (key.alt || key.ctrl) return;
         if (key.text) {
-          this.editor.insert(key.text);
-          // "/" at the start of an empty line opens the command popup.
-          if (key.text === "/" && this.editor.text === "/") {
+          if (key.text === "/" && this.editor.isEmpty) {
             this.openCommandMenu();
+            return;
           }
+          this.editor.insert(key.text);
           // "@" anywhere opens the file-mention popup.
           if (key.text === "@" && this.options.callbacks.onMentionQuery) {
             // Anchor at the cursor, so a mention typed mid-buffer completes in
@@ -5289,7 +5307,7 @@ export class App {
   }
 
   private filterCommands(): void {
-    const query = this.editor.text.slice(1).toLowerCase();
+    const query = this.inputEditor.text.slice(1).toLowerCase();
     this.commandList.setItems(
       query.length === 0
         ? this.menuCommands
@@ -5339,6 +5357,7 @@ export class App {
   }
 
   private handleSelectKey(key: Key): void {
+    const editor = this.inputEditor;
     if (key.name === "up" || key.name === "down") {
       this.commandList.move(key.name);
       return;
@@ -5346,22 +5365,20 @@ export class App {
     if (key.name === "escape") {
       this.mode = "composing";
       // Fullscreen, the query lives in the palette alone: closing it discards it.
-      if (this.options.fullscreen) this.editor.setText("");
+      if (this.options.fullscreen) editor.setText("");
       return;
     }
-    // Tab completes into the composer rather than running, so a command that
-    // takes arguments has somewhere to type them. The popup closes because its
-    // filter is a prefix match on the whole line, which the trailing space and
-    // any argument would immediately empty. Mirrors the `@` popup.
+    // With a draft, keep arguments in the palette so completion cannot replace it.
     if (key.name === "tab") {
       const selected = this.commandList.selected;
       if (!selected) return;
-      this.editor.setText(`/${selected.label} `);
-      this.mode = "composing";
+      editor.setText(`/${selected.label} `);
+      if (this.commandEditor) this.filterCommands();
+      else this.mode = "composing";
       return;
     }
     if (key.name === "return") {
-      const typed = this.editor.text;
+      const typed = editor.text;
       const selected = this.commandList.selected;
       this.mode = "composing";
       // Text the user typed wins when it carries arguments or names a command
@@ -5369,16 +5386,16 @@ export class App {
       const hasArgs = typed.trim().includes(" ");
       const command = hasArgs || !selected ? typed.trim() : `/${selected.label}`;
       // History keeps the command that ran, not the filter text that chose it.
-      this.editor.setText(command);
-      this.editor.submit();
+      editor.setText(command);
+      editor.submit();
       if (command.length > 1 && !this.handleLocalCommand(command)) {
         this.options.callbacks.onCommand?.(command);
       }
       return;
     }
     if (key.name === "backspace") {
-      this.editor.backspace();
-      if (!this.editor.text.startsWith("/")) {
+      editor.backspace();
+      if (!editor.text.startsWith("/")) {
         this.mode = "composing";
         return;
       }
@@ -5388,7 +5405,7 @@ export class App {
       return;
     }
     if (key.text) {
-      this.editor.insert(key.text);
+      editor.insert(key.text);
       this.filterCommands();
     }
   }

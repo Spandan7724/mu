@@ -1,6 +1,6 @@
 # Slash commands
 
-Type `/` at the start of an empty composer to open the command menu. `/help` lists the commands available in the current session.
+Press `Ctrl+P` to open the command menu while keeping your draft. In an empty composer, you can also type `/`. `/help` lists the commands available in the current session.
 
 ## Every session
 

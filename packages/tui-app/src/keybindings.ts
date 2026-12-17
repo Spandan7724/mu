@@ -60,7 +60,8 @@ export const KEYBINDING_GROUPS: KeybindingGroup[] = [
         description:
           "abort a running turn (queued messages return to the composer), clear a started !shell line, or close an idle side conversation",
       },
-      { keys: "/ at the start of an empty line", description: "open the command menu" },
+      { keys: "/ in an empty composer", description: "open the command menu" },
+      { keys: "ctrl+p", description: "open the command menu while keeping your draft" },
       { keys: "@", description: "open the file-mention popup" },
       {
         keys: "ctrl+v · alt+v",

@@ -28,7 +28,8 @@
 | `Alt+Left`, `Alt+Right` | Move one word back or forward. `Ctrl+Left` and `Ctrl+Right` also work |
 | `Ctrl+W`, `Alt+Backspace` | Delete the preceding word |
 | `Esc` | Stop a running turn and return queued messages to the composer; clear a started `!` command; close an idle side conversation |
-| `/` at the start of an empty line | Open the command menu |
+| `/` in an empty composer | Open the command menu |
+| `Ctrl+P` | Open the command menu while keeping your draft |
 | `@` | Mention a file |
 | `Ctrl+V`, `Alt+V` | Attach the clipboard's image |
 | `Backspace` after `[image N]` | Remove that image |

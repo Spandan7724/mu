@@ -28,7 +28,7 @@ To use inline every time, set `"tuiMode": "inline"` in [`~/.mu/config.json`](con
 
 Type a request and press `Enter`. To add a line break without sending, press `Ctrl+J`, or type `\` and then press `Enter`. On terminals that report modifier keys, `Shift+Enter` also adds a line break.
 
-Type `/` at the start of an empty composer to open the command menu. [Slash commands](slash-commands.md) lists every command.
+Press `Ctrl+P` to open the command menu while keeping your draft. In an empty composer, you can also type `/`. [Slash commands](slash-commands.md) lists every command.
 
 ### Mention a file
 

@@ -34,7 +34,7 @@ function physicalFrame(lines: string[], width = 80): RenderFrame {
 
 function harness(
   overrides: Partial<AppCallbacks> = {},
-  options: Partial<Pick<AppOptions, "depth" | "version" | "tagline">> = {},
+  options: Partial<Pick<AppOptions, "depth" | "version" | "tagline" | "fullscreen">> = {},
 ) {
   const submitted: string[] = [];
   const steers: string[] = [];
@@ -1782,6 +1782,53 @@ describe("input handling", () => {
     expect(at("model")).toBeGreaterThan(-1);
     expect(at("zeta")).toBeLessThan(at("collapse"));
     expect(at("collapse")).toBeLessThan(at("alpha-skill"));
+  });
+
+  for (const fullscreen of [false, true]) {
+    test(`Ctrl+P keeps a draft in ${fullscreen ? "fullscreen" : "inline"}`, () => {
+      const h = harness({}, { fullscreen });
+      h.app.setCommands([{ label: "model" }]);
+      feed(h.app, "check /tmp/a\nnext");
+      press(h.app, "left");
+      const offset = h.app.editor.offset;
+      feed(h.app, "\u0010mod");
+      expect(h.app.currentMode).toBe("select");
+      if (fullscreen) {
+        expect(
+          h.app.fullscreenFrame({ floatWidth: 60, windowWidth: 60, windowHeight: 24 }).menu?.query,
+        ).toBe("/mod");
+      } else {
+        expect(h.app.renderBottom().map(stripAnsi).join("\n")).toContain("/mod");
+      }
+      feed(h.app, "\t");
+      h.app.handleInput({ type: "paste", text: "gpt" });
+      feed(h.app, "\r");
+      expect(h.commands).toEqual(["/model gpt"]);
+      expect(h.submitted).toEqual([]);
+      expect(h.app.editor.text).toBe("check /tmp/a\nnext");
+      expect(h.app.editor.offset).toBe(offset);
+    });
+  }
+
+  test("backing out of a command picker and closing the menu keeps the draft", () => {
+    const h = harness();
+    h.app.setCommands([{ label: "model" }]);
+    feed(h.app, "draft\u0010mo\r");
+    expect(h.commands).toEqual(["/model"]);
+    h.app.openPicker({
+      title: "model",
+      items: [],
+      onChoose: () => {},
+      onBack: () => h.app.openCommandMenu(),
+    });
+    press(h.app, "left");
+    expect(h.app.currentMode).toBe("select");
+    press(h.app, "escape");
+    expect(h.app.editor.text).toBe("draft");
+    feed(h.app, "\u0010");
+    press(h.app, "backspace");
+    feed(h.app, "\r");
+    expect(h.submitted).toEqual(["draft"]);
   });
 
   test("a typed slash command submits as a command, not a prompt", () => {
