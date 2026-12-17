@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.1 — 2026-12-18
+
+### Fixes
+
+- Mu no longer crashes at startup when a provider's model list can't be reached (for
+  example offline, `getaddrinfo ENOTFOUND api.inceptionlabs.ai`). The failure is reported
+  as a warning and that provider keeps its cached models.
+
 ## 0.5.0 — 2026-12-15
 
 ### Highlights
