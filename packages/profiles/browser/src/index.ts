@@ -165,6 +165,7 @@ export async function browserProfile(options: BrowserProfileOptions = {}): Promi
     executable: config.executable,
     channel: config.channel,
     headless: config.headless,
+    background: config.background,
     args: config.args,
     viewport: config.viewport,
     keepOpen: config.keepOpen,

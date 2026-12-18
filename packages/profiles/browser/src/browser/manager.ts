@@ -26,6 +26,7 @@ export interface BrowserManagerOptions {
   executable?: string | undefined;
   channel?: string | undefined;
   headless: boolean;
+  background?: boolean | undefined;
   viewport: Size;
   args?: string[] | undefined;
   keepOpen: boolean;
@@ -112,13 +113,18 @@ class SharedBrowser {
 
 // One agent's view of the session's browser: the tabs it owns, the active tab it
 // operates on, and its observation bookkeeping. The main agent's manager owns the
-// connection; each parallel sub-task gets a lane (openLane) whose tabs open in
-// their own windows, so every lane's active tab stays visible and receives input.
+// connection; each parallel sub-task gets a lane (openLane) with its own active tab.
 export class BrowserManager {
   private readonly shared: SharedBrowser;
   readonly laneId: string;
   // The sub-task this lane runs, shown in approvals; undefined for the main agent.
   readonly label: string | undefined;
+  private emulated: Tab | undefined;
+
+  private get background(): boolean {
+    return this.options.background ?? this.shared.headedBrowser;
+  }
+
   private activeTargetId: string | undefined;
   private notices: string[] = [];
   // Observations since one last carried a screenshot.
@@ -346,6 +352,7 @@ export class BrowserManager {
     shared.attached.clear();
     for (const lane of shared.lanes) {
       lane.activeTargetId = undefined;
+      lane.emulated = undefined;
       if (!shared.closingIntentionally) {
         lane.notices.push(
           `The browser disconnected (${reason}); it was reconnected for this action. Open tabs may have changed — check the page before continuing.`,
@@ -430,6 +437,7 @@ export class BrowserManager {
       const [entry] = this.slots.splice(freed, 1);
       if (entry) this.slots.unshift({ ...entry, tabId: `closed:${closedTab}` });
     }
+    if (this.emulated?.targetId === targetId) this.emulated = undefined;
     if (this.activeTargetId === targetId) {
       this.activeTargetId = undefined;
       this.notices.push("The active tab was closed.");
@@ -492,6 +500,46 @@ export class BrowserManager {
       .map((page) => ({ ...this.info(page), url: page.url, title: page.title }));
   }
 
+  private async emulate(tab: Tab | undefined, signal?: AbortSignal): Promise<void> {
+    if (this.emulated === tab) return;
+    signal?.throwIfAborted();
+    const previous = this.emulated;
+    const options = { signal, timeoutMs: 3_000 };
+    if (previous && !previous.detached) {
+      await Promise.allSettled([
+        previous.session.send("Page.stopScreencast", undefined, options),
+        previous.session.send("Emulation.setFocusEmulationEnabled", { enabled: false }, options),
+      ]);
+    }
+    this.emulated = undefined;
+    if (!tab) return;
+    await tab.session.send("Emulation.setFocusEmulationEnabled", { enabled: true }, options);
+    this.emulated = tab;
+    // Focus emulation alone can leave background tabs without frames after input.
+    // Keep Chrome compositing without streaming usable pixels or changing page visibility.
+    await tab.session
+      .send(
+        "Page.startScreencast",
+        {
+          format: "jpeg",
+          quality: 1,
+          maxWidth: 1,
+          maxHeight: 1,
+          everyNthFrame: 1_000_000,
+        },
+        options,
+      )
+      .catch(() => {});
+  }
+
+  private async select(targetId: string, signal?: AbortSignal): Promise<Tab> {
+    const tab = await this.attach(targetId, signal);
+    if (this.background) await this.emulate(tab, signal);
+    this.activeTargetId = targetId;
+    this.touch(targetId);
+    return tab;
+  }
+
   private async attach(targetId: string, signal?: AbortSignal): Promise<Tab> {
     const existing = this.attached.get(targetId);
     if (existing && !existing.detached) return existing;
@@ -513,7 +561,7 @@ export class BrowserManager {
       .then(async (tab) => {
         // Only one window has focus, and a sub-task's window rarely does; pages
         // that check focus (blur validation, focus-gated widgets) must still work.
-        if (page.owner !== MAIN)
+        if (!this.background && page.owner !== MAIN)
           await tab.session
             .send(
               "Emulation.setFocusEmulationEnabled",
@@ -537,29 +585,30 @@ export class BrowserManager {
   async activeTab(signal?: AbortSignal): Promise<Tab> {
     await this.ensureConnected(signal);
     if (this.activeTargetId && this.pages.has(this.activeTargetId)) {
-      this.touch(this.activeTargetId);
-      const tab = await this.attach(this.activeTargetId, signal);
+      const tab = await this.select(this.activeTargetId, signal);
       if (tab.crashed) await this.recoverCrashed(tab, signal);
       return tab;
     }
-    // The main agent starts in the browser's empty tab; a sub-task in a window of its own.
+    // Chrome can activate its window on a mouse press in the selected tab. Leave it alone.
     const blank =
-      this.laneId === MAIN
+      this.laneId === MAIN && !this.background
         ? [...this.pages.values()].find((page) => this.own(page) && BLANK_URLS.has(page.url))
         : undefined;
     if (blank) {
       blank.openedByAgent = true;
-      this.activeTargetId = blank.targetId;
-      return this.attach(blank.targetId, signal);
+      return this.select(blank.targetId, signal);
     }
     return this.openTab(undefined, signal);
   }
 
-  // A background tab gets no frames, so Chrome never acks its mouse input and
-  // screenshots stall; bring the agent's tab to the front before acting.
-  async ensureForeground(tab: Tab, signal?: AbortSignal): Promise<void> {
+  // Without focus emulation, hidden tabs can stall mouse input and screenshots.
+  async ensureRendering(tab: Tab, signal?: AbortSignal): Promise<void> {
     // Scripts do not run while a JS dialog is open.
     if (tab.dialog) return;
+    if (this.background) {
+      await tab.ensureRendering(signal);
+      return;
+    }
     const contextId = await tab.frames
       .isolatedWorld(tab.frames.mainFrameId ?? "", signal)
       .catch(() => undefined);
@@ -613,10 +662,11 @@ export class BrowserManager {
   async openTab(url?: string, signal?: AbortSignal): Promise<Tab> {
     const connection = await this.ensureConnected(signal);
     await this.closeStaleAgentTab(signal);
-    const params =
-      this.laneId === MAIN
-        ? { url: url ?? "about:blank" }
-        : { url: url ?? `about:blank#mu-${this.laneId}`, newWindow: true };
+    const params = {
+      url: url ?? (this.laneId === MAIN ? "about:blank" : `about:blank#mu-${this.laneId}`),
+      background: this.background,
+      newWindow: !this.background && this.laneId !== MAIN,
+    };
     const { targetId } = await connection.send("Target.createTarget", params, { signal });
     if (!this.pages.has(targetId)) {
       this.trackTarget({
@@ -633,9 +683,7 @@ export class BrowserManager {
       page.openedByAgent = true;
       page.owner = this.laneId;
     }
-    this.activeTargetId = targetId;
-    this.touch(targetId);
-    return this.attach(targetId, signal);
+    return this.select(targetId, signal);
   }
 
   private targetFor(tabId: string): PageTarget {
@@ -658,14 +706,13 @@ export class BrowserManager {
   async switchTab(tabId: string, signal?: AbortSignal): Promise<Tab> {
     const connection = await this.ensureConnected(signal);
     const page = this.targetFor(tabId);
-    this.activeTargetId = page.targetId;
-    this.touch(page.targetId);
-    await connection
-      .send("Target.activateTarget", { targetId: page.targetId }, { signal })
-      .catch((error: unknown) => {
-        if (!isCdpError(error, "protocol")) throw error;
-      });
-    return this.attach(page.targetId, signal);
+    if (!this.background)
+      await connection
+        .send("Target.activateTarget", { targetId: page.targetId }, { signal })
+        .catch((error: unknown) => {
+          if (!isCdpError(error, "protocol")) throw error;
+        });
+    return this.select(page.targetId, signal);
   }
 
   // Returns the tab when the page asked before closing (a "leave site?" dialog for unsaved
@@ -684,8 +731,7 @@ export class BrowserManager {
       while (this.pages.has(page.targetId) && !tab.dialog && performance.now() < deadline)
         await Bun.sleep(25);
       if (tab.dialog) {
-        this.activeTargetId = page.targetId;
-        return tab;
+        return this.select(page.targetId, signal);
       }
     }
     if (this.pages.has(page.targetId))
@@ -694,7 +740,7 @@ export class BrowserManager {
     this.forgetTarget(page.targetId);
     if (wasActive) {
       const remaining = [...this.pages.values()]
-        .filter((candidate) => this.own(candidate))
+        .filter((candidate) => this.own(candidate) && (!this.background || candidate.openedByAgent))
         .sort(
           (a, b) => Number(b.openedByAgent) - Number(a.openedByAgent) || b.createdAt - a.createdAt,
         );
@@ -734,6 +780,7 @@ export class BrowserManager {
   // listed for the main agent as left by that sub-task.
   async release(): Promise<void> {
     if (this.laneId === MAIN || !this.shared.lanes.delete(this)) return;
+    await this.emulate(undefined);
     const empty: string[] = [];
     for (const page of this.pages.values()) {
       if (!this.own(page)) continue;

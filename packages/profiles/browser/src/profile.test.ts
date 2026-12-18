@@ -44,11 +44,17 @@ describe("browser profile options", () => {
   test("config file supplies defaults that explicit options override", () => {
     const home = tempHome({
       model: "x/y",
-      browser: { browserProfile: "work", headless: true, viewport: { width: 1024, height: 700 } },
+      browser: {
+        browserProfile: "work",
+        background: false,
+        headless: true,
+        viewport: { width: 1024, height: 700 },
+      },
     });
     const config = resolveBrowserOptions({ home, headless: false });
     expect(config).toMatchObject({
       browserProfile: "work",
+      background: false,
       connect: "managed",
       headless: false,
       vision: "auto",

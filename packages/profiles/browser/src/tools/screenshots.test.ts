@@ -29,7 +29,7 @@ describeWithBrowser("screenshots are attached only when they add information", (
     site = startFixtureSite();
     profile = await browserProfile({
       home,
-      headless: true,
+      headless: process.env.MU_TEST_HEADED !== "1",
       keepOpen: false,
       vision: "on",
       ...(testBrowserPath ? { executable: testBrowserPath } : {}),

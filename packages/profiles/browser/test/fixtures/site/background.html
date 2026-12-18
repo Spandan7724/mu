@@ -1,0 +1,10 @@
+<!doctype html>
+<title>Background input</title>
+<input style="position:absolute;top:10px;left:10px;height:40px" aria-label="Search">
+<div hidden>Suggestions</div>
+<script>
+  const menu = document.querySelector("div");
+  document.querySelector("input").onclick = () => menu.hidden = false;
+  window.onblur = () => menu.hidden = true;
+  document.onvisibilitychange = () => { if (document.hidden) menu.hidden = true; };
+</script>

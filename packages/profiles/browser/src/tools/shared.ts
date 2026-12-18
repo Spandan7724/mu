@@ -192,7 +192,7 @@ export async function pageAction(
   const stopwatch = new Stopwatch();
   let tab = await stopwatch.time("cdpMs", async () => {
     const active = await deps.browser.activeTab(signal);
-    await deps.browser.ensureForeground(active, signal);
+    await deps.browser.ensureRendering(active, signal);
     return active;
   });
   // A tab can reach an excluded host between calls (a load the network block missed):

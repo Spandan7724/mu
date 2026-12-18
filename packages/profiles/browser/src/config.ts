@@ -12,6 +12,7 @@ export interface BrowserProfileOptions {
   executable?: string | undefined;
   channel?: "chrome" | "chromium" | "brave" | "edge" | undefined;
   headless?: boolean | undefined;
+  background?: boolean | undefined;
   // Extra Chrome flags for a browser mu launches, e.g. "--proxy-server=host:port".
   args?: string[] | undefined;
   vision?: "auto" | "on" | "off" | undefined;
@@ -37,6 +38,7 @@ export interface ResolvedBrowserOptions {
   executable?: string;
   channel?: "chrome" | "chromium" | "brave" | "edge";
   headless: boolean;
+  background?: boolean | undefined;
   args: string[];
   vision: "auto" | "on" | "off";
   viewport: Size;
@@ -62,6 +64,7 @@ export const browserConfigSchema = z
     executable: z.string().min(1).optional(),
     channel: z.enum(["chrome", "chromium", "brave", "edge"]).optional(),
     headless: z.boolean().optional(),
+    background: z.boolean().optional(),
     args: z.array(z.string().min(1)).optional(),
     vision: z.enum(["auto", "on", "off"]).optional(),
     viewport: z
@@ -138,6 +141,7 @@ export function resolveBrowserOptions(
     ...(merged.executable ? { executable: merged.executable } : {}),
     ...(merged.channel ? { channel: merged.channel } : {}),
     headless,
+    background: merged.background,
     args: merged.args ?? [],
     vision: merged.vision ?? "auto",
     viewport: merged.viewport ?? { width: 1280, height: 800 },

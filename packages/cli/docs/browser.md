@@ -21,7 +21,11 @@ Sign in, then close the window. Later runs reuse the cookies.
 mu browser
 ```
 
-The app works like the coding agent's. Type a task, and the browser window shows what the agent does. These commands are specific to the browser agent:
+By default, Mu opens background tabs for both the main task and parallel sub-tasks. The active tab in `/browser` is the one Mu controls. Chrome can show a different tab. To watch Mu switch tabs as it works, set `"background": false` under `browser` in `~/.mu/config.json`.
+
+Chrome can still take focus when it starts, when a site opens a popup, or when Mu clicks in the tab selected in Chrome. After a sign-in or handoff, select another tab in that window before continuing. For no visible window, run `mu browser close` after your session ends, then `mu browser --headless`. Otherwise Mu can reconnect to the previous window.
+
+These commands are specific to the browser agent:
 
 | Command | Effect |
 |---|---|
@@ -85,6 +89,7 @@ Put a `browser` object in `~/.mu/config.json` to change the defaults. Command-li
 | `channel` | Which installed browser to launch: `"chrome"`, `"chromium"`, `"brave"` or `"edge"`. |
 | `executable` | Path to the browser binary, if Mu doesn't find it. |
 | `args` | Extra command-line flags for a browser Mu launches, such as `["--proxy-server=host:port"]`. |
+| `background` | Open and control tabs without selecting them in Chrome. Defaults to `true` for a visible browser and `false` for a headless browser. |
 | `headless` | `true` to run without a window. |
 | `keepOpen` | Keep the browser open after Mu exits. Defaults to `true` for a visible window and `false` for a headless one. |
 | `vision` | `"auto"`, `"on"` or `"off"`. Whether the agent sends screenshots to the model. `"auto"` sends them only to models that accept images. |
