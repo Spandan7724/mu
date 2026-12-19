@@ -1841,6 +1841,48 @@ describe("input handling", () => {
     expect(bottom).not.toContain("login");
   });
 
+  for (const draft of ["", "draft"]) {
+    test(`Enter runs the command named in full ${draft ? "over a draft" : "with no draft"}`, () => {
+      const h = harness();
+      h.app.setCommands([{ label: "add-dir" }, { label: "add" }]);
+      feed(h.app, `${draft}\u0010add\r`);
+      expect(h.commands).toEqual(["/add"]);
+      expect(h.app.editor.text).toBe(draft);
+    });
+  }
+
+  test("Tab then Enter over a draft runs the completed command", () => {
+    const h = harness();
+    h.app.setCommands([{ label: "add-dir" }, { label: "add" }]);
+    feed(h.app, "draft\u0010a");
+    press(h.app, "down");
+    feed(h.app, "\t\r");
+    expect(h.commands).toEqual(["/add"]);
+  });
+
+  test("an undone prompt joins the draft, and redo takes back only that prompt", () => {
+    const h = harness();
+    feed(h.app, "draft");
+    h.app.dropRestoredPrompt();
+    expect(h.app.editor.text).toBe("draft");
+    h.app.restorePrompt("second");
+    expect(h.app.editor.text).toBe("second\n\ndraft");
+    h.app.restorePrompt("first");
+    expect(h.app.editor.text).toBe("first\n\ndraft");
+    h.app.dropRestoredPrompt();
+    expect(h.app.editor.text).toBe("draft");
+
+    h.app.editor.setText("");
+    h.app.restorePrompt("first");
+    h.app.dropRestoredPrompt();
+    expect(h.app.editor.text).toBe("");
+
+    h.app.restorePrompt("first");
+    feed(h.app, " edited");
+    h.app.dropRestoredPrompt();
+    expect(h.app.editor.text).toBe("first edited");
+  });
+
   test("a command run from Ctrl+P is recalled by Up after the draft", () => {
     const h = harness();
     h.app.setCommands([{ label: "model" }]);

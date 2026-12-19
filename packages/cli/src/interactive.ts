@@ -2114,7 +2114,7 @@ export async function runInteractive(
       showSessionInFooter(agent, app);
       app.replaceTranscript(tree.messagesAt(), app.banner(), (width) => app.banner(width));
       commitLines([`  ${forkedNotice(data)}`, ""]);
-      if (data.prompt !== undefined) app.editor.setText(data.prompt);
+      if (data.prompt !== undefined) app.restorePrompt(data.prompt);
     } catch (error) {
       commitLines([
         `  Could not open fork ${data.sessionId}: ${
@@ -2233,9 +2233,9 @@ export async function runInteractive(
       | undefined;
     if (data?.kind === "checkpoint") {
       if (data.action === "undo" && data.prompt !== undefined) {
-        app.editor.setText(data.prompt);
+        app.restorePrompt(data.prompt);
       } else if (data.action === "redo") {
-        app.editor.setText("");
+        app.dropRestoredPrompt();
       }
       // Fullscreen draws the conversation as the session now has it: an undone
       // exchange leaves the view, a redone one comes back.

@@ -598,6 +598,7 @@ export class App {
   readonly registry: RendererRegistry;
   private spinner = new Spinner();
   private commandEditor: Editor | undefined;
+  private restoredPrompt: string | undefined;
   private commandList = new SelectList([]);
   private mode: AppMode = "composing";
   // Review's first visible row. The wheel moves it alone; a key press brings the
@@ -1027,6 +1028,26 @@ export class App {
 
   private get inputEditor(): Editor {
     return this.mode === "select" && this.commandEditor ? this.commandEditor : this.editor;
+  }
+
+  // A prompt taken back out of the conversation goes ahead of any draft, and replaces
+  // the one restored before it.
+  restorePrompt(prompt: string): void {
+    this.dropRestoredPrompt();
+    this.editor.setText(
+      [prompt, this.editor.text].filter((part) => part.trim().length > 0).join("\n\n"),
+    );
+    this.restoredPrompt = prompt;
+  }
+
+  // The restored prompt is in the conversation again. Text the user wrote or edited stays.
+  dropRestoredPrompt(): void {
+    const prompt = this.restoredPrompt;
+    this.restoredPrompt = undefined;
+    if (prompt === undefined) return;
+    const text = this.editor.text;
+    if (text === prompt) this.editor.setText("");
+    else if (text.startsWith(`${prompt}\n\n`)) this.editor.setText(text.slice(prompt.length + 2));
   }
 
   openCommandMenu(): void {
@@ -5309,11 +5330,13 @@ export class App {
   private filterCommands(): void {
     // Only the command word filters, so arguments typed after it keep its row.
     const query = (this.inputEditor.text.slice(1).split(" ")[0] ?? "").toLowerCase();
-    this.commandList.setItems(
+    const matches =
       query.length === 0
         ? this.menuCommands
-        : this.menuCommands.filter((c) => c.label.toLowerCase().startsWith(query)),
-    );
+        : this.menuCommands.filter((c) => c.label.toLowerCase().startsWith(query));
+    // A longer command can be listed before the one named in full.
+    const exact = matches.find((c) => c.label.toLowerCase() === query);
+    this.commandList.setItems(matches, exact?.label);
   }
 
   private handleLocalCommand(command: string): boolean {
