@@ -235,6 +235,8 @@ export async function handleDialog(
       tab: await ctx.browser.activeTab(signal),
     };
   }
+  // A background tab selected while the dialog was open is not rendering yet.
+  await ctx.browser.activeTab(signal);
   const settle = await ctx.stopwatch.time("settleMs", () => watcher.settle(signal));
   const answered =
     dialog.type === "prompt" && action === "accept" && text !== undefined

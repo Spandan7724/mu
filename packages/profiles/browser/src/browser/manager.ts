@@ -60,6 +60,8 @@ interface PageTarget {
   title: string;
   openerId?: string | undefined;
   openedByAgent: boolean;
+  // Opened by a page the agent opened; stays set after that page closes.
+  agentPopup: boolean;
   createdAt: number;
   lastUsed: number;
   // The lane whose agent may use this tab.
@@ -333,10 +335,9 @@ export class BrowserManager {
   }
 
   // Opened by the agent, or by a page in a tab it opened (popups of popups included).
-  private agentOwned(targetId: string, depth = 0): boolean {
+  private agentOwned(targetId: string): boolean {
     const page = this.shared.pages.get(targetId);
-    if (!page || depth > 8) return false;
-    return page.openedByAgent || (!!page.openerId && this.agentOwned(page.openerId, depth + 1));
+    return !!page && (page.openedByAgent || page.agentPopup);
   }
 
   private requireCdpUrl(): string {
@@ -387,6 +388,7 @@ export class BrowserManager {
       title: info.title,
       openerId,
       openedByAgent: existing?.openedByAgent ?? false,
+      agentPopup: existing?.agentPopup || (!!openerId && this.agentOwned(openerId)),
       createdAt: existing?.createdAt ?? Date.now(),
       lastUsed: existing?.lastUsed ?? Date.now(),
       owner,
@@ -512,8 +514,17 @@ export class BrowserManager {
       ]);
     }
     this.emulated = undefined;
-    if (!tab) return;
-    await tab.session.send("Emulation.setFocusEmulationEnabled", { enabled: true }, options);
+    // A page blocked by a dialog never answers. The tab must still become active so the
+    // dialog can be handled; selecting it again retries.
+    if (!tab || tab.dialog) return;
+    const enabled = await tab.session
+      .send("Emulation.setFocusEmulationEnabled", { enabled: true }, options)
+      .then(
+        () => true,
+        () => false,
+      );
+    signal?.throwIfAborted();
+    if (!enabled) return;
     this.emulated = tab;
     // Focus emulation alone can leave background tabs without frames after input.
     // Keep Chrome compositing without streaming usable pixels or changing page visibility.
@@ -740,7 +751,10 @@ export class BrowserManager {
     this.forgetTarget(page.targetId);
     if (wasActive) {
       const remaining = [...this.pages.values()]
-        .filter((candidate) => this.own(candidate) && (!this.background || candidate.openedByAgent))
+        .filter(
+          (candidate) =>
+            this.own(candidate) && (!this.background || this.agentOwned(candidate.targetId)),
+        )
         .sort(
           (a, b) => Number(b.openedByAgent) - Number(a.openedByAgent) || b.createdAt - a.createdAt,
         );
@@ -790,6 +804,7 @@ export class BrowserManager {
       }
       page.owner = MAIN;
       page.openedByAgent = false;
+      page.agentPopup = false;
       page.leftBy = this.label;
     }
     await Promise.all(
