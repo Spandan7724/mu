@@ -250,6 +250,58 @@ describe("the /diff window", () => {
     expect(submitted[0]).not.toContain("\u001b");
   });
 
+  test("the two revisions carry independent multiline scopes through unchanged lines", async () => {
+    const { open, show, screen, key } = setup({ color: true });
+    await open([
+      {
+        path: "sample.ts",
+        added: 2,
+        removed: 2,
+        hunks: [
+          "@@ -1,5 +1,5 @@",
+          "-/* old",
+          "+const x = 1;",
+          " const shared = 2;",
+          "-*/",
+          "+const y = 3;",
+          " const s = `first",
+          " const inside = 4;`;",
+        ],
+      },
+    ]);
+    for (const split of [false, true]) {
+      if (split) key("l", { ctrl: true });
+      const lines = show();
+      const color = (token: string, right = false) => {
+        const y = lines.findIndex((line) => line.includes(token));
+        const row = lines[y] ?? "";
+        const x = right ? row.lastIndexOf(token) : row.indexOf(token);
+        expect(x).toBeGreaterThanOrEqual(0);
+        return screen.styleAt(x, y).fg;
+      };
+      expect(color("const shared", true)).toEqual(color("const x"));
+      expect(color("const inside")).toEqual(color("first"));
+      expect(color("const inside")).not.toEqual(color("const x"));
+      if (split) expect(color("const shared")).toEqual(color("/* old"));
+    }
+  });
+
+  test("a comment that crosses a highlighting batch ends only at its closing marker", async () => {
+    const { open, show, screen, key } = setup({ color: true });
+    const added = ["/*", ...Array(130).fill("note"), "const hidden = 1;", "*/", "const live = 2;"];
+    await open([changed("long.ts", 1, [[1, ["old"], added]])]);
+    key("end");
+    const lines = show();
+    const color = (token: string) => {
+      const y = lines.findIndex((line) => line.includes(token));
+      const x = lines[y]?.indexOf(token) ?? -1;
+      expect(x).toBeGreaterThanOrEqual(0);
+      return screen.styleAt(x, y).fg;
+    };
+    expect(color("const hidden")).toEqual(color("*/"));
+    expect(color("const hidden")).not.toEqual(color("const live"));
+  });
+
   test("ctrl or alt with the arrows goes to the next change, with code around it", async () => {
     for (const mods of [{ ctrl: true }, { alt: true }]) {
       const { open, show, key } = setup();
@@ -638,7 +690,7 @@ describe("the /diff window", () => {
   });
 
   test("a huge file costs a frame no more than a small one", async () => {
-    const { source, surface, show, key, settle } = setup();
+    const { source, surface, show, key, settle } = setup({ color: true });
     const huge = changed("src/huge.ts", 60_000, [[50_000, ["line 50000"], ["x"]]], 1e9);
     surface.openReview({ ...source, session: "big", whole: async () => huge }, [huge]);
     await settle();

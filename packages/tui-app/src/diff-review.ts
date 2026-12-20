@@ -9,7 +9,7 @@ import {
   type CellStyle,
   Editor,
   type Frame,
-  highlightCode,
+  highlightCodePart,
   type InputEvent,
   type Key,
   type Rect,
@@ -23,7 +23,14 @@ import {
 import { type DiffLine, diffLinesFromHunks } from "./cells.ts";
 import { languageForPath } from "./registry.ts";
 import { formatReview, lineSpan, type ReviewNote } from "./review-message.ts";
-import { type ColorDepth, stripAnsi, styleText, userBand, userBandOpen } from "./style.ts";
+import {
+  type ColorDepth,
+  paletteName,
+  stripAnsi,
+  styleText,
+  userBand,
+  userBandOpen,
+} from "./style.ts";
 
 export type ReviewScope = "session" | "last-turn";
 
@@ -172,6 +179,50 @@ function inPatchOrder(lines: readonly DiffLine[]): DiffLine[] {
   return [...out, ...added];
 }
 
+function sourceText(line: DiffLine): string {
+  return sanitizeUntrusted(line.text.slice(0, LINE_MAX)).replace(/\t/g, "    ");
+}
+
+// Each revision has its own parser state, even on lines common to both sides.
+class RevisionColors {
+  readonly colors = new WeakMap<DiffLine, string>();
+  private index = 0;
+  private batch = 128;
+
+  constructor(
+    readonly lines: DiffLine[],
+    private old: boolean,
+  ) {}
+
+  get done(): boolean {
+    return this.index >= this.lines.length;
+  }
+
+  advance(language: string, depth: ColorDepth): void {
+    const part: DiffLine[] = [];
+    let size = 0;
+    let end = this.index;
+    while (end < this.lines.length && part.length < this.batch && size < this.batch * 64) {
+      const line = this.lines[end++] as DiffLine;
+      if (line.kind === "gap") break;
+      if (line.kind === (this.old ? "add" : "del")) continue;
+      part.push(line);
+      size += line.text.length;
+    }
+    const code = part.map(sourceText).join("\n");
+    const more = end < this.lines.length && this.lines[end - 1]?.kind !== "gap";
+    const result = highlightCodePart(more ? `${code}\n` : code, language, depth);
+    if (more && !result.closed) {
+      this.batch *= 2;
+      return;
+    }
+    for (const [i, line] of part.entries())
+      this.colors.set(line, result.lines[i] ?? sourceText(line));
+    this.index = end;
+    this.batch = 128;
+  }
+}
+
 class ReviewFile {
   readonly path: string;
   readonly status: "A" | "M" | "D";
@@ -290,6 +341,9 @@ export class DiffReview {
   // Where each visible row is, for the mouse.
   private shown: number[] = [];
   private code = new WeakMap<DiffLine, Map<string, string[]>>();
+  private revisions = new Map<boolean, RevisionColors>();
+  private syntaxUntil = 0;
+  private palette = paletteName();
   // Notes under the row they are about, for the document they were placed in.
   private placed:
     | { doc: Doc; notes: readonly ReviewNote[]; at: Map<number, ReviewNote[]>; loose: ReviewNote[] }
@@ -544,7 +598,8 @@ export class DiffReview {
 
   private codeRows(line: DiffLine | undefined, old: boolean, width: number): string[] {
     if (!line) return [""];
-    const key = `${this.kit.theme().depth}${old}${width}`;
+    const { depth } = this.kit.theme();
+    const key = `${depth}${old}${width}`;
     let kept = this.code.get(line);
     if (!kept) {
       kept = new Map();
@@ -552,22 +607,40 @@ export class DiffReview {
     }
     let rows = kept.get(key);
     if (!rows) {
-      rows = this.wrapCode(line, old, width);
+      const file = this.current;
+      let body: string | undefined;
+      if (file?.language && depth !== "none") {
+        const lines = file.whole ?? file.changes;
+        const before = old || line.kind === "del";
+        let revision = this.revisions.get(before);
+        if (revision?.lines !== lines) {
+          revision = new RevisionColors(lines, before);
+          this.revisions.set(before, revision);
+          revision.advance(file.language, depth);
+        }
+        while (!revision.colors.has(line) && !revision.done) {
+          this.syntaxUntil ||= performance.now() + 6;
+          if (performance.now() >= this.syntaxUntil) {
+            this.kit.render();
+            return this.wrapCode(line, old, width);
+          }
+          revision.advance(file.language, depth);
+        }
+        body = revision.colors.get(line);
+      }
+      rows = this.wrapCode(line, old, width, body);
       kept.set(key, rows);
     }
     return rows;
   }
 
-  private wrapCode(line: DiffLine, old: boolean, width: number): string[] {
+  private wrapCode(line: DiffLine, old: boolean, width: number, code?: string): string[] {
     const { depth } = this.kit.theme();
     const number = String((old ? line.oldLineNumber : undefined) ?? line.lineNumber ?? "");
     const sign = line.kind === "add" ? "+" : line.kind === "del" ? "−" : " ";
     const style = line.kind === "add" ? { green: true } : line.kind === "del" ? { red: true } : {};
     const cut = line.text.length > LINE_MAX;
-    const text = sanitizeUntrusted(line.text.slice(0, LINE_MAX)).replace(/\t/g, "    ");
-    const language = this.current?.language;
-    const code = depth !== "none" && language ? highlightCode(text, language, depth)[0] : undefined;
-    const body = code ?? styleText(text, style, depth);
+    const body = code ?? styleText(sourceText(line), style, depth);
     const numberStyle = line.kind === "context" ? { dim: true } : style;
     const rows = wrapText(body, Math.max(8, width - 8)).map((chunk, i) => {
       const gutter = styleText((i === 0 ? number : "").padStart(5), numberStyle, depth);
@@ -698,6 +771,12 @@ export class DiffReview {
       rect,
       z: 2,
       paint: (b, r) => {
+        if (this.palette !== paletteName()) {
+          this.palette = paletteName();
+          this.revisions.clear();
+          this.code = new WeakMap();
+        }
+        this.syntaxUntil = 0;
         f.cursor = undefined;
         f.region(r, "review");
         this.kit.frame(b, r, t.frame);

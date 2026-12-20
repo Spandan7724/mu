@@ -147,39 +147,39 @@ export function highlightCode(
   language: string | undefined,
   depth: ColorDepth,
 ): string[] {
+  return highlightCodePart(code, language, depth).lines;
+}
+
+// A part may stand alone only when the final mode is the language root. If the
+// parser stops reporting its mode, keep the source together.
+export function highlightCodePart(
+  code: string,
+  language: string | undefined,
+  depth: ColorDepth,
+): { lines: string[]; closed: boolean } {
   const normalized = language?.trim().toLowerCase();
-  if (depth === "none" || !normalized || !hljs.getLanguage(normalized))
-    return fallback(code, depth);
+  const root = depth !== "none" && normalized && hljs.getLanguage(normalized);
+  if (!normalized || !root) return { lines: fallback(code, depth), closed: true };
   try {
-    const html = hljs.highlight(code, {
-      language: normalized,
-      ignoreIllegals: true,
-    }).value;
-    return renderHighlightedHtml(html, normalized, depth);
+    const result = hljs.highlight(code, { language: normalized, ignoreIllegals: true });
+    return {
+      lines: renderHighlightedHtml(result.value, normalized, depth),
+      closed: result._top === root,
+    };
   } catch {
-    return fallback(code, depth);
+    return { lines: fallback(code, depth), closed: false };
   }
 }
 
 // Identical colours on both sides of a cut don't prove that the parser left a scope.
-// Include the newline so that line comments end. If the parser stops reporting its
-// final mode, fail closed and keep highlighting the uncut source.
+// Include the newline so that line comments end.
 function canSplit(head: string, tail: string, language: string | undefined): boolean {
-  const normalized = language?.trim().toLowerCase();
-  if (!normalized) return true;
-  const root = hljs.getLanguage(normalized);
-  if (!root) return true;
-  try {
-    const prefix = hljs.highlight(`${head}\n`, { language: normalized, ignoreIllegals: true });
-    if (prefix._top !== root) return false;
-    const before = renderHighlightedHtml(prefix.value, normalized, "truecolor");
-    before.pop();
-    const apart = before.concat(highlightCode(tail, normalized, "truecolor"));
-    const whole = highlightCode(`${head}\n${tail}`, normalized, "truecolor");
-    return whole.every((line, index) => line === apart[index]);
-  } catch {
-    return false;
-  }
+  const prefix = highlightCodePart(`${head}\n`, language, "truecolor");
+  if (!prefix.closed) return false;
+  prefix.lines.pop();
+  const apart = prefix.lines.concat(highlightCode(tail, language, "truecolor"));
+  const whole = highlightCode(`${head}\n${tail}`, language, "truecolor");
+  return whole.every((line, index) => line === apart[index]);
 }
 
 const PART_LINES = 40;
