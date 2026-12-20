@@ -685,7 +685,7 @@ describe("diff rendering", () => {
         "+extra",
       ]),
     ).toEqual([
-      { kind: "context", lineNumber: 4, text: "same" },
+      { kind: "context", lineNumber: 4, oldLineNumber: 4, text: "same" },
       { kind: "del", lineNumber: 5, text: "old" },
       { kind: "add", lineNumber: 5, text: "new" },
       { kind: "add", lineNumber: 6, text: "extra" },

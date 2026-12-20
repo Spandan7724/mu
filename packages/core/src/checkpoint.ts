@@ -13,6 +13,13 @@ export interface CheckpointDiffFile {
   approximate?: boolean;
 }
 
+export interface CheckpointDiffOptions {
+  // Only these resources; the cost may then follow them rather than all state.
+  resources?: string[];
+  // Unchanged lines kept around each change; a provider may ignore it.
+  context?: number;
+}
+
 export interface CheckpointProvider {
   // "declared": only resources that tools name in changedResources can be
   // recorded, so the Agent captures each one just before the first call that
@@ -37,7 +44,11 @@ export interface CheckpointProvider {
   // Undo uses this to preserve unrelated state changed after a turn.
   restoreResources?(ref: string, resources: string[]): Promise<void>;
   // Difference between two references (or from a reference to now).
-  diff(fromRef: string, toRef?: string): Promise<CheckpointDiffFile[]>;
+  diff(
+    fromRef: string,
+    toRef?: string,
+    options?: CheckpointDiffOptions,
+  ): Promise<CheckpointDiffFile[]>;
 }
 
 // Pairs conversation rewind with state restore. Undo is only trustworthy when

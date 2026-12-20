@@ -1386,6 +1386,7 @@ export async function runInteractive(
       .sessionDiff()
       .then((files) => {
         app.setChangedFiles(files);
+        surface.refreshReview(files);
         paint();
       })
       .catch(() => {});
@@ -2258,47 +2259,26 @@ export async function runInteractive(
         onBack: () => app.openCommandMenu(),
       });
     } else if (data?.kind === "diff" && surface) {
-      // Fullscreen lists the changed files; choosing one shows its diff.
-      const added = data.files.reduce((sum, file) => sum + file.added, 0);
-      const removed = data.files.reduce((sum, file) => sum + file.removed, 0);
+      // Fullscreen reviews the changes in a window, and sends messages about them.
       app.setChangedFiles(data.files);
-      app.openPicker({
-        title: `changes · ${data.files.length} file${data.files.length === 1 ? "" : "s"} +${added} −${removed}`,
-        items: data.files.map((file) => ({
-          label: file.path,
-          description: `+${file.added} −${file.removed}`,
-          value: file.path,
-        })),
-        filterable: data.files.length > 8,
-        // Del twice puts that file back as it was before this session.
-        deleteLabel: "revert file",
-        onDelete: (path) => {
-          void (async () => {
-            const problem = await agent
-              .revertFile(path)
-              .catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
-            commitLines(
-              [problem ? `  could not revert ${path}: ${problem}` : `  reverted ${path}`],
-              source,
-            );
+      surface.openReview(
+        {
+          session: agent.sessionId,
+          files: (scope) => (scope === "session" ? agent.sessionDiff() : agent.lastTurnDiff()),
+          whole: (path, scope) => agent.changedFile(path, scope),
+          lastPrompt: () => agent.forkPoints()[0]?.prompt,
+          revert: async (path) => {
+            const problem = await agent.revertFile(path);
+            if (problem) return problem;
+            commitLines([`  reverted ${path}`], "main");
             refreshChanges();
-            if (!problem && data.files.length > 1) await runCommand("/diff");
-            paint();
-          })();
+            return undefined;
+          },
+          send: (text) => app.sendMessage(text),
+          busy: () => agent.isRunning,
         },
-        onChoose: (path) => {
-          const file = data.files.find((candidate) => candidate.path === path);
-          if (!file) return;
-          const one: DiffCommandData = { kind: "diff", files: [file] };
-          // The diff reads in a window; esc goes back to the list.
-          surface.openInfo({
-            title: `${file.path}  +${file.added} −${file.removed}`,
-            render: (width) => renderDiffCommand(one, width, depth),
-            keys: "↑↓ pgup pgdn scroll · esc back",
-            onClose: () => void runCommand("/diff"),
-          });
-        },
-      });
+        data.files,
+      );
     } else if (data?.kind === "diff") {
       const render = (width: number) => renderDiffCommand(data, width, depth);
       commitLines(render(terminal.columns), source, render);

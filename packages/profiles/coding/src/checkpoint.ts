@@ -18,7 +18,7 @@ import {
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve } from "node:path";
-import type { CheckpointDiffFile, CheckpointProvider } from "@mu-agent/core";
+import type { CheckpointDiffFile, CheckpointDiffOptions, CheckpointProvider } from "@mu-agent/core";
 
 export interface ShadowCheckpointOptions {
   root: string;
@@ -106,6 +106,16 @@ function parseNumstat(output: string): CheckpointDiffFile[] {
     });
   }
   return files;
+}
+
+// One patch per file, each as `git diff -- <path>` prints it. Lines of content start with a
+// space, a sign or a backslash, so only a header can open with "diff --git".
+function splitPatch(output: string): string[][] {
+  if (output.length === 0) return [];
+  return output
+    .replace(/\n$/, "")
+    .split("\ndiff --git ")
+    .map((patch, index) => [...`${index > 0 ? "diff --git " : ""}${patch}`.split("\n"), ""]);
 }
 
 const PARTIAL_SUFFIX = "changes made by shell commands or subagents cannot";
@@ -901,11 +911,19 @@ export class ShadowCheckpointProvider implements CheckpointProvider {
     });
   }
 
-  async diff(fromRef: string, toRef?: string): Promise<CheckpointDiffFile[]> {
+  async diff(
+    fromRef: string,
+    toRef?: string,
+    options: CheckpointDiffOptions = {},
+  ): Promise<CheckpointDiffFile[]> {
+    const { resources, context = 3 } = options;
+    if (resources?.length === 0) return [];
     return this.locked(async () => {
       await this.ensure();
       await this.requireCheckpoints(fromRef, ...(toRef ? [toRef] : []));
       let target = toRef;
+      // The current state of named resources alone: no walk of the workspace.
+      if (!target && resources) target = await this.buildTree(fromRef, resources);
       if (!target && this.coverage === "declared") {
         const head = await this.head();
         target = await this.buildTree(
@@ -915,26 +933,49 @@ export class ShadowCheckpointProvider implements CheckpointProvider {
         if (!target) throw new Error("Could not record the current state for the diff.");
       }
       if (!target) await this.stage();
-      const args = target
-        ? ["diff", "--no-renames", "--numstat", "-z", fromRef, target]
-        : ["diff", "--no-renames", "--cached", "--numstat", "-z", fromRef];
-      const result = await this.git(...args);
-      if (result.exitCode !== 0) {
-        throw new Error(`Could not calculate checkpoint diff: ${result.stderr.trim()}`);
+      const compared = target ? [fromRef, target] : ["--cached", fromRef];
+      const patch = (paths: string[]) =>
+        this.git(
+          "diff",
+          "--no-renames",
+          `--unified=${context}`,
+          ...compared,
+          "--",
+          ...paths.map((path) => `:(literal)${path}`),
+        );
+      const [counts, whole] = await Promise.all([
+        this.git(
+          "diff",
+          "--no-renames",
+          "--numstat",
+          "-z",
+          ...compared,
+          "--",
+          ...(resources ?? []).map((path) => `:(literal)${path}`),
+        ),
+        patch(resources ?? []),
+      ]);
+      if (counts.exitCode !== 0) {
+        throw new Error(`Could not calculate checkpoint diff: ${counts.stderr.trim()}`);
       }
-      const files = parseNumstat(result.stdout);
-
+      const files = parseNumstat(counts.stdout);
+      const patches = whole.exitCode === 0 ? splitPatch(whole.stdout) : [];
+      if (patches.length === files.length) {
+        files.forEach((file, index) => {
+          file.hunks = patches[index] ?? [];
+        });
+        return files;
+      }
+      // A file that became a link (or the reverse) takes two patches, so they no longer
+      // pair up by position.
       for (const file of files) {
-        const patchArgs = target
-          ? ["diff", "--no-renames", "--unified=3", fromRef, target, "--", file.path]
-          : ["diff", "--no-renames", "--cached", "--unified=3", fromRef, "--", file.path];
-        const patch = await this.git(...patchArgs);
-        if (patch.exitCode !== 0) {
+        const own = await patch([file.path]);
+        if (own.exitCode !== 0) {
           throw new Error(
-            `Could not calculate checkpoint patch for ${file.path}: ${patch.stderr.trim()}`,
+            `Could not calculate checkpoint patch for ${file.path}: ${own.stderr.trim()}`,
           );
         }
-        file.hunks = patch.stdout.split("\n");
+        file.hunks = own.stdout.split("\n");
       }
       return files;
     });

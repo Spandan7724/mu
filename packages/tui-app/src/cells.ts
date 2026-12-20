@@ -11,6 +11,7 @@ import {
   truncateToWidth,
   wrapText,
 } from "@mu-agent/tui";
+import { parseReview, type ReviewPart } from "./review-message.ts";
 import {
   AGENT_INDENT,
   AGENT_LABEL,
@@ -73,6 +74,8 @@ export function userCell(
   options: UserCellOptions = {},
 ): string[] {
   const { note, queued } = options;
+  const review = parseReview(text);
+  if (review) return reviewCell(review, ctx, options);
   const suffix = note ? ` ${GLYPHS.separator} ${note}` : "";
   const safe = sanitizeUntrusted(text);
   // Styled per line: wrapping carries a style across breaks but not across newlines.
@@ -96,6 +99,53 @@ export function userCell(
   return wrapText(content, span - 2).map(
     (line) => MARGIN + userBand(` ${line}`, span - 1 - stringWidth(line), ctx.depth),
   );
+}
+
+// Lines of a patch a message about a diff shows before it is cut.
+const REVIEW_PATCH_ROWS = 8;
+
+// Messages sent from /diff: for each, where and what the lines are, then the words.
+// A whole file's diff stays out of the conversation; its name and counts stand for it.
+function reviewCell(
+  parts: readonly ReviewPart[],
+  ctx: RenderContext,
+  options: UserCellOptions,
+): string[] {
+  const { depth } = ctx;
+  if (options.queued) {
+    const words = parts.map((part) => `${part.text} (${part.where})`).join("\n");
+    return userCell(words, ctx, options);
+  }
+  return parts.flatMap((part, index) => {
+    const count = (sign: string) => part.patch.filter((line) => line.startsWith(sign)).length;
+    const whole = / \(whole file\)$/.exec(part.where);
+    const place = styleText(
+      sanitizeUntrusted(whole ? part.where.slice(0, whole.index) : part.where),
+      { path: true },
+      depth,
+    );
+    const counts = `${styleText(`+${count("+")}`, { green: true }, depth)} ${styleText(`−${count("-")}`, { red: true }, depth)}`;
+    const head = whole ? `${place} ${dim("whole file", depth)}  ${counts}` : place;
+    const patch = whole ? [] : part.patch;
+    const rows = patch.slice(0, REVIEW_PATCH_ROWS).flatMap((line) => {
+      const sign = line[0] === "-" ? "−" : (line[0] ?? " ");
+      const style: Style = sign === "+" ? { green: true } : sign === "−" ? { red: true } : {};
+      const code = sanitizeUntrusted(line.slice(1)).replace(/\t/g, "    ");
+      return wrapText(code, body(ctx) - 4).map(
+        (chunk, i) => `${MARGIN}${styleText(`${i === 0 ? sign : " "} ${chunk}`, style, depth)}`,
+      );
+    });
+    const left = patch.length - REVIEW_PATCH_ROWS;
+    if (left > 0)
+      rows.push(`${MARGIN}${dim(`  … ${left} more line${left === 1 ? "" : "s"}`, depth)}`);
+    const last = index === parts.length - 1;
+    return [
+      ...(index > 0 ? [""] : []),
+      `${MARGIN}${head}`,
+      ...rows,
+      ...userCell(part.text, ctx, last && options.note ? { note: options.note } : {}),
+    ];
+  });
 }
 
 // mu  agent text, hanging indent under the label
@@ -738,7 +788,10 @@ export function checkpointCell(options: CheckpointCellOptions, ctx: RenderContex
 export interface DiffLine {
   // "gap" marks unchanged lines skipped between two hunks.
   kind: "add" | "del" | "context" | "gap";
+  // A removed line's number is the old file's; any other line's, the new file's.
   lineNumber?: number;
+  // A context line's number in the old file.
+  oldLineNumber?: number;
   text: string;
 }
 
@@ -776,8 +829,12 @@ export function diffLinesFromHunks(hunks: string[]): DiffLine[] {
       continue;
     }
     if (raw.startsWith(" ")) {
-      lines.push({ kind: "context", lineNumber: newLine++, text: raw.slice(1) });
-      oldLine++;
+      lines.push({
+        kind: "context",
+        lineNumber: newLine++,
+        oldLineNumber: oldLine++,
+        text: raw.slice(1),
+      });
     }
   }
   return lines;

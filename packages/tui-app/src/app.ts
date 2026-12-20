@@ -220,8 +220,6 @@ export interface PickerRequest {
   items: SelectItem[];
   onChoose: (value: string) => void;
   onDelete?: (value: string) => void;
-  // What delete does here, for the key hint ("delete" when unset).
-  deleteLabel?: string;
   onBack?: () => void;
   // Tab: another view of the same list (/resume: this folder or every folder).
   onTab?: () => void;
@@ -1887,11 +1885,7 @@ export class App {
           "↑↓ select",
           this.picker.onToggle ? "space toggle" : "enter choose",
           ...(this.picker.onDelete
-            ? [
-                this.pickerDeleteValue
-                  ? "del again confirm"
-                  : `del ${this.picker.deleteLabel ?? "delete"}`,
-              ]
+            ? [this.pickerDeleteValue ? "del again confirm" : "del delete"]
             : []),
           ...(this.picker.onTab && this.picker.tabLabel ? [`tab ${this.picker.tabLabel}`] : []),
           ...(this.picker.onBack ? ["← back"] : []),
@@ -2905,7 +2899,7 @@ export class App {
             ? ` ${GLYPHS.separator} ${this.pickerQuery}`
             : "";
         const remove = this.picker.onDelete
-          ? ` ${GLYPHS.separator} ${this.pickerDeleteValue ? "del again confirm" : `del ${this.picker.deleteLabel ?? "delete"}`}`
+          ? ` ${GLYPHS.separator} ${this.pickerDeleteValue ? "del again confirm" : "del delete"}`
           : "";
         const back = this.picker.onBack ? ` ${GLYPHS.separator} ← back` : "";
         const tab =
@@ -4262,6 +4256,33 @@ export class App {
     this.transcriptCache = undefined;
   }
 
+  // Sends text to the main conversation as Enter in its composer does: at once, or
+  // queued while a run is going. False when it was not taken.
+  sendMessage(text: string): boolean {
+    if (this.activeSource === "side") this.toggleSideConversation();
+    return this.deliver(text);
+  }
+
+  private deliver(text: string, content?: UserContent[]): boolean {
+    const { onFollowUp, onSteer } = this.options.callbacks;
+    const kind = !this.running
+      ? undefined
+      : onFollowUp
+        ? "follow-up"
+        : onSteer
+          ? "steer"
+          : undefined;
+    const accepted =
+      kind === "follow-up"
+        ? onFollowUp?.(text, content)
+        : kind === "steer"
+          ? onSteer?.(text, content)
+          : this.submitUser(text, content);
+    if (accepted === false) return false;
+    if (this.running) this.pendingInputs.push({ kind: kind ?? "steer", text });
+    return true;
+  }
+
   private submitUser(text: string, content?: UserContent[]): boolean | undefined {
     const pending: TranscriptItem = { kind: "user", text, pending: true };
     this.pushTranscript(pending);
@@ -4951,24 +4972,7 @@ export class App {
         } else if (text.startsWith("/")) {
           if (!this.handleLocalCommand(text)) this.options.callbacks.onCommand?.(text);
         } else {
-          const content = this.contentWithImages(text);
-          const { onFollowUp, onSteer } = this.options.callbacks;
-          const kind = !this.running
-            ? undefined
-            : onFollowUp
-              ? "follow-up"
-              : onSteer
-                ? "steer"
-                : undefined;
-          const accepted =
-            kind === "follow-up"
-              ? onFollowUp?.(text, content)
-              : kind === "steer"
-                ? onSteer?.(text, content)
-                : this.submitUser(text, content);
-          if (this.running && accepted !== false) {
-            this.pendingInputs.push({ kind: kind ?? "steer", text });
-          }
+          this.deliver(text, this.contentWithImages(text));
         }
         return;
       }

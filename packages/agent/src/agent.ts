@@ -270,6 +270,9 @@ export interface ChildControl {
   stop: () => void;
 }
 
+// More unchanged lines than a file has: its diff then holds all of them.
+const WHOLE_FILE_CONTEXT = 1_000_000_000;
+
 function userInput(input: string | UserContent[]): UserMessage {
   return typeof input === "string"
     ? userMessage(input)
@@ -1785,6 +1788,53 @@ export class Agent {
       files.push(...(await provider.diff(from, to)).filter((file) => paths.has(file.path)));
     }
     return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  }
+
+  // What changed since the newest prompt: the one running now, or the last that ran.
+  async lastTurnDiff(): Promise<CheckpointDiffFile[]> {
+    const provider = this.options.checkpointProvider;
+    const span = this.lastTurnSpan();
+    return provider && span ? provider.diff(span.from, span.to) : [];
+  }
+
+  private lastTurnSpan(): { from: string; to?: string } | undefined {
+    if (this.pendingCheckpoint) return { from: this.pendingCheckpoint.beforeRef };
+    const last = this.checkpoints.last();
+    if (!last) return undefined;
+    // Declared coverage knows the turn's own changes only up to its end.
+    return this.options.checkpointProvider?.coverage === "declared"
+      ? { from: last.beforeRef, to: last.afterRef }
+      : { from: last.beforeRef };
+  }
+
+  // One changed file's diff with every unchanged line kept, so the file reads whole.
+  async changedFile(
+    path: string,
+    since: "session" | "last-turn" = "session",
+  ): Promise<CheckpointDiffFile | undefined> {
+    const provider = this.options.checkpointProvider;
+    const first = this.checkpoints.first();
+    if (!provider) return undefined;
+    let span = since === "last-turn" ? this.lastTurnSpan() : undefined;
+    if (since === "session" && first) {
+      span = { from: first.beforeRef };
+      if (provider.coverage === "declared") {
+        const own: CheckpointEntry[] = [];
+        for (const step of this.checkpoints.all()) {
+          const files = await provider.diff(step.beforeRef, step.afterRef, { resources: [path] });
+          if (files.some((file) => file.path === path)) own.push(step);
+        }
+        const [begin, end] = [own[0], own.at(-1)];
+        if (!begin || !end) return undefined;
+        span = { from: begin.beforeRef, to: end.afterRef };
+      }
+    }
+    if (!span) return undefined;
+    const files = await provider.diff(span.from, span.to, {
+      resources: [path],
+      context: WHOLE_FILE_CONTEXT,
+    });
+    return files.find((file) => file.path === path);
   }
 
   // Puts one changed file back as it was before this session first changed it, leaving
