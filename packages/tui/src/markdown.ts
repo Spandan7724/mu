@@ -1,72 +1,15 @@
 import { sanitizeUntrusted } from "./sanitize.ts";
-import {
-  type ColorDepth,
-  GLYPHS,
-  INDENT,
-  isLightBackground,
-  mix,
-  paletteName,
-  RESET,
-  type RGB,
-  type Style,
-  styleText,
-  terminalBackground,
-} from "./style.ts";
+import { type ColorDepth, GLYPHS, INDENT, paletteName, type Style, styleText } from "./style.ts";
 import { growingCodeParts, highlightCode } from "./syntax-highlight.ts";
 import { stringWidth } from "./width.ts";
 import { softWrapMarksOn, withoutSoftWrapMarks, wrapLine } from "./wrap.ts";
 
-// Rich blocks: a view that owns every cell (the fullscreen surface) gives code blocks
-// a panel of their own and quotes a bar. Inline output keeps the plain forms, which
-// survive the terminal's own scrollback, copy and reflow.
+// Rich blocks: a view that owns every cell (the fullscreen surface) gives quotes a bar
+// and keeps a streaming table's columns still. Inline output keeps the plain forms,
+// which survive the terminal's own scrollback, copy and reflow.
 let rich = false;
 export function setRichMarkdown(on: boolean): void {
   rich = on;
-}
-
-// A panel one step off the terminal's background, or undefined where background
-// colours are unavailable.
-function panelOpen(depth: ColorDepth): string | undefined {
-  if (depth !== "truecolor" && depth !== "ansi256") return undefined;
-  const background: RGB = terminalBackground() ?? [20, 20, 24];
-  const light = isLightBackground(background);
-  const rgb = mix(background, light ? [0, 0, 0] : [255, 255, 255], light ? 0.045 : 0.055);
-  if (depth === "truecolor") return `\u001b[48;2;${rgb.join(";")}m`;
-  const grey =
-    232 + Math.max(0, Math.min(23, Math.round(((rgb[0] + rgb[1] + rgb[2]) / 3 - 8) / 10)));
-  return `\u001b[48;5;${grey}m`;
-}
-
-// Rows on a panel `width` wide, one cell of padding each side; the fill is erased in the
-// panel colour so copying a row takes only its text.
-function onPanel(rows: string[], width: number, open: string): string[] {
-  return rows.map((row) => {
-    const fill = Math.max(0, width - 1 - stringWidth(row));
-    return `${open} ${row.replaceAll(RESET, RESET + open)}${fill > 0 ? `\u001b[${fill}X` : ""}${RESET}`;
-  });
-}
-
-function codeRows(
-  code: string,
-  language: string | undefined,
-  width: number,
-  depth: ColorDepth,
-): string[] {
-  const open = rich ? panelOpen(depth) : undefined;
-  const rows = highlightCode(code, language, depth).flatMap((line) =>
-    rich
-      ? wrapLine(line, Math.max(1, width - 2)).map(withoutSoftWrapMarks)
-      : wrapLine(line, Math.max(1, width - 2)),
-  );
-  return open ? onPanel(rows, width, open) : rows.map((row) => INDENT + row);
-}
-
-// The rows over and under a rich block: its language, or a blank row, and a blank row.
-function panelEdges(language: string | undefined, width: number, depth: ColorDepth) {
-  const open = rich ? panelOpen(depth) : undefined;
-  if (!open) return { top: [], bottom: [] };
-  const label = language ? styleText(language, { dim: true, italic: true }, depth) : "";
-  return { top: onPanel([label], width, open), bottom: onPanel([""], width, open) };
 }
 
 interface InlineMatch {
@@ -504,7 +447,7 @@ function memoBlock(
   depth: ColorDepth,
   render: () => string[],
 ): readonly string[] {
-  const marks = `${softWrapMarksOn() ? "m" : ""}${rich ? `r${terminalBackground()?.join(",") ?? ""}` : ""}`;
+  const marks = `${softWrapMarksOn() ? "m" : ""}${rich ? "r" : ""}`;
   const key = `${kind}\u0000${width}\u0000${depth}\u0000${paletteName()}${marks}\u0000${source}`;
   const cached = blockMemo.get(key);
   if (cached) return cached;
@@ -549,8 +492,7 @@ export function renderMarkdown(
     if (fence) {
       const marker = fence[1] ?? "```";
       const language = fence[2]?.trim();
-      if (language && !rich)
-        out.push(styleText(language, { codeAccent: true, italic: true }, depth));
+      if (language) out.push(styleText(language, { codeAccent: true, italic: true }, depth));
       index++;
       const codeLines: string[] = [];
       while (
@@ -564,15 +506,14 @@ export function renderMarkdown(
       // An unclosed fence is still being written.
       const parts =
         depth === "none" || index < source.length ? [code] : growingCodeParts(code, language);
-      const { top, bottom } = panelEdges(language, width, depth);
-      out.push(...top);
       for (const part of parts)
         out.push(
           ...memoBlock(`code:${language ?? ""}`, part, width, depth, () =>
-            codeRows(part, language, width, depth),
+            highlightCode(part, language, depth).flatMap((line) =>
+              wrapLine(line, Math.max(1, width - 2)).map((row) => INDENT + row),
+            ),
           ),
         );
-      out.push(...bottom);
       if (index < source.length) index++;
       continue;
     }

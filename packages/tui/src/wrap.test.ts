@@ -482,17 +482,14 @@ describe("rich Markdown blocks (fullscreen)", () => {
     }
   });
 
-  test("code sits on a panel with its language; a quote has a bar; inline is unchanged", () => {
-    const text = "> quoted words\n\n```c\nint x;\n```";
+  test("a quote has a bar; code has no background and looks as it does inline", () => {
+    const text = "> quoted words\n\n```c\nint x;\n```\n\n```\n╭─╮\n╰─╯\n```";
     const plain = renderMarkdown(text, 40, "truecolor");
     setRichMarkdown(true);
     try {
       const rich = renderMarkdown(text, 40, "truecolor");
-      const code = rich.filter((row) => row.includes("\u001b[48;2;"));
-      // Language row, the code, a padding row; each filled to the panel's width.
-      expect(code.map((row) => stripAnsi(row).trim())).toEqual(["c", "int x;", ""]);
-      const erases = (row: string) => row.includes("X\u001b") || row.endsWith("X");
-      expect(code.every((row) => row.includes("\u001b[") && erases(row))).toBe(true);
+      expect(rich.join("\n")).not.toContain("\u001b[48;");
+      expect(rich.slice(1)).toEqual(plain.slice(1));
       expect(stripAnsi(rich[0] ?? "")).toBe("▎ quoted words");
     } finally {
       setRichMarkdown(false);

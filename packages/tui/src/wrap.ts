@@ -228,7 +228,8 @@ function wrapPlain(line: string, width: number, indent: string, breaks: boolean[
 
   const flush = () => {
     // A space that sits exactly at the break is consumed by the break.
-    let consumed = false;
+    // A coloured one stays on the row, which still ends in a space rather than mid-word.
+    let consumed = current[current.length - 1]?.text === " ";
     while (
       current.length > 0 &&
       current[current.length - 1]?.text === " " &&
@@ -266,9 +267,9 @@ function wrapPlain(line: string, width: number, indent: string, breaks: boolean[
         if (currentWidth + w > usable) flush();
       } else {
         flush();
+        if (token.text === " ") breaks[breaks.length - 1] = true;
         if (space) {
           // The break takes the space: the next row starts with the next word.
-          breaks[breaks.length - 1] = true;
           wordStart = 0;
           continue;
         }
