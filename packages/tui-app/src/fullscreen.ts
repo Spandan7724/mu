@@ -376,6 +376,7 @@ export class FullscreenSurface {
   private versions = new WeakMap<readonly string[], number>();
   private nextVersion = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private finished = false;
   private started = false;
   private state: FullscreenFrame | undefined;
   private paneRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
@@ -547,6 +548,7 @@ export class FullscreenSurface {
   // Leaves the alternate screen; `after` (the resume hint) lands on the main screen.
   finish(after = ""): void {
     this.cancel();
+    this.finished = true;
     this.settleWelcome();
     if (this.images) {
       if (this.started) this.terminal.write(this.images.release());
@@ -576,6 +578,8 @@ export class FullscreenSurface {
     const height = this.terminal.rows;
     // The pane leaves the last column to the scrollbar.
     app.setSize(Math.max(20, width - 1), height);
+    // A notice's timer can fire after the exit; painting would take the terminal back.
+    if (this.finished) return;
     if (!this.started) {
       this.started = true;
       this.screen.start();
@@ -677,6 +681,7 @@ export class FullscreenSurface {
     if (this.review?.visible) this.review.draw(f, { x: 0, y: 0, width, height: height - 1 });
     if (this.info) this.drawInfo(f, this.info);
     if (s.approval) this.drawApproval(f, s.approval.rows);
+    this.drawJump(f, s);
     this.drawBadge(f);
   }
 
@@ -887,6 +892,8 @@ export class FullscreenSurface {
       this.resetFind();
     } else if (k.ctrl && k.name === "f") {
       this.closeFind();
+    } else if (k.ctrl && k.name === "end") {
+      return this.toLatest();
     }
     this.requestRender();
     return true;
@@ -2153,16 +2160,39 @@ export class FullscreenSurface {
     });
   }
 
-  private drawBadge(f: Frame): void {
-    const notice = this.notice && this.notice.until > Date.now() ? this.notice.text : undefined;
-    const s = this.state;
+  // The way back to the latest output, on screen while the conversation is scrolled up.
+  private drawJump(f: Frame, s: FullscreenFrame): void {
     // Measuring more history or rewrapping old text is not new output.
-    const items = s?.transcript.ids.length ?? 0;
-    const live = s?.live.length ?? 0;
-    if (s?.welcome || this.view.atBottom) this.leftAt = undefined;
-    else this.leftAt ??= { items, live };
-    const fresh = this.leftAt && (items > this.leftAt.items || live > this.leftAt.live);
-    const text = notice ?? (fresh && !this.review?.visible ? "new output ↓ · ctrl+end" : undefined);
+    const items = s.transcript.ids.length;
+    const live = s.live.length;
+    if (s.welcome || this.view.atBottom) {
+      this.leftAt = undefined;
+      return;
+    }
+    this.leftAt ??= { items, live };
+    const covered = s.side || s.menu || s.prompt || s.tasks || s.window || s.approval || this.info;
+    if (covered || this.review?.visible || this.paneRect.height < 2) return;
+    const fresh = items > this.leftAt.items || live > this.leftAt.live;
+    const label = ` ${fresh ? "new output" : "jump to latest"} ↓ · ctrl+end `;
+    const width = Math.min(stringWidth(label), this.paneRect.width);
+    const rect = {
+      x: Math.floor((this.paneRect.width - width) / 2),
+      y: this.paneRect.height - 1,
+      width,
+      height: 1,
+    };
+    f.float({
+      rect,
+      z: 0,
+      paint: (b, r) => {
+        f.region(r, "latest");
+        b.text(r.x, r.y, label, this.screen.style(this.theme.badge));
+      },
+    });
+  }
+
+  private drawBadge(f: Frame): void {
+    const text = this.notice && this.notice.until > Date.now() ? this.notice.text : undefined;
     if (!text || this.paneRect.height < 2) return;
     const badge = ` ${text} `;
     const w = stringWidth(badge);
@@ -2269,11 +2299,7 @@ export class FullscreenSurface {
     }
     if (k.name === "pageup" && composing) return this.scrollPane(-(this.paneRect.height - 2));
     if (k.name === "pagedown" && composing) return this.scrollPane(this.paneRect.height - 2);
-    if (k.ctrl && k.name === "end" && composing) {
-      this.view.scrollToBottom();
-      this.requestRender();
-      return true;
-    }
+    if (k.ctrl && k.name === "end" && composing) return this.toLatest();
     if (k.ctrl && k.name === "home" && composing) {
       this.view.scrollToTop();
       this.requestRender();
@@ -2328,6 +2354,12 @@ export class FullscreenSurface {
       const id = t.ids[target];
       if (id) this.view.scrollTo(id);
     }
+    this.requestRender();
+    return true;
+  }
+
+  private toLatest(): boolean {
+    this.view.scrollToBottom();
     this.requestRender();
     return true;
   }
@@ -2405,6 +2437,11 @@ export class FullscreenSurface {
         if (draft) this.pressDraft(draft, x, y, count);
         else this.review?.mouse(event, x, y);
         return true;
+      }
+      if (hit === "latest") {
+        // A second press here is on the conversation now, not a double-click.
+        this.pressedAt = undefined;
+        return this.toLatest();
       }
       if ((event.ctrl || event.alt) && this.openLinkAt(hit, x, y)) return true;
       const session = hit

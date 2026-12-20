@@ -313,7 +313,7 @@ describe("fullscreen surface", () => {
     expect(screen.styleAt(x, y)).not.toEqual(screen.styleAt(x - 1, y));
   });
 
-  test("the wheel scrolls back; the badge appears only when new output arrives", () => {
+  test("scrolled up, a centered prompt leads back and says when new output arrives", () => {
     const { app, show, send } = setup();
     converse(app, 30);
     expect(show().join("\n")).toContain("question 29");
@@ -321,7 +321,8 @@ describe("fullscreen surface", () => {
     send({ type: "scroll", direction: "up", column: 5, row: 5 });
     let lines = show();
     expect(lines.join("\n")).not.toContain("question 29");
-    expect(lines.join("\n")).not.toContain("new output");
+    const jump = lines.find((line) => line.includes("jump to latest ↓ · ctrl+end"));
+    expect(jump).toBeDefined();
     const top = lines[0];
     converse(app, 1);
     lines = show();
@@ -330,7 +331,51 @@ describe("fullscreen surface", () => {
     send({ type: "key", key: { name: "end", ctrl: true, alt: false, shift: false } });
     lines = show();
     expect(lines.join("\n")).toContain("question 0");
-    expect(lines.join("\n")).not.toContain("new output");
+    expect(lines.join("\n")).not.toContain("ctrl+end");
+  });
+
+  test("a redraw after the exit leaves the terminal alone", () => {
+    const { surface, show, written } = setup();
+    show();
+    surface.finish();
+    written.length = 0;
+    surface.renderNow();
+    expect(written).toEqual([]);
+  });
+
+  test("clicking the prompt to the latest output goes there, also during a search", () => {
+    const { app, show, send, mouse } = setup();
+    converse(app, 30);
+    show();
+    for (const find of [false, true]) {
+      if (find) send({ type: "key", key: { name: "f", ctrl: true, alt: false, shift: false } });
+      send({ type: "scroll", direction: "up", column: 5, row: 5 });
+      send({ type: "scroll", direction: "up", column: 5, row: 5 });
+      const lines = show();
+      const y = lines.findIndex((line) => line.includes("jump to latest"));
+      const x = lines[y]?.indexOf("jump to latest") ?? -1;
+      const end = x + "jump to latest ↓ · ctrl+end".length;
+      expect(Math.abs(x - (80 - end))).toBeLessThanOrEqual(2);
+      mouse("press", x + 3, y);
+      mouse("release", x + 3, y);
+      expect(show().join("\n")).toContain("question 29");
+      expect(show().join("\n")).not.toContain("jump to latest");
+    }
+  });
+
+  test("a conversation that fits has nothing to jump to; a menu hides the prompt", () => {
+    const { app, show, send } = setup();
+    converse(app, 1);
+    show();
+    send({ type: "key", key: { name: "home", ctrl: true, alt: false, shift: false } });
+    expect(show().join("\n")).not.toContain("jump to latest");
+    converse(app, 30);
+    show();
+    send({ type: "scroll", direction: "up", column: 5, row: 5 });
+    send({ type: "scroll", direction: "up", column: 5, row: 5 });
+    expect(show().join("\n")).toContain("jump to latest");
+    send({ type: "key", key: { name: "p", ctrl: true, alt: false, shift: false } });
+    expect(show().join("\n")).not.toContain("jump to latest");
   });
 
   test("/ opens the palette as a float and narrows it as you type", () => {

@@ -52,7 +52,7 @@ In [fullscreen](using-mu.md#fullscreen), you review output in the conversation.
 | Key or action | Effect |
 |---|---|
 | `Page Up`, `Page Down` | Scroll the conversation or a visible session preview |
-| `Ctrl+Home`, `Ctrl+End` | Jump to the start or follow the latest output |
+| `Ctrl+Home`, `Ctrl+End` | Jump to the start or follow the latest output. While you're scrolled up, you can also click **jump to latest** |
 | `Ctrl+Up`, `Ctrl+Down` | Jump to the previous or next prompt |
 | `Ctrl+F` | Search the conversation or the open subagent or shell window. In a shell window, `/` also starts a search |
 | `Enter` or `Up` in search | Move to an older match |
