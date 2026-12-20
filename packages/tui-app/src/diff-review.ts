@@ -262,6 +262,9 @@ export class DiffReview {
   private scopeRequest = 0;
   private scope: ReviewScope = "session";
   private files = new Map<ReviewScope, ReviewFile[]>();
+  private list: ReviewFile[] = [];
+  private filter = "";
+  private filtering = false;
   private file = 0;
   private cursor = 0;
   private anchor: number | undefined;
@@ -348,6 +351,7 @@ export class DiffReview {
     this.keepingPlace(() => {
       this.scope = scope;
       if (files) this.store(scope, files);
+      this.updateList();
     });
     this.load();
     this.kit.render();
@@ -365,8 +369,22 @@ export class DiffReview {
     }
   }
 
-  private get list(): ReviewFile[] {
-    return this.files.get(this.scope) ?? [];
+  private updateList(): void {
+    const all = this.files.get(this.scope) ?? [];
+    const query = this.filter.toLowerCase();
+    this.list = query ? all.filter((file) => file.path.toLowerCase().includes(query)) : all;
+  }
+
+  private setFilter(text: string): void {
+    this.confirmRevert = undefined;
+    const current = this.current;
+    this.filter = sanitizeUntrusted(text)
+      .replace(/[\r\n\t]/g, " ")
+      .slice(0, 512);
+    this.updateList();
+    const index = current ? this.list.indexOf(current) : -1;
+    if (index === -1) this.openFile(0);
+    else this.file = index;
   }
 
   private get current(): ReviewFile | undefined {
@@ -711,6 +729,13 @@ export class DiffReview {
         if (x + rightWidth + 1 < inner.x + inner.width)
           this.kit.ansi(b, inner.x + inner.width - rightWidth, inner.y, right);
 
+        if (this.filtering || this.filter) {
+          const totalFiles = this.files.get(this.scope)?.length ?? 0;
+          const label = `filter ${list.length}/${totalFiles}  `;
+          const query = pathTail(this.filter, Math.max(1, inner.width - label.length - 1));
+          const cursor = this.filtering ? "▏" : "";
+          b.text(inner.x, inner.y + 1, label + query + cursor, this.kit.style(t.accent));
+        }
         const area = { x: inner.x, y: inner.y + 2, width: inner.width, height: inner.height - 4 };
         this.drawKeys(b, inner.x, r.y + r.height - 2, inner.width);
         this.listRect = undefined;
@@ -722,8 +747,11 @@ export class DiffReview {
           });
         const file = this.current;
         if (!file) {
-          const words =
-            this.scope === "last-turn" ? "The last prompt changed no files." : "No changes yet.";
+          const words = this.filter
+            ? "No matching files."
+            : this.scope === "last-turn"
+              ? "The last prompt changed no files."
+              : "No changes yet.";
           b.text(area.x, area.y, words, this.kit.style(t.faint));
           return;
         }
@@ -949,6 +977,7 @@ export class DiffReview {
   }
 
   private keys(width: number): string {
+    if (this.filtering) return "↑↓ file · enter apply · ctrl+u reset · esc clear";
     const send = this.source.busy() ? "queue" : "send";
     if (this.draft) {
       const here = this.noteHere();
@@ -969,12 +998,13 @@ export class DiffReview {
       ...(this.anchor !== undefined ? [["ctrl+c copy", 8] as [string, number]] : []),
       [`${CHANGE_KEYS} change`, 7],
       ["←→ file", 8],
+      ["ctrl+f filter", 8],
       [`space ${this.wholeFile ? "unselect" : "select"} file`, 6],
       ["shift+↑↓ select lines", 2],
       [`tab ${this.scope === "session" ? "last prompt" : "whole session"}`, 5],
       [`ctrl+l ${this.split ? "one column" : "side by side"}`, 3],
       ...(this.scope === "session" ? [["del revert file", 4] as [string, number]] : []),
-      ["esc close", 10],
+      [this.filter ? "esc clear filter" : "esc close", 10],
     ];
     const line = () => hints.map(([text]) => text).join(" · ");
     while (stringWidth(line()) > width && hints.length > 2)
@@ -1057,6 +1087,8 @@ export class DiffReview {
   close(): void {
     this.editing = undefined;
     this.pendingScope = undefined;
+    this.filter = "";
+    this.filtering = false;
     this.anchor = undefined;
     this.wholeFile = false;
     this.visible = false;
@@ -1074,7 +1106,8 @@ export class DiffReview {
   key(k: Key): void {
     this.message = undefined;
     this.follow = true;
-    if (this.draft) {
+    if (this.filtering) this.filterKey(k);
+    else if (this.draft) {
       this.draftKey(k, this.draft);
       if (!this.editing && this.pendingScope) {
         const { scope, files } = this.pendingScope;
@@ -1120,10 +1153,28 @@ export class DiffReview {
     else if (k.text && !word) editor.insert(k.text);
   }
 
+  private filterKey(k: Key): void {
+    if (k.name === "escape" || (k.ctrl && k.name === "c")) {
+      this.filtering = false;
+      this.setFilter("");
+    } else if (k.name === "return" || (k.ctrl && k.name === "f")) {
+      this.filtering = false;
+    } else if (k.name === "up" || k.name === "down") {
+      const next = this.file + (k.name === "up" ? -1 : 1);
+      if (this.list[next]) this.openFile(next);
+    } else if (k.name === "backspace") this.setFilter([...this.filter].slice(0, -1).join(""));
+    else if (k.ctrl && k.name === "u") this.setFilter("");
+    else if (k.text && !k.ctrl && !k.alt) this.setFilter(this.filter + k.text);
+  }
+
   private reviewKey(k: Key): void {
     const armed = this.confirmRevert;
     this.confirmRevert = undefined;
     const about = this.wholeFile;
+    if (k.ctrl && k.name === "f") {
+      this.filtering = true;
+      return;
+    }
     if (k.name === "space" && !k.ctrl && !k.alt) {
       if (this.doc.rows.length === 0) return;
       this.wholeFile = !about;
@@ -1185,6 +1236,7 @@ export class DiffReview {
       case "escape":
         if (about) this.wholeFile = false;
         else if (this.anchor !== undefined) this.anchor = undefined;
+        else if (this.filter) this.setFilter("");
         else this.close();
         return;
       case "backspace":
@@ -1203,7 +1255,8 @@ export class DiffReview {
 
   paste(text: string): void {
     this.follow = true;
-    if (this.draft) this.draft.insert(text);
+    if (this.filtering) this.setFilter(this.filter + text);
+    else if (this.draft) this.draft.insert(text);
     else this.startDraft(text);
     this.kit.render();
   }
@@ -1221,7 +1274,10 @@ export class DiffReview {
     if (event.button !== "left" || event.action === "move" || this.draft) return;
     const press = event.action === "press";
     this.message = undefined;
-    if (press) this.confirmRevert = undefined;
+    if (press) {
+      this.confirmRevert = undefined;
+      this.filtering = false;
+    }
     if (press && contains(this.listRect, x, y)) {
       const hit = this.listRows.find((row) => row.y === y);
       if (hit) this.openFile(hit.file);

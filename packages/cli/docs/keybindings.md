@@ -80,6 +80,7 @@ In fullscreen, [`/diff`](checkpoints.md#see-what-a-session-changed) opens a wind
 
 | Key or action | Effect |
 |---|---|
+| `Ctrl+F` | Filter files by path. Use `↑` and `↓` to choose a match, `Enter` to apply, and `Esc` to clear |
 | Any text | Write a message to Mu about the marked lines |
 | `Enter` | Send the message and every message you kept, then close the window. While Mu is running, queue them |
 | `Tab` while writing | Keep the message and go to the next change |

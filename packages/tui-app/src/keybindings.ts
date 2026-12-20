@@ -173,6 +173,7 @@ export const FULLSCREEN_KEYBINDING_GROUPS: KeybindingGroup[] = [
         keys: "ctrl+↑↓ · alt+↑↓",
         description: "the previous · next change (alt where macOS takes ctrl)",
       },
+      { keys: "ctrl+f", description: "filter files by path; ↑↓ choose, enter apply, esc clear" },
       { keys: "←→", description: "the previous · next file" },
       { keys: "space", description: "select the file's whole diff (clicking its name does too)" },
       { keys: "shift+↑↓ · drag", description: "select lines; ctrl+c copies them" },

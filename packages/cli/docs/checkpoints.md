@@ -16,7 +16,9 @@ To go back further without losing the later conversation, use `/fork` instead. I
 
 `/diff` shows every file the session changed in the workspace, with a diff for each.
 
-In the inline app, `/diff` prints the changes into the conversation. In [fullscreen](using-mu.md#fullscreen), it opens a window with the changed files on the left and the selected file on the right. The window shows the whole file, with the lines the session added and removed marked in place. Changes with three or fewer unchanged lines between them count as one change.
+In the inline app, `/diff` prints the changes into the conversation. In [fullscreen](using-mu.md#fullscreen), it opens a window with the changed files on the left and the selected file on the right. The window shows the whole file with syntax highlighting for recognized languages. Green `+` and red `−` markers identify added and removed lines. Changes with three or fewer unchanged lines between them count as one change.
+
+Press `Ctrl+F` and type part of a file name or directory path to filter the list. Matching ignores case. Use `↑` and `↓` to choose a match, then press `Enter` to keep the filter and return to the code. Press `Esc` to clear the filter.
 
 Press `Tab` to switch between the whole session and the last prompt. If the last prompt undid all earlier changes, `/diff` opens on the last prompt. In a terminal at least 110 columns wide, press `Ctrl+L` to see the file before and after side by side.
 

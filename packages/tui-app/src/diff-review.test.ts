@@ -370,6 +370,67 @@ describe("the /diff window", () => {
     expect(text(show())).not.toContain("/diff");
   });
 
+  test("ctrl+f filters paths live and enter applies without sending kept notes", async () => {
+    const { open, key, type, show, submitted, reverted } = setup();
+    await open();
+    type("first");
+    key("tab");
+    key("delete");
+    key("f", { ctrl: true });
+    type("SRC/B");
+    expect(text(show())).toContain("filter 1/3  SRC/B");
+    expect(text(show())).toContain("src/b.ts  new");
+    expect(text(show())).not.toContain("a.ts");
+    key("return");
+    expect(submitted).toEqual([]);
+    key("delete");
+    expect(reverted).toEqual([]);
+    key("right");
+    type("second");
+    key("return");
+    expect(submitted[0]).toContain("src/a.ts:10");
+    expect(submitted[0]).toContain("src/b.ts:5");
+  });
+
+  test("editing and clearing a filter keeps the chosen file in either layout", async () => {
+    for (const split of [false, true]) {
+      const { open, key, send, show } = setup();
+      await open();
+      if (split) key("l", { ctrl: true });
+      key("f", { ctrl: true });
+      send({ type: "paste", text: ".tsx" });
+      expect(text(show())).toContain("No matching files.");
+      key("backspace");
+      expect(text(show())).toContain("filter 2/3  .ts");
+      key("down");
+      key("return");
+      key("escape");
+      const lines = text(show());
+      expect(lines).toContain("3 files");
+      expect(lines).toContain("src/b.ts  new");
+      expect(lines).not.toContain("filter 2/3");
+    }
+  });
+
+  test("a path filter follows scope changes and refreshes, not a new review", async () => {
+    const { open, key, type, surface, show, settle } = setup({ width: 75 });
+    await open();
+    key("f", { ctrl: true });
+    type("a.ts");
+    key("return");
+    key("tab");
+    await settle();
+    expect(text(show())).toContain("No matching files.");
+    key("tab");
+    surface.refreshReview([changed("lib/a.ts", 20, B), changed("lib/b.ts", 20, B)]);
+    expect(text(show())).toContain("filter 1/2  a.ts");
+    expect(text(show())).toContain("lib/a.ts");
+    key("escape");
+    key("escape");
+    await open();
+    expect(text(show())).toContain("3 files");
+  });
+
   test("tab shows what the last prompt changed, and back", async () => {
     const { open, show, key, settle } = setup();
     await open();
