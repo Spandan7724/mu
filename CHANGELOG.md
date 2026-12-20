@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.5.2 — 2026-12-20
+
+### Highlights
+
+- **Review changes in fullscreen with `/diff`.** Switch between the session and the last
+  prompt, filter files by path with Ctrl+F, and compare whole files side by side. Send mu
+  feedback on a change, selected lines or a whole file.
+- **Press Ctrl+P to run a slash command without losing your draft.** Commands go into
+  history, and undo, redo and fork leave your draft in place.
+- **Click Jump to latest** to return to the newest reply after scrolling up.
+
+### Fullscreen and syntax highlighting
+
+- Long code blocks highlight faster as they stream. The new palette distinguishes
+  properties and function calls, and comments are easier to read on dark backgrounds.
+  Diffs track multiline strings and comments separately on each side.
+- Fullscreen code blocks no longer have a background panel. An accent dot replaces the
+  `mu` label at the start of each reply.
+
+### Fixes
+
+- Diff actions keep their original targets even if the selection changes. You can review
+  the last prompt's changes even when the session has no net changes.
+- Copying wrapped code keeps the space between words. Narrow message boxes no longer
+  clip draft text, and clicking after a run of wrapped spaces places the cursor correctly.
+- Fullscreen no longer redraws after exit.
+
+### Layer APIs
+
+- `@mu-agent/agent`: `Agent.lastTurnDiff()` returns the last turn's changes, and
+  `Agent.changedFile()` loads a single file for review.
+- `@mu-agent/core`: `CheckpointDiffOptions` lets callers limit a diff to specific
+  `resources` and choose how many lines of `context` to include.
+- `@mu-agent/tui`: `growingCodeParts()` and `highlightCodePart()` support incremental
+  highlighting. `wrapEditorLine()` preserves draft offsets across soft wraps.
+
 ## 0.5.1 — 2026-12-18
 
 ### Fixes
