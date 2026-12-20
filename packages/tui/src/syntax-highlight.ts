@@ -1,49 +1,77 @@
 import hljs from "./highlight-js.js";
-import { type ColorDepth, type SyntaxRole, styleText } from "./style.ts";
+import { type ColorDepth, type Style, styleText } from "./style.ts";
 
-const SCOPE_ROLES: Record<string, SyntaxRole> = {
-  keyword: "keyword",
-  built_in: "type",
-  literal: "number",
-  number: "number",
-  regexp: "string",
-  string: "string",
-  comment: "comment",
-  doctag: "comment",
-  function: "function",
-  title: "function",
-  class: "type",
-  type: "type",
-  name: "keyword",
-  attr: "variable",
-  attribute: "variable",
-  property: "variable",
-  variable: "variable",
-  params: "variable",
+// Text no scope claims takes the variable colour, so a fence has one base colour.
+const BASE: Style = { syntax: "variable" };
+
+const SCOPE_STYLES: Record<string, Style> = {
+  keyword: { syntax: "keyword" },
+  name: { syntax: "keyword" },
+  "selector-tag": { syntax: "keyword" },
+  "selector-pseudo": { syntax: "keyword" },
+  bullet: { syntax: "keyword" },
+  meta: { syntax: "function" },
+  section: { syntax: "function" },
+  string: { syntax: "string" },
+  regexp: { syntax: "string" },
+  code: { syntax: "string" },
+  link: { syntax: "string" },
+  number: { syntax: "number" },
+  literal: { syntax: "number" },
+  symbol: { syntax: "number" },
+  type: { syntax: "type" },
+  "selector-class": { syntax: "type" },
+  "selector-id": { syntax: "type" },
+  // Keys where they are declared. highlight.js' own `property` scope is every `a.b`
+  // access, which stays in the base colour.
+  attr: { syntax: "property" },
+  attribute: { syntax: "property" },
+  "selector-attr": { syntax: "property" },
+  comment: { syntax: "comment" },
+  quote: { syntax: "comment" },
+  doctag: { syntax: "comment" },
+  variable: BASE,
+  params: BASE,
+  subst: BASE,
+  addition: { green: true },
+  deletion: { red: true },
 };
 
-function scopeRole(scope: string | undefined): SyntaxRole | undefined {
-  if (!scope) return undefined;
-  if (SCOPE_ROLES[scope]) return SCOPE_ROLES[scope];
-  const separator = scope.search(/[.-]/);
-  return separator < 0 ? undefined : SCOPE_ROLES[scope.slice(0, separator)];
+const SHELLS = new Set(["bash", "sh", "zsh"]);
+
+interface Scope {
+  name: string;
+  style: Style;
+  language: string;
 }
 
-function activeRole(scopes: Array<string | undefined>): SyntaxRole | undefined {
-  for (let index = scopes.length - 1; index >= 0; index--) {
-    const role = scopeRole(scopes[index]);
-    if (role) return role;
-  }
-  return undefined;
+// `next` is the character after the scope closes.
+function openScope(classes: string[], stack: Scope[], parent: Scope, next: string): Scope {
+  const embedded = classes.find((name) => name.startsWith("language-"));
+  if (embedded) return { ...parent, name: "", language: embedded.slice("language-".length) };
+  const name = classes.find((value) => value.startsWith("hljs-"))?.slice("hljs-".length) ?? "";
+  const style = (): Style | undefined => {
+    if (name === "title") {
+      const isFunction =
+        classes.includes("function_") ||
+        (!classes.includes("class_") && stack.some((scope) => scope.name === "function"));
+      return { syntax: isFunction ? "function" : "type" };
+    }
+    // One scope for type names (`string`) and functions (`print`).
+    if (name === "built_in")
+      return { syntax: next === "(" || SHELLS.has(parent.language) ? "function" : "type" };
+    if (classes.includes("prompt_")) return SCOPE_STYLES.comment;
+    // JSON's `true` and C's `#include` nest a keyword in the token it is part of.
+    if (name === "keyword" && (parent.name === "literal" || parent.name === "meta"))
+      return parent.style;
+    return SCOPE_STYLES[name];
+  };
+  return { name, style: style() ?? parent.style, language: parent.language };
 }
 
-function spanScope(tag: string): string | undefined {
+function spanClasses(tag: string): string[] {
   const match = /\sclass\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(tag);
-  const classValue = match?.[1] ?? match?.[2];
-  return classValue
-    ?.split(/\s+/)
-    .find((name) => name.startsWith("hljs-"))
-    ?.slice("hljs-".length);
+  return (match?.[1] ?? match?.[2] ?? "").split(/\s+/);
 }
 
 function decodeEntity(source: string, index: number): { text: string; length: number } | undefined {
@@ -70,15 +98,15 @@ function decodeEntity(source: string, index: number): { text: string; length: nu
   return { text: String.fromCodePoint(numeric), length: end - index + 1 };
 }
 
-function renderHighlightedHtml(html: string, depth: ColorDepth): string {
+function renderHighlightedHtml(html: string, language: string, depth: ColorDepth): string {
   let output = "";
   let text = "";
-  const scopes: Array<string | undefined> = [];
+  const root: Scope = { name: "", style: BASE, language };
+  const scopes: Scope[] = [];
 
   const flush = () => {
     if (!text) return;
-    const role = activeRole(scopes);
-    const style = role ? { syntax: role } : { code: true };
+    const { style } = scopes.at(-1) ?? root;
     const lines = text.split("\n");
     for (const [lineIndex, line] of lines.entries()) {
       output += styleText(line, style, depth);
@@ -93,7 +121,9 @@ function renderHighlightedHtml(html: string, depth: ColorDepth): string {
       const end = html.indexOf(">", index + 5);
       if (end >= 0) {
         flush();
-        scopes.push(spanScope(html.slice(index, end + 1)));
+        const next = html[html.indexOf("</span>", end) + "</span>".length] ?? "";
+        const classes = spanClasses(html.slice(index, end + 1));
+        scopes.push(openScope(classes, scopes, scopes.at(-1) ?? root, next));
         index = end + 1;
         continue;
       }
@@ -135,7 +165,7 @@ export function highlightCode(
       language: normalized,
       ignoreIllegals: true,
     }).value;
-    return renderHighlightedHtml(html, depth).split("\n");
+    return renderHighlightedHtml(html, normalized, depth).split("\n");
   } catch {
     return fallback(code, depth);
   }

@@ -34,6 +34,7 @@ import {
 import {
   type ColorDepth,
   eaterSpinner,
+  type Style,
   setTerminalBackground,
   stripAnsi,
   styleText,
@@ -101,7 +102,7 @@ describe("transcript cells (golden lines)", () => {
     const light = sample("truecolor");
     expect(light).toContain("\u001b[38;2;15;118;110m");
     expect(light).toContain("\u001b[38;2;64;64;64m");
-    expect(light).toContain("\u001b[38;2;130;80;223m");
+    expect(light).toContain("\u001b[38;2;128;56;220m");
     expect(light).toContain("\u001b[38;2;180;83;9m");
     expect(sample("ansi256")).toContain("\u001b[38;5;23m");
     // Rendered markdown is cached; the light palette must not reuse dark rows.
@@ -1174,6 +1175,54 @@ describe("components", () => {
     expect(ansi16).not.toBe(stripAnsi(ansi16));
     expect(noColor.join("\n")).not.toContain("\u001b");
     expect(noColor).toEqual(["html", '  <div title="a&b">text</div>']);
+  });
+
+  test("tokens take the color of what they are, not of the scope around them", () => {
+    const roleOf = (language: string, code: string, token: string) => {
+      const row = renderMarkdown(`\`\`\`${language}\n${code}\n\`\`\``, 80, "truecolor").join("\n");
+      const open = row.lastIndexOf("\u001b[", row.indexOf(token));
+      const style = row.slice(open, row.indexOf("m", open) + 1);
+      const roles: [string, Style][] = [
+        ["base", { syntax: "variable" }],
+        ...(
+          ["keyword", "function", "string", "number", "type", "property", "comment"] as const
+        ).map((syntax): [string, Style] => [syntax, { syntax }]),
+        ["green", { green: true }],
+        ["red", { red: true }],
+      ];
+      return roles.find(([, look]) => styleText("x", look, "truecolor").startsWith(style))?.[0];
+    };
+    const cases: [language: string, code: string, token: string, role: string][] = [
+      ["ts", "class Foo extends Bar {}", "Foo", "type"],
+      ["ts", "class Foo extends Bar {}", "Bar", "type"],
+      ["ts", "new Foo(a)", "Foo", "type"],
+      ["ts", "a.load(b)", "load", "function"],
+      ["ts", "let n: string = x", "string", "type"],
+      ["ts", "interface A { key: B }", "key", "property"],
+      ["ts", "a.items.b", "items", "base"],
+      ["ts", `f(\`id-\${name}\`)`, "id-", "string"],
+      ["ts", `f(\`id-\${name}\`)`, "name", "base"],
+      ["ts", "a.map((i) => i)", "=", "base"],
+      ["csharp", "class Foo { void Go(int x) {} }", "Foo", "type"],
+      ["csharp", "class Foo { void Go(int x) {} }", "Go", "function"],
+      ["php", "<?php class Foo {}", "Foo", "type"],
+      ["go", "func main() {}", "main", "function"],
+      ["python", "print(len(a))", "print", "function"],
+      ["python", "n: int = 3", "int", "type"],
+      ["python", "@dataclass", "@dataclass", "function"],
+      ["json", '{"key": true}', '"key"', "property"],
+      ["json", '{"key": true}', "true", "number"],
+      ["c", "#include <stdio.h>", "include", "function"],
+      ["bash", "cd /x", "cd", "function"],
+      ["shell", "$ cd /x", "$", "comment"],
+      ["shell", "$ cd /x", "cd", "function"],
+      ["css", ".box { color: red; }", ".box", "type"],
+      ["css", ".box { color: red; }", "color", "property"],
+      ["diff", "-old\n+new", "-old", "red"],
+      ["diff", "-old\n+new", "+new", "green"],
+    ];
+    for (const [language, code, token, role] of cases)
+      expect([language, token, roleOf(language, code, token)]).toEqual([language, token, role]);
   });
 
   test("highlighted fences strip model-authored terminal controls", () => {
