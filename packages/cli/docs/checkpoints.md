@@ -16,6 +16,24 @@ To go back further without losing the later conversation, use `/fork` instead. I
 
 `/diff` shows every file the session changed in the workspace, with a diff for each.
 
+In the inline app, `/diff` prints the changes into the conversation. In [fullscreen](using-mu.md#fullscreen), it opens a window with the changed files on the left and the selected file on the right. The window shows the whole file, with the lines the session added and removed marked in place. Changes with three or fewer unchanged lines between them count as one change.
+
+Press `Tab` to switch between everything the session changed and what changed since your last prompt. Press `Ctrl+L` to see the file before and after side by side, in a terminal at least 110 columns wide. Press `Delete` twice to put the selected file back as it was before the session. This deletes a file the session created.
+
+### Send Mu a message about a change
+
+In the fullscreen window, the marked lines are the ones your message is about. To write about them, start typing:
+
+1. Move to a change with `Ctrl+Up` and `Ctrl+Down`, or `Alt+Up` and `Alt+Down`. macOS uses the `Ctrl` pair for Mission Control by default.
+2. Type your message. A box opens under the change.
+3. Press `Enter` to send it and close the window, or `Tab` to keep it and go to the next change.
+
+Mu receives your message with the file name, line numbers and diff lines, in the same conversation. `Enter` sends every message you kept as one prompt. While Mu is working, `Enter` queues the prompt for after the run.
+
+To write about specific lines, select them with `Shift` and the arrow keys or drag over them. To write about a whole file, press `Space` or click its name above the diff. Mu then receives all of that file's changes, up to 400 lines of diff.
+
+If you close the window before sending, Mu keeps your messages until you open `/diff` again in the same session. It doesn't keep them after you exit.
+
 ## What a checkpoint includes
 
 In a Git repository, a checkpoint includes:
