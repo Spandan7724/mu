@@ -69,8 +69,11 @@ const A: Edits = [
 ];
 const B: Edits = [[5, [], ["five a", "five b"]]];
 
-function setup(options: { width?: number; height?: number; running?: boolean } = {}) {
+function setup(
+  options: { width?: number; height?: number; running?: boolean; color?: boolean } = {},
+) {
   const { width = 120, height = 30 } = options;
+  const depth = options.color ? "truecolor" : "none";
   const written: string[] = [];
   const terminal = new Terminal({
     write: (data) => void written.push(data),
@@ -89,7 +92,7 @@ function setup(options: { width?: number; height?: number; running?: boolean } =
   const app = new App({
     width,
     height,
-    depth: "none",
+    depth,
     model: "fake/fake-1",
     cwd: "~/code/mu",
     contextWindow: 272_000,
@@ -106,7 +109,7 @@ function setup(options: { width?: number; height?: number; running?: boolean } =
       onPermissionReply: () => {},
     } as never,
   });
-  const surface = new FullscreenSurface(terminal, () => app, "none", 0, {
+  const surface = new FullscreenSurface(terminal, () => app, depth, 0, {
     copy: async (text) => {
       copied.push(text);
       return { ok: true, via: "system" };
@@ -183,6 +186,7 @@ function setup(options: { width?: number; height?: number; running?: boolean } =
     app,
     surface,
     source,
+    screen,
     show,
     key,
     type,
@@ -219,6 +223,31 @@ describe("the /diff window", () => {
     expect(marked(lines)).toHaveLength(2);
     expect(marked(lines)[0]).toContain("10 − line 10");
     expect(reads).toEqual(["src/a.ts", "src/b.ts"]);
+  });
+
+  test("syntax colors keep the change markers and never enter a review message", async () => {
+    const { open, key, type, show, submitted, screen } = setup({ color: true });
+    const before = 'const name = "old";';
+    const after = 'const name = "new";';
+    await open([changed("sample.ts", 1, [[1, [before], [after]]])]);
+    for (const split of [false, true]) {
+      if (split) key("l", { ctrl: true });
+      const lines = show();
+      const color = (part: string, offset: number) => {
+        const y = lines.findIndex((line) => line.includes(part));
+        const x = lines[y]?.indexOf(part) ?? -1;
+        expect(x).toBeGreaterThanOrEqual(0);
+        return screen.styleAt(x + offset, y).fg;
+      };
+      expect(color(before, 0)).toBeDefined();
+      expect(color(before, 0)).not.toEqual(color(before, before.indexOf('"')));
+      expect(color(after, 0)).toEqual(color(before, 0));
+      expect(color(`− ${before}`, 0)).not.toEqual(color(`+ ${after}`, 0));
+    }
+    type("rename");
+    key("return");
+    expect(submitted[0]).toContain(`-${before}\n+${after}`);
+    expect(submitted[0]).not.toContain("\u001b");
   });
 
   test("ctrl or alt with the arrows goes to the next change, with code around it", async () => {

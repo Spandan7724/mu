@@ -235,7 +235,7 @@ const EXTENSION_LANGUAGES: Record<string, string> = {
   zsh: "bash",
 };
 
-function languageForPath(path: string): string | undefined {
+export function languageForPath(path: string): string | undefined {
   const name = path.split(/[\\/]/).at(-1)?.toLowerCase() ?? "";
   if (name === "dockerfile") return "dockerfile";
   if (name === "makefile") return "makefile";

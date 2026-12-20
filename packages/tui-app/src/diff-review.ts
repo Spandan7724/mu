@@ -9,6 +9,7 @@ import {
   type CellStyle,
   Editor,
   type Frame,
+  highlightCode,
   type InputEvent,
   type Key,
   type Rect,
@@ -20,6 +21,7 @@ import {
   wrapText,
 } from "@mu-agent/tui";
 import { type DiffLine, diffLinesFromHunks } from "./cells.ts";
+import { languageForPath } from "./registry.ts";
 import { formatReview, lineSpan, type ReviewNote } from "./review-message.ts";
 import { type ColorDepth, stripAnsi, styleText, userBand, userBandOpen } from "./style.ts";
 
@@ -173,6 +175,7 @@ function inPatchOrder(lines: readonly DiffLine[]): DiffLine[] {
 class ReviewFile {
   readonly path: string;
   readonly status: "A" | "M" | "D";
+  readonly language: string | undefined;
   readonly binary: boolean;
   // With every unchanged line, once loaded; until then the diff's own few show.
   whole: DiffLine[] | undefined;
@@ -186,6 +189,7 @@ class ReviewFile {
     previous?: ReviewFile,
   ) {
     this.path = diff.path;
+    this.language = languageForPath(diff.path);
     const body = diff.hunks.findIndex((line) => line.startsWith("@@"));
     const head = diff.hunks.slice(0, body === -1 ? undefined : body);
     const has = (start: string) => head.some((line) => line.startsWith(start));
@@ -543,9 +547,13 @@ export class DiffReview {
     const style = line.kind === "add" ? { green: true } : line.kind === "del" ? { red: true } : {};
     const cut = line.text.length > LINE_MAX;
     const text = sanitizeUntrusted(line.text.slice(0, LINE_MAX)).replace(/\t/g, "    ");
-    const rows = wrapText(text, Math.max(8, width - 8)).map((chunk, i) => {
-      const gutter = styleText((i === 0 ? number : "").padStart(5), { dim: true }, depth);
-      return `${gutter} ${styleText(i === 0 ? sign : " ", style, depth)} ${styleText(chunk, style, depth)}`;
+    const language = this.current?.language;
+    const code = depth !== "none" && language ? highlightCode(text, language, depth)[0] : undefined;
+    const body = code ?? styleText(text, style, depth);
+    const numberStyle = line.kind === "context" ? { dim: true } : style;
+    const rows = wrapText(body, Math.max(8, width - 8)).map((chunk, i) => {
+      const gutter = styleText((i === 0 ? number : "").padStart(5), numberStyle, depth);
+      return `${gutter} ${styleText(i === 0 ? sign : " ", style, depth)} ${chunk}`;
     });
     if (cut)
       rows.push(
