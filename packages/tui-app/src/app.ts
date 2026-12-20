@@ -210,6 +210,7 @@ export interface FullscreenFrame {
 
 // Sizes the fullscreen view gives the parts it floats.
 export interface FullscreenSizes {
+  composerWidth?: number;
   floatWidth: number;
   windowWidth: number;
   windowHeight: number;
@@ -1841,7 +1842,8 @@ export class App {
       });
     this.eventView = active;
 
-    const editorWidth = composerContentWidth(this.options.width) + MARGIN.length;
+    const editorWidth =
+      (sizes.composerWidth ?? composerContentWidth(this.options.width)) + MARGIN.length;
     const strip = (line: string) => (line.startsWith(MARGIN) ? line.slice(MARGIN.length) : line);
     const composerRows = this.inputEditor.render(
       editorWidth,

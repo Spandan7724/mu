@@ -587,7 +587,9 @@ export class FullscreenSurface {
     const kind = app.openWindowKind;
     const windowWidth = Math.max(30, Math.floor(width * (kind === "shell" ? 0.8 : 0.86)) - 4);
     const windowHeight = Math.max(8, Math.floor(height * (kind === "shell" ? 0.75 : 0.85)) - 2);
+    const composerWidth = app.activeConversation === "side" ? this.sideWidth(width) : width;
     const state = app.fullscreenFrame({
+      composerWidth: Math.max(6, composerWidth - 6),
       floatWidth: Math.max(30, Math.min(width - 8, 96)),
       windowWidth: kind ? windowWidth : Math.max(30, Math.floor(width * 0.75) - 4),
       windowHeight: kind ? windowHeight : Math.max(8, height - 8),
@@ -1151,6 +1153,10 @@ export class FullscreenSurface {
       const text = ` ${truncateToWidth(labels.bottomLeft, room)} `;
       this.ansi(b, r.x + 2, bottom, text);
     }
+  }
+
+  private sideWidth(width: number): number {
+    return Math.min(width, Math.max(40, Math.floor(width * 0.75)));
   }
 
   private drawComposer(f: Frame, s: FullscreenFrame, r: Rect, active: boolean): void {
@@ -1947,11 +1953,11 @@ export class FullscreenSurface {
     const side = s.side;
     if (!side) return;
     const width = this.paneRect.width + 1;
-    const w = Math.max(40, Math.floor(width * 0.75));
+    const w = this.sideWidth(width);
     const rect = {
       x: Math.max(0, width - w - 1),
       y: 0,
-      width: Math.min(w, width),
+      width: w,
       height: Math.max(10, f.buffer.height - 1),
     };
     f.float({

@@ -653,6 +653,38 @@ describe("fullscreen surface", () => {
     expect(app.editor.offset).toBe(first.length + 1 + "second ".length);
   });
 
+  for (const width of [24, 25, 26, 27]) {
+    test(`click after a selection counts every space at a wrap (${width} columns)`, () => {
+      const { app, show, type, mouse } = setup(width, 24);
+      const draft = "alpha beta gamma     delta";
+      type(draft);
+      const before = show();
+      const y = before.findIndex((row) => row.includes("alpha"));
+      const x = before[y]?.indexOf("alpha") ?? -1;
+      mouse("press", x, y);
+      mouse("drag", x + 4, y);
+      mouse("release", x + 4, y);
+      expect(app.editor.selectedText).toBe("alpha");
+      const after = show();
+      const row = after.findIndex((line) => line.includes("delta"));
+      const col = after[row]?.indexOf("delta") ?? -1;
+      expect(row).toBeGreaterThan(y);
+      mouse("press", col, row);
+      mouse("release", col, row);
+      expect(app.editor.offset).toBe(draft.indexOf("delta"));
+      type("X");
+      expect(app.editor.text).toBe(draft.replace("delta", "Xdelta"));
+    });
+  }
+
+  test("a narrow message box wraps before its right border clips the draft", () => {
+    const { show, type } = setup(25, 24);
+    const draft = "abcdefghijklmnopqrstuvwxyz";
+    type(draft);
+    const rows = show().filter((row) => row.startsWith(" │"));
+    expect(rows.map((row) => row.slice(5, -2).trimEnd()).join("")).toBe(draft);
+  });
+
   test("a drag selects draft text without copying; ctrl+c copies, typing replaces", () => {
     const copied: string[] = [];
     const { app, show, type, mouse, send, screen } = setup(40, 24, async (text) => {

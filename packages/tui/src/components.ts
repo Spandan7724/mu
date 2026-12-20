@@ -3,7 +3,7 @@
 import { sanitizeUntrusted } from "./sanitize.ts";
 import { type ColorDepth, eaterSpinner, GLYPHS, MARGIN, type Style, styleText } from "./style.ts";
 import { graphemes, stringWidth, truncateToWidth } from "./width.ts";
-import { wrapText } from "./wrap.ts";
+import { wrapEditorLine, wrapText } from "./wrap.ts";
 
 const accent = (t: string, d: ColorDepth) => styleText(t, { accent: true }, d);
 const dim = (t: string, d: ColorDepth) => styleText(t, { dim: true }, d);
@@ -450,7 +450,7 @@ export class Editor {
           BLOCK_CURSOR_OFF +
           paintRange(visibleLine, styles, cursorEnd, visibleLine.length, depth);
       }
-      const wrapped = wrapText(display, available);
+      const wrapped = wrapEditorLine(display, available);
       for (const [i, chunk] of wrapped.entries()) {
         out.push(index === 0 && i === 0 ? MARGIN + marker + chunk : `${MARGIN}  ${chunk}`);
       }

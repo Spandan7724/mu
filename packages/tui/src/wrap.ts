@@ -199,7 +199,24 @@ export function wrapLine(line: string, width: number, indent = ""): string[] {
   return filled.map((row, i) => (i < last ? row + (breaks[i] ? SOFT_WRAP_SPACE : SOFT_WRAP) : row));
 }
 
-function wrapPlain(line: string, width: number, indent: string, breaks: boolean[]): string[] {
+// Draft hit testing needs every source space accounted for. Keep spaces that fit
+// on the row; only an overflowing space can be consumed by a draft break.
+export function wrapEditorLine(line: string, width: number): string[] {
+  if (!softWrapMarks) return wrapLine(line, width);
+  const breaks: boolean[] = [];
+  const rows = wrapPlain(line, width, "", breaks, true);
+  return rows.map((row, i) =>
+    i === rows.length - 1 ? row : row + (breaks[i] ? SOFT_WRAP_SPACE : SOFT_WRAP),
+  );
+}
+
+function wrapPlain(
+  line: string,
+  width: number,
+  indent: string,
+  breaks: boolean[],
+  draft = false,
+): string[] {
   if (width <= 0) return [line];
   const indentWidth = stringWidth(indent);
   const usable = Math.max(1, width - indentWidth);
@@ -209,6 +226,7 @@ function wrapPlain(line: string, width: number, indent: string, breaks: boolean[
   const scanned = scan(line);
   if (scanned.width <= usable) {
     const runs = scanned.runs;
+    if (draft) return [renderTokens(runs)];
     for (let last = runs[runs.length - 1]; last && last.ansi === "" && last.link === ""; ) {
       last.text = last.text.replace(/ +$/, "");
       if (last.text !== "") break;
@@ -229,8 +247,9 @@ function wrapPlain(line: string, width: number, indent: string, breaks: boolean[
   const flush = () => {
     // A space that sits exactly at the break is consumed by the break.
     // A coloured one stays on the row, which still ends in a space rather than mid-word.
-    let consumed = current[current.length - 1]?.text === " ";
+    let consumed = !draft && current[current.length - 1]?.text === " ";
     while (
+      !draft &&
       current.length > 0 &&
       current[current.length - 1]?.text === " " &&
       current[current.length - 1]?.ansi === "" &&
@@ -267,7 +286,7 @@ function wrapPlain(line: string, width: number, indent: string, breaks: boolean[
         if (currentWidth + w > usable) flush();
       } else {
         flush();
-        if (token.text === " ") breaks[breaks.length - 1] = true;
+        if (space || (!draft && token.text === " ")) breaks[breaks.length - 1] = true;
         if (space) {
           // The break takes the space: the next row starts with the next word.
           wordStart = 0;
