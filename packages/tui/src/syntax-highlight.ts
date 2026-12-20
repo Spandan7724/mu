@@ -3,6 +3,8 @@ import { type ColorDepth, type Style, styleText } from "./style.ts";
 
 // Text no scope claims takes the variable colour, so a fence has one base colour.
 const BASE: Style = { syntax: "variable" };
+const FUNCTION: Style = { syntax: "function" };
+const TYPE: Style = { syntax: "type" };
 
 const SCOPE_STYLES: Record<string, Style> = {
   keyword: { syntax: "keyword" },
@@ -10,8 +12,8 @@ const SCOPE_STYLES: Record<string, Style> = {
   "selector-tag": { syntax: "keyword" },
   "selector-pseudo": { syntax: "keyword" },
   bullet: { syntax: "keyword" },
-  meta: { syntax: "function" },
-  section: { syntax: "function" },
+  meta: FUNCTION,
+  section: FUNCTION,
   string: { syntax: "string" },
   regexp: { syntax: "string" },
   code: { syntax: "string" },
@@ -19,9 +21,9 @@ const SCOPE_STYLES: Record<string, Style> = {
   number: { syntax: "number" },
   literal: { syntax: "number" },
   symbol: { syntax: "number" },
-  type: { syntax: "type" },
-  "selector-class": { syntax: "type" },
-  "selector-id": { syntax: "type" },
+  type: TYPE,
+  "selector-class": TYPE,
+  "selector-id": TYPE,
   // Keys where they are declared. highlight.js' own `property` scope is every `a.b`
   // access, which stays in the base colour.
   attr: { syntax: "property" },
@@ -45,8 +47,8 @@ interface Scope {
   language: string;
 }
 
-// `next` is the character after the scope closes.
-function openScope(classes: string[], stack: Scope[], parent: Scope, next: string): Scope {
+// `isCall` tells whether a parenthesis follows the scope.
+function openScope(classes: string[], stack: Scope[], parent: Scope, isCall: () => boolean): Scope {
   const embedded = classes.find((name) => name.startsWith("language-"));
   if (embedded) return { ...parent, name: "", language: embedded.slice("language-".length) };
   const name = classes.find((value) => value.startsWith("hljs-"))?.slice("hljs-".length) ?? "";
@@ -55,11 +57,10 @@ function openScope(classes: string[], stack: Scope[], parent: Scope, next: strin
       const isFunction =
         classes.includes("function_") ||
         (!classes.includes("class_") && stack.some((scope) => scope.name === "function"));
-      return { syntax: isFunction ? "function" : "type" };
+      return isFunction ? FUNCTION : TYPE;
     }
     // One scope for type names (`string`) and functions (`print`).
-    if (name === "built_in")
-      return { syntax: next === "(" || SHELLS.has(parent.language) ? "function" : "type" };
+    if (name === "built_in") return SHELLS.has(parent.language) || isCall() ? FUNCTION : TYPE;
     if (classes.includes("prompt_")) return SCOPE_STYLES.comment;
     // JSON's `true` and C's `#include` nest a keyword in the token it is part of.
     if (name === "keyword" && (parent.name === "literal" || parent.name === "meta"))
@@ -69,84 +70,68 @@ function openScope(classes: string[], stack: Scope[], parent: Scope, next: strin
   return { name, style: style() ?? parent.style, language: parent.language };
 }
 
-function spanClasses(tag: string): string[] {
-  const match = /\sclass\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(tag);
-  return (match?.[1] ?? match?.[2] ?? "").split(/\s+/);
-}
+const ENTITIES: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#x27;": "'",
+};
+const SPAN_OPEN = '<span class="';
+const SPAN_CLOSE = "</span>";
 
-function decodeEntity(source: string, index: number): { text: string; length: number } | undefined {
-  const end = source.indexOf(";", index + 1);
-  if (end < 0 || end - index > 10) return undefined;
-  const entity = source.slice(index + 1, end);
-  const named: Record<string, string> = {
-    amp: "&",
-    apos: "'",
-    gt: ">",
-    lt: "<",
-    quot: '"',
-  };
-  const namedValue = named[entity];
-  if (namedValue) return { text: namedValue, length: end - index + 1 };
-
-  const numeric =
-    entity.startsWith("#x") || entity.startsWith("#X")
-      ? Number.parseInt(entity.slice(2), 16)
-      : entity.startsWith("#")
-        ? Number.parseInt(entity.slice(1), 10)
-        : Number.NaN;
-  if (!Number.isFinite(numeric) || numeric < 0 || numeric > 0x10ffff) return undefined;
-  return { text: String.fromCodePoint(numeric), length: end - index + 1 };
-}
-
-function renderHighlightedHtml(html: string, language: string, depth: ColorDepth): string {
-  let output = "";
-  let text = "";
+// highlight.js escapes `<` in text, so every one left opens or closes a span.
+function renderHighlightedHtml(html: string, language: string, depth: ColorDepth): string[] {
   const root: Scope = { name: "", style: BASE, language };
   const scopes: Scope[] = [];
-
-  const flush = () => {
-    if (!text) return;
-    const { style } = scopes.at(-1) ?? root;
-    const lines = text.split("\n");
-    for (const [lineIndex, line] of lines.entries()) {
-      output += styleText(line, style, depth);
-      if (lineIndex < lines.length - 1) output += "\n";
-    }
-    text = "";
+  const lines: string[] = [];
+  let line = "";
+  let run = "";
+  let runStyle = BASE;
+  const endRun = () => {
+    line += styleText(run, runStyle, depth);
+    run = "";
   };
 
   let index = 0;
   while (index < html.length) {
-    if (html.startsWith("<span", index) && /[\s>]/.test(html[index + 5] ?? "")) {
-      const end = html.indexOf(">", index + 5);
-      if (end >= 0) {
-        flush();
-        const next = html[html.indexOf("</span>", end) + "</span>".length] ?? "";
-        const classes = spanClasses(html.slice(index, end + 1));
-        scopes.push(openScope(classes, scopes, scopes.at(-1) ?? root, next));
-        index = end + 1;
-        continue;
+    if (html[index] === "<") {
+      const end = html.indexOf(">", index) + 1;
+      if (html[index + 1] === "/") scopes.pop();
+      else {
+        const classes = html.slice(index + SPAN_OPEN.length, end - 2).split(" ");
+        const isCall = () => html[html.indexOf(SPAN_CLOSE, end) + SPAN_CLOSE.length] === "(";
+        scopes.push(openScope(classes, scopes, scopes.at(-1) ?? root, isCall));
       }
-    }
-    if (html.startsWith("</span>", index)) {
-      flush();
-      scopes.pop();
-      index += "</span>".length;
+      index = end;
       continue;
     }
-    if (html[index] === "&") {
-      const entity = decodeEntity(html, index);
-      if (entity) {
-        text += entity.text;
-        index += entity.length;
-        continue;
-      }
+    const tag = html.indexOf("<", index);
+    const end = tag < 0 ? html.length : tag;
+    const escaped = html.slice(index, end);
+    const text = escaped.includes("&")
+      ? escaped.replace(/&(?:amp|lt|gt|quot|#x27);/g, (entity) => ENTITIES[entity] ?? entity)
+      : escaped;
+    index = end;
+
+    const { style } = scopes.at(-1) ?? root;
+    if (style !== runStyle) {
+      endRun();
+      runStyle = style;
     }
-    text += html[index] ?? "";
-    index++;
+    let start = 0;
+    for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", start)) {
+      run += text.slice(start, at);
+      endRun();
+      lines.push(line);
+      line = "";
+      start = at + 1;
+    }
+    run += text.slice(start);
   }
-  flush();
-  return output;
+  endRun();
+  lines.push(line);
+  return lines;
 }
 
 function fallback(code: string, depth: ColorDepth): string[] {
@@ -159,14 +144,67 @@ export function highlightCode(
   depth: ColorDepth,
 ): string[] {
   const normalized = language?.trim().toLowerCase();
-  if (!normalized || !hljs.getLanguage(normalized)) return fallback(code, depth);
+  if (depth === "none" || !normalized || !hljs.getLanguage(normalized))
+    return fallback(code, depth);
   try {
     const html = hljs.highlight(code, {
       language: normalized,
       ignoreIllegals: true,
     }).value;
-    return renderHighlightedHtml(html, normalized, depth).split("\n");
+    return renderHighlightedHtml(html, normalized, depth);
   } catch {
     return fallback(code, depth);
   }
+}
+
+// Lines a fence must grow by before its start is set apart, and the lines after the cut
+// that show whether something opened above it (a comment, a string) is still open.
+const PART_LINES = 40;
+const PART_LOOKAHEAD = 8;
+const GROWING_LIMIT = 8;
+
+interface GrowingCode {
+  parts: string[];
+  settled: string;
+  tryAt: number;
+}
+
+const growing = new Map<string, GrowingCode>();
+
+function keepGrowing(key: string, state: GrowingCode): void {
+  growing.delete(key);
+  growing.set(key, state);
+  if (growing.size > GROWING_LIMIT) growing.delete(growing.keys().next().value ?? "");
+}
+
+// Code still being written, cut into parts that highlight the same alone as in place. Every
+// part but the last stays as it is while the code grows, so each is highlighted once.
+export function growingCodeParts(code: string, language: string | undefined): string[] {
+  const key = `${language ?? ""}\u0000${code.slice(0, 200)}`;
+  const state = growing.get(key);
+  if (!state || !code.startsWith(state.settled)) {
+    // Cut only once the same start comes back: a sliding view of long code never repeats
+    // one, and trying each time would cost more than highlighting it.
+    const isLong = code.split("\n", PART_LINES).length === PART_LINES;
+    if (isLong) keepGrowing(key, { parts: [], settled: "", tryAt: PART_LINES });
+    return [code];
+  }
+  const rest = code.slice(state.settled.length);
+  const lines = rest.split("\n");
+  if (lines.length < state.tryAt) return [...state.parts, rest];
+
+  const cut = lines.length - PART_LOOKAHEAD;
+  const head = lines.slice(0, cut).join("\n");
+  const tail = lines.slice(cut).join("\n");
+  const whole = highlightCode(rest, language, "truecolor");
+  const apart = [head, tail].flatMap((part) => highlightCode(part, language, "truecolor"));
+  const same = whole.every((line, index) => line === apart[index]);
+  if (same) {
+    state.parts.push(head);
+    state.settled += `${head}\n`;
+  }
+  // Inside one long comment or string the next try waits for the code to grow by half.
+  state.tryAt = same ? PART_LINES : Math.ceil(lines.length * 1.5);
+  keepGrowing(key, state);
+  return [...state.parts, same ? tail : rest];
 }

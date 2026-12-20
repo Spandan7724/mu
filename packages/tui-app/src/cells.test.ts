@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { stringWidth, terminalRows } from "@mu-agent/tui";
+import { setRichMarkdown, stringWidth, terminalRows } from "@mu-agent/tui";
 import {
   agentCell,
   type CompactionProgressState,
@@ -1150,6 +1150,32 @@ describe("components", () => {
     };
     expect(opensStyle(rendered[1] ?? "", "/* first")).toBe(true);
     expect(opensStyle(rendered[2] ?? "", "second */")).toBe(true);
+  });
+
+  test("a fence still being written looks the same as the finished one", () => {
+    const body = (n: number) => `  const value${n} = load("item", ${n}); // note`;
+    const source = [
+      "export function first() {",
+      ...Array.from({ length: 70 }, (_, n) => body(n)),
+      "}",
+      "/* a comment longer than the part that is checked",
+      ...Array.from({ length: 70 }, (_, n) => body(n)),
+      "*/",
+      ...Array.from({ length: 70 }, (_, n) => body(n)),
+    ];
+    for (const rich of [false, true]) {
+      setRichMarkdown(rich);
+      try {
+        for (let end = 1; end <= source.length; end++) {
+          const text = `\`\`\`ts\n${source.slice(0, end).join("\n")}`;
+          const growing = renderMarkdown(text, 80, "truecolor");
+          if (end % 20 === 0 || end === source.length)
+            expect(growing).toEqual(renderMarkdown(`${text}\n\`\`\``, 80, "truecolor"));
+        }
+      } finally {
+        setRichMarkdown(false);
+      }
+    }
   });
 
   test("unknown and language-less fences stay plain instead of being auto-detected", () => {

@@ -12,7 +12,7 @@ import {
   styleText,
   terminalBackground,
 } from "./style.ts";
-import { highlightCode } from "./syntax-highlight.ts";
+import { growingCodeParts, highlightCode } from "./syntax-highlight.ts";
 import { stringWidth } from "./width.ts";
 import { softWrapMarksOn, withoutSoftWrapMarks, wrapLine } from "./wrap.ts";
 
@@ -46,16 +46,27 @@ function onPanel(rows: string[], width: number, open: string): string[] {
   });
 }
 
-function richCode(code: string, language: string | undefined, width: number, depth: ColorDepth) {
-  const open = panelOpen(depth);
-  const inner = Math.max(1, width - 2);
-  const lines = highlightCode(code, language, depth).flatMap((highlighted) =>
-    wrapLine(highlighted, inner).map(withoutSoftWrapMarks),
+function codeRows(
+  code: string,
+  language: string | undefined,
+  width: number,
+  depth: ColorDepth,
+): string[] {
+  const open = rich ? panelOpen(depth) : undefined;
+  const rows = highlightCode(code, language, depth).flatMap((line) =>
+    rich
+      ? wrapLine(line, Math.max(1, width - 2)).map(withoutSoftWrapMarks)
+      : wrapLine(line, Math.max(1, width - 2)),
   );
-  if (!open) return lines.map((line) => INDENT + line);
-  // The language, or a blank row, pads the top; a blank row pads the bottom.
+  return open ? onPanel(rows, width, open) : rows.map((row) => INDENT + row);
+}
+
+// The rows over and under a rich block: its language, or a blank row, and a blank row.
+function panelEdges(language: string | undefined, width: number, depth: ColorDepth) {
+  const open = rich ? panelOpen(depth) : undefined;
+  if (!open) return { top: [], bottom: [] };
   const label = language ? styleText(language, { dim: true, italic: true }, depth) : "";
-  return onPanel([label, ...lines, ""], width, open);
+  return { top: onPanel([label], width, open), bottom: onPanel([""], width, open) };
 }
 
 interface InlineMatch {
@@ -550,15 +561,17 @@ export function renderMarkdown(
         index++;
       }
       const code = codeLines.join("\n");
-      out.push(
-        ...memoBlock(`code:${language ?? ""}`, code, width, depth, () =>
-          rich
-            ? richCode(code, language, width, depth)
-            : highlightCode(code, language, depth).flatMap((highlighted) =>
-                wrapLine(highlighted, Math.max(1, width - 2)).map((line) => INDENT + line),
-              ),
-        ),
-      );
+      // An unclosed fence is still being written.
+      const parts = index < source.length ? [code] : growingCodeParts(code, language);
+      const { top, bottom } = panelEdges(language, width, depth);
+      out.push(...top);
+      for (const part of parts)
+        out.push(
+          ...memoBlock(`code:${language ?? ""}`, part, width, depth, () =>
+            codeRows(part, language, width, depth),
+          ),
+        );
+      out.push(...bottom);
       if (index < source.length) index++;
       continue;
     }
