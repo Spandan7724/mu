@@ -1998,8 +1998,11 @@ export class FullscreenSurface {
     });
   }
 
-  // Opens the /diff window on the session's changes.
-  openReview(source: ReviewSource, files: readonly CheckpointDiffFile[]): void {
+  openReview(
+    source: ReviewSource,
+    files: readonly CheckpointDiffFile[],
+    lastTurnFiles?: readonly CheckpointDiffFile[],
+  ): void {
     const send = (text: string) => {
       const sent = source.send(text);
       // The message and what mu does about it are at the end.
@@ -2024,7 +2027,7 @@ export class FullscreenSurface {
       );
     // A word about messages not sent is answered by the window itself.
     this.notice = undefined;
-    this.review.open(files);
+    this.review.open(files, lastTurnFiles);
   }
 
   // The session's changes were read again; an open /diff window shows them.

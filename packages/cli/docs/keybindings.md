@@ -90,6 +90,6 @@ In fullscreen, [`/diff`](checkpoints.md#see-what-a-session-changed) opens a wind
 | `Up`, `Down`, `Page Up`, `Page Down`, `Home`, `End` | Move through the file |
 | `Shift+Up`, `Shift+Down`, or drag | Select lines. `Ctrl+C` copies them |
 | `Space`, or click the file name | Select or unselect the whole file |
-| `Ctrl+L` | Show the file before and after side by side |
-| `Delete` twice | Restore the file to its state before the session. This deletes a file the session created |
+| `Ctrl+L` | Show the file before and after side by side in terminals at least 110 columns wide |
+| `Delete` twice in **whole session** | Restore the file to its state before the session. This deletes a file the session created |
 | `Esc` | Discard the message, clear the selection or close the window |

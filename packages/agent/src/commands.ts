@@ -26,6 +26,7 @@ export interface ForkedCommandData {
 export interface DiffCommandData {
   kind: "diff";
   files: CheckpointDiffFile[];
+  lastTurnFiles?: CheckpointDiffFile[];
 }
 
 export interface UndoPointsCommandData {
@@ -46,6 +47,7 @@ export interface CoreCommandHooks {
   fork?: (beforeEntryId?: string) => Promise<ForkResult>;
   forkPoints?: () => ForkPoint[];
   diff?: () => Promise<CheckpointDiffFile[]>;
+  lastTurnDiff?: () => Promise<CheckpointDiffFile[]>;
   // Answers /undo, /redo and /diff when checkpoints are off.
   checkpointUnavailable?: string;
 }
@@ -189,6 +191,13 @@ export function coreCommands(hooks: CoreCommandHooks = {}): Command[] {
         let files: CheckpointDiffFile[];
         try {
           files = await hooks.diff();
+          if (!files.length && hooks.lastTurnDiff) {
+            const lastTurnFiles = await hooks.lastTurnDiff();
+            if (lastTurnFiles.length) {
+              const data: DiffCommandData = { kind: "diff", files, lastTurnFiles };
+              return { handled: true, data };
+            }
+          }
         } catch (error) {
           return {
             handled: true,

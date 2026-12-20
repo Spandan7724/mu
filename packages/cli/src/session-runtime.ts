@@ -60,6 +60,7 @@ export interface SessionRuntimeOptions {
   noCheckpoints?: boolean | undefined;
   // Leaves out /fork where the surface cannot open the new session.
   noFork?: boolean | undefined;
+  reviewLastTurn?: boolean;
   browser?: BrowserFlags | undefined;
   // --add-dir folders, as typed; the file tools reach them for this process (D92).
   addDirs?: string[] | undefined;
@@ -357,6 +358,7 @@ export async function createCliSessionRuntime(
           forkPoints: () => agent.forkPoints(),
         }),
     diff: () => agent.sessionDiff(),
+    ...(options.reviewLastTurn ? { lastTurnDiff: () => agent.lastTurnDiff() } : {}),
     ...(agent.checkpointUnavailable ? { checkpointUnavailable: agent.checkpointUnavailable } : {}),
   });
   for (const command of profile?.commands ?? []) commands.register(command);

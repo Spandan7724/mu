@@ -18,7 +18,9 @@ To go back further without losing the later conversation, use `/fork` instead. I
 
 In the inline app, `/diff` prints the changes into the conversation. In [fullscreen](using-mu.md#fullscreen), it opens a window with the changed files on the left and the selected file on the right. The window shows the whole file, with the lines the session added and removed marked in place. Changes with three or fewer unchanged lines between them count as one change.
 
-Press `Tab` to switch between everything the session changed and what changed since your last prompt. Press `Ctrl+L` to see the file before and after side by side, in a terminal at least 110 columns wide. Press `Delete` twice to put the selected file back as it was before the session. This deletes a file the session created.
+Press `Tab` to switch between the whole session and the last prompt. If the last prompt undid all earlier changes, `/diff` opens on the last prompt. In a terminal at least 110 columns wide, press `Ctrl+L` to see the file before and after side by side.
+
+Reverting a file deletes it if the session created it. To restore a file to its state before the session, select it in **whole session** and press `Delete` twice. If the list refreshes, confirm again.
 
 ### Send Mu a message about a change
 
@@ -32,7 +34,7 @@ Mu receives your message with the file name, line numbers and diff lines, in the
 
 To write about specific lines, select them with `Shift` and the arrow keys or drag over them. To write about a whole file, press `Space` or click its name above the diff. Mu then receives all of that file's changes, up to 400 lines of diff.
 
-If you close the window before sending, Mu keeps your messages until you open `/diff` again in the same session. It doesn't keep them after you exit.
+While you write, Mu keeps the original lines in view even if the files change. Press `Esc` to discard your draft. Messages you kept with `Tab` remain available when you reopen `/diff` in the same session, but not after you exit Mu.
 
 ## What a checkpoint includes
 

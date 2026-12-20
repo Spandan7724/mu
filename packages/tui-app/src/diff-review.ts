@@ -253,7 +253,9 @@ type Painter = (b: ScreenBuffer, x: number, y: number, width: number) => void;
 
 export class DiffReview {
   visible = false;
-  draft: Editor | undefined;
+  private editing: { editor: Editor; target: Omit<ReviewNote, "text"> } | undefined;
+  private pendingScope: { scope: ReviewScope; files: readonly CheckpointDiffFile[] } | undefined;
+  private scopeRequest = 0;
   private scope: ReviewScope = "session";
   private files = new Map<ReviewScope, ReviewFile[]>();
   private file = 0;
@@ -267,7 +269,7 @@ export class DiffReview {
   private top: Top | undefined;
   private follow = true;
   private notes: ReviewNote[] = [];
-  private confirmRevert = false;
+  private confirmRevert: ReviewFile | undefined;
   private message: string | undefined;
   private body: Rect = { x: 0, y: 0, width: 0, height: 0 };
   private listRect: Rect | undefined;
@@ -300,12 +302,17 @@ export class DiffReview {
     return this.notes.length;
   }
 
-  // Shows the window on the session's changes, at the place it was left.
-  open(files: readonly CheckpointDiffFile[]): void {
+  get draft(): Editor | undefined {
+    return this.editing?.editor;
+  }
+
+  open(files: readonly CheckpointDiffFile[], lastTurnFiles?: readonly CheckpointDiffFile[]): void {
     this.visible = true;
     this.message = undefined;
-    this.confirmRevert = false;
-    this.setScope("session", files);
+    if (lastTurnFiles?.length) {
+      this.store("session", files);
+      this.setScope("last-turn", lastTurnFiles);
+    } else this.setScope("session", files);
   }
 
   // The files changed on disk (a run ended, a revert): the place and messages stay.
@@ -327,6 +334,13 @@ export class DiffReview {
   }
 
   private setScope(scope: ReviewScope, files?: readonly CheckpointDiffFile[]): void {
+    this.scopeRequest++;
+    this.confirmRevert = undefined;
+    // Keep the quoted file visible until the editor closes, even if it disappears on disk.
+    if (this.editing && files) {
+      this.pendingScope = { scope, files };
+      return;
+    }
     this.keepingPlace(() => {
       this.scope = scope;
       if (files) this.store(scope, files);
@@ -336,9 +350,13 @@ export class DiffReview {
   }
 
   private async loadScope(scope: ReviewScope): Promise<void> {
+    this.pendingScope = undefined;
+    const request = ++this.scopeRequest;
     try {
-      this.setScope(scope, await this.source.files(scope));
+      const files = await this.source.files(scope);
+      if (request === this.scopeRequest && this.visible) this.setScope(scope, files);
     } catch (error) {
+      if (request !== this.scopeRequest || !this.visible) return;
       this.say(`could not read the changes: ${error instanceof Error ? error.message : error}`);
     }
   }
@@ -914,7 +932,7 @@ export class DiffReview {
   private drawKeys(b: ScreenBuffer, x: number, y: number, width: number): void {
     const t = this.kit.theme();
     const text = this.message ?? (this.confirmRevert ? this.revertWords() : this.keys(width));
-    const warn = this.message !== undefined || this.confirmRevert;
+    const warn = this.message !== undefined || this.confirmRevert !== undefined;
     b.text(x, y, truncateToWidth(text, width), this.kit.style(warn ? t.err : t.faint));
   }
 
@@ -981,10 +999,10 @@ export class DiffReview {
   }
 
   private keepDraft(): void {
-    const text = this.draft?.text.trim() ?? "";
-    const here = this.aim();
-    this.draft = undefined;
-    if (!here) return;
+    if (!this.editing) return;
+    const { target: here, editor } = this.editing;
+    const text = editor.text.trim();
+    this.editing = undefined;
     const others = this.notes.filter((note) => note.where !== here.where);
     this.notes = text ? [...others, { ...here, text }] : others;
     this.anchor = undefined;
@@ -993,10 +1011,12 @@ export class DiffReview {
   private startDraft(text: string): void {
     const here = this.aim();
     if (!here) return;
-    this.draft = new Editor();
+    this.confirmRevert = undefined;
+    const editor = new Editor();
     const kept = this.noteHere();
-    if (kept) this.draft.setText(kept.text);
-    if (text) this.draft.insert(text);
+    this.editing = { editor, target: kept ?? here };
+    if (kept) editor.setText(kept.text);
+    if (text) editor.insert(text);
   }
 
   private sendNotes(): void {
@@ -1008,7 +1028,7 @@ export class DiffReview {
       return;
     }
     this.notes = [];
-    this.visible = false;
+    this.close();
   }
 
   private async revert(): Promise<void> {
@@ -1027,7 +1047,8 @@ export class DiffReview {
 
   // Closes the window; kept messages wait for the next time it opens.
   close(): void {
-    this.draft = undefined;
+    this.editing = undefined;
+    this.pendingScope = undefined;
     this.anchor = undefined;
     this.wholeFile = false;
     this.visible = false;
@@ -1045,14 +1066,20 @@ export class DiffReview {
   key(k: Key): void {
     this.message = undefined;
     this.follow = true;
-    if (this.draft) this.draftKey(k, this.draft);
-    else this.reviewKey(k);
+    if (this.draft) {
+      this.draftKey(k, this.draft);
+      if (!this.editing && this.pendingScope) {
+        const { scope, files } = this.pendingScope;
+        this.pendingScope = undefined;
+        this.setScope(scope, files);
+      }
+    } else this.reviewKey(k);
     this.kit.render();
   }
 
   private draftKey(k: Key, editor: Editor): void {
     const word = k.ctrl || k.alt;
-    if (k.name === "escape" || (k.ctrl && k.name === "c")) this.draft = undefined;
+    if (k.name === "escape" || (k.ctrl && k.name === "c")) this.editing = undefined;
     else if (k.name === "return") {
       const slashes = /\\*$/.exec(editor.textBeforeCursor)?.[0].length ?? 0;
       if (k.shift || word) editor.newline();
@@ -1087,7 +1114,7 @@ export class DiffReview {
 
   private reviewKey(k: Key): void {
     const armed = this.confirmRevert;
-    this.confirmRevert = false;
+    this.confirmRevert = undefined;
     const about = this.wholeFile;
     if (k.name === "space" && !k.ctrl && !k.alt) {
       if (this.doc.rows.length === 0) return;
@@ -1141,8 +1168,8 @@ export class DiffReview {
       }
       case "delete":
         if (!this.current || this.scope !== "session") return;
-        if (armed) void this.revert();
-        else this.confirmRevert = true;
+        if (armed === this.current) void this.revert();
+        else this.confirmRevert = this.current;
         return;
       case "return":
         this.sendNotes();
@@ -1186,7 +1213,7 @@ export class DiffReview {
     if (event.button !== "left" || event.action === "move" || this.draft) return;
     const press = event.action === "press";
     this.message = undefined;
-    if (press) this.confirmRevert = false;
+    if (press) this.confirmRevert = undefined;
     if (press && contains(this.listRect, x, y)) {
       const hit = this.listRows.find((row) => row.y === y);
       if (hit) this.openFile(hit.file);

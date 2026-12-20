@@ -420,6 +420,74 @@ describe("the /diff window", () => {
     expect(text(show())).toContain("❯ abc");
   });
 
+  test("refresh disarms Delete even when the same path stays selected", async () => {
+    for (const path of ["src/a.ts", "src/b.ts"]) {
+      const { open, key, surface, reverted } = setup();
+      await open();
+      key("delete");
+      surface.refreshReview([changed(path, 20, B)]);
+      key("delete");
+      expect(reverted).toEqual([]);
+      key("delete");
+      expect(reverted).toEqual([path]);
+    }
+  });
+
+  test("refresh cannot retarget or discard a message being written", async () => {
+    for (const files of [[], [changed("src/b.ts", 20, B)]]) {
+      const { open, key, type, surface, submitted, show } = setup();
+      await open();
+      type("fix this");
+      surface.refreshReview(files);
+      expect(text(show())).toContain("fix this");
+      key("return");
+      expect(submitted[0]).toContain("src/a.ts:10");
+      expect(submitted[0]).toContain("+ten");
+      expect(submitted[0]).not.toContain("src/b.ts");
+    }
+  });
+
+  test("keeping a draft applies the newest refresh without changing its quote", async () => {
+    const { open, key, type, surface, submitted, show } = setup();
+    await open();
+    type("fix this");
+    surface.refreshReview([]);
+    surface.refreshReview([changed("src/b.ts", 20, B)]);
+    key("tab");
+    expect(text(show())).toContain("src/b.ts");
+    key("return");
+    expect(submitted[0]).toContain("src/a.ts:10");
+  });
+
+  test("discarding a draft cannot cancel a newer last-prompt refresh", async () => {
+    const { open, source, surface, show, key, type, settle } = setup();
+    let files = [changed("src/a.ts", 100, A)];
+    source.files = async () => files;
+    await open();
+    key("tab");
+    await settle();
+    type("discard me");
+    surface.refreshReview([]);
+    await settle();
+    files = [changed("src/b.ts", 20, B)];
+    surface.refreshReview([]);
+    key("escape");
+    await settle();
+    expect(text(show())).toContain("src/b.ts");
+    expect(text(show())).not.toContain("discard me");
+  });
+
+  test("opens on the last prompt when it cancels all session changes", async () => {
+    const { surface, source, show, key, settle } = setup();
+    surface.openReview(source, [], [changed("src/b.ts", 20, B)]);
+    await settle();
+    expect(text(show())).toContain("src/b.ts");
+    key("delete");
+    expect(text(show())).not.toContain("del again");
+    key("tab");
+    expect(text(show())).toContain("No changes yet.");
+  });
+
   test("a run ending refreshes the files and keeps the place and messages", async () => {
     const { open, show, surface, key, type } = setup();
     await open();

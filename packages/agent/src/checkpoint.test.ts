@@ -1336,6 +1336,25 @@ describe("commands", () => {
     );
   });
 
+  test("/diff can offer the last prompt only when the session diff is empty", async () => {
+    const files = [{ path: "a", added: 0, removed: 1, hunks: ["@@ -1 +0,0 @@", "-a"] }];
+    let session = files;
+    let lastTurn = files;
+    const registry = registryWithCoreCommands({
+      diff: async () => session,
+      lastTurnDiff: async () => lastTurn,
+    });
+    expect((await registry.execute("/diff", ctx().ctx)).data).toEqual({ kind: "diff", files });
+    session = [];
+    expect((await registry.execute("/diff", ctx().ctx)).data).toEqual({
+      kind: "diff",
+      files: [],
+      lastTurnFiles: files,
+    });
+    lastTurn = [];
+    expect((await registry.execute("/diff", ctx().ctx)).message).toBe("No changes yet.");
+  });
+
   test("/diff with no changes says so", async () => {
     const registry = registryWithCoreCommands({ diff: async () => [] });
     expect((await registry.execute("/diff", ctx().ctx)).message).toBe("No changes yet.");

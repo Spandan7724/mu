@@ -438,6 +438,8 @@ export async function runInteractive(
     return 2;
   }
 
+  const userConfig = await loadUserConfig(undefined, () => {});
+  const fullscreen = resolveTuiMode(args.tuiMode, userConfig) === "fullscreen";
   const leases = new SessionLeases("tui");
   let runtime: Awaited<ReturnType<typeof createCliSessionRuntime>>;
   try {
@@ -449,6 +451,7 @@ export async function runInteractive(
       permissionMode: args.permissionMode,
       allowAll: args.allowAll,
       savedPermissionMode: true,
+      reviewLastTurn: fullscreen,
       noInstructions: args.noInstructions,
       noCheckpoints: args.noCheckpoints,
       addDirs: args.addDirs,
@@ -477,8 +480,6 @@ export async function runInteractive(
   const registry = createRendererRegistry(profile, extensions.renderers, process.cwd());
   const depth = muColorDepth();
   let app: App;
-  const userConfig = await loadUserConfig(undefined, () => {});
-  const fullscreen = resolveTuiMode(args.tuiMode, userConfig) === "fullscreen";
   const remote = Boolean(process.env.SSH_TTY || process.env.SSH_CONNECTION);
   // Fullscreen draws from the app itself, so it ignores the inline frames passed to it.
   const surface = fullscreen
@@ -2278,6 +2279,7 @@ export async function runInteractive(
           busy: () => agent.isRunning,
         },
         data.files,
+        data.lastTurnFiles,
       );
     } else if (data?.kind === "diff") {
       const render = (width: number) => renderDiffCommand(data, width, depth);
