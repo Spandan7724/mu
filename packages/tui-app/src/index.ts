@@ -119,6 +119,7 @@ export {
 export type { ColorDepth, RGB, Style, SyntaxRole } from "./style.ts";
 export {
   AGENT_LABEL,
+  AGENT_MARK,
   detectColorDepth,
   GLYPHS,
   hyperlink,

@@ -185,6 +185,8 @@ export function mutateShimmer(
     .join("");
 }
 
+// The agent's name, where it is named (the welcome row, the cost breakdown).
 export const AGENT_LABEL = "mu";
-// "mu" + two spaces, so continuation lines hang under the text.
-export const AGENT_INDENT = " ".repeat(AGENT_LABEL.length + 2);
+// Opens each of the agent's messages; continuation lines hang under the text after it.
+export const AGENT_MARK = "●";
+export const AGENT_INDENT = " ".repeat(AGENT_MARK.length + 1);

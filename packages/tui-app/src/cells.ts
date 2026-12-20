@@ -14,7 +14,7 @@ import {
 import { parseReview, type ReviewPart } from "./review-message.ts";
 import {
   AGENT_INDENT,
-  AGENT_LABEL,
+  AGENT_MARK,
   type ColorDepth,
   GLYPHS,
   INDENT,
@@ -148,13 +148,13 @@ function reviewCell(
   });
 }
 
-// mu  agent text, hanging indent under the label
+// ● agent text, hanging indent under the mark
 export function agentCell(
   text: string,
   ctx: RenderContext,
   options: { partialLastLine?: boolean } = {},
 ): string[] {
-  const label = `${accent(AGENT_LABEL, ctx.depth)}  `;
+  const label = `${accent(AGENT_MARK, ctx.depth)} `;
   // One margin short of the edge: a row reaching the last column copies joined to the next.
   const rendered = renderMarkdown(
     text,

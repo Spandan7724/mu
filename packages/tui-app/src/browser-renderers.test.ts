@@ -351,7 +351,7 @@ test("thinking between calls on one page stays inside the visit; routine compact
   think("Done here", "Found it.");
   complete("f2", "find", outcome('find "Bob"', GMAIL, "Inbox"));
   transcript = app.renderTranscript().map(stripAnsi);
-  expect(transcript).toContain("  mu  Found it.");
+  expect(transcript).toContain("  ● Found it.");
   expect(transcript.filter((line) => line.includes("mail.google.com  Inbox"))).toHaveLength(1);
 });
 

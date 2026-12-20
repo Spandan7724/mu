@@ -179,7 +179,7 @@ describe("fake-agent session", () => {
 
     expect(visible).toContain("   add retries");
     expect(visible).toContain("  › read src/api/client.ts · 142 lines");
-    expect(visible.some((line) => line.startsWith("  mu  Done"))).toBe(true);
+    expect(visible.some((line) => line.startsWith("  ● Done"))).toBe(true);
 
     app.setWidth(100);
     const bottom = app.renderBottom().map(stripAnsi);
@@ -361,7 +361,7 @@ describe("fake-agent session", () => {
     });
 
     expect(app.renderTranscript().map(stripAnsi)).toEqual(["  › Explored 2 web searches"]);
-    expect(app.renderBottom().map(stripAnsi).slice(0, 2)).toEqual(["", "  mu  response"]);
+    expect(app.renderBottom().map(stripAnsi).slice(0, 2)).toEqual(["", "  ● response"]);
   });
 
   test("the spinner and interrupt hint appear only while running", () => {
@@ -2759,7 +2759,7 @@ describe("renderer registry", () => {
         rows.findIndex((row) => row.startsWith("  ─")),
       );
     expect(above(app.renderScreen().map(stripAnsi))).toEqual([
-      "  mu  Editing.",
+      "  ● Editing.",
       "",
       "  › edit a.ts · +2 −1",
       "",
@@ -2782,7 +2782,7 @@ describe("renderer registry", () => {
       },
     });
     expect(above(app.renderScreen().map(stripAnsi))).toEqual([
-      "  mu  Editing.",
+      "  ● Editing.",
       "",
       "  › edited a.ts · 1 replacement +2 −1",
       "",
@@ -5119,7 +5119,7 @@ describe("live streaming region", () => {
 
   test("long assistant output remains one mutable screen cell while streaming", () => {
     const { app } = harness();
-    const text = Array.from({ length: 80 }, (_, index) => `word-${index}`).join(" ");
+    const text = Array.from({ length: 80 }, (_, index) => `word${index}`).join(" ");
     app.handleEvent({ type: "agent_start" });
     app.handleEvent({ type: "message_start", message: assistant("") });
 
@@ -5133,9 +5133,9 @@ describe("live streaming region", () => {
     const screen = app.renderScreen().map(stripAnsi);
 
     expect(committed).toEqual([]);
-    expect(live.some((line) => line.includes("word-79"))).toBe(true);
+    expect(live.some((line) => line.includes("word79"))).toBe(true);
     expect(final).toEqual([]);
-    expect(screen.filter((line) => line.startsWith("  mu  "))).toHaveLength(1);
+    expect(screen.filter((line) => line.startsWith("  ● "))).toHaveLength(1);
   });
 
   test("completed Markdown layout is deferred until a frame is requested", () => {
@@ -6120,12 +6120,12 @@ describe("transcript spacing", () => {
       "",
       "  › Explored 1 file, 1 search, 1 web search",
       "",
-      "  mu  I'll run the tests.",
+      "  ● I'll run the tests.",
       "",
       "  › Ran 2 commands",
       "  › created b.ts +1 −0",
       "",
-      "  mu  All set.",
+      "  ● All set.",
       "",
       "  Exported to notes.md",
       "",
@@ -6138,13 +6138,13 @@ describe("transcript spacing", () => {
       "  › Explored 1 file, 1 search, 1 web search",
       "",
       "    thinking · Planning",
-      "  mu  I'll run the tests.",
+      "  ● I'll run the tests.",
       "",
       "  › Ran 2 commands",
       "  ❯ created b.ts +1 −0",
       "",
       "    thinking · Done",
-      "  mu  All set.",
+      "  ● All set.",
       "",
       "  Exported to notes.md",
       "",
@@ -6161,7 +6161,7 @@ describe("transcript spacing", () => {
       args: { path: "a.ts" },
     });
     const running = above(app);
-    expect(running).toEqual(["  mu  Checking.", "", "  › read a.ts", ""]);
+    expect(running).toEqual(["  ● Checking.", "", "  › read a.ts", ""]);
 
     app.handleEvent({
       type: "tool_execution_end",
@@ -6176,7 +6176,7 @@ describe("transcript spacing", () => {
         timestamp: 1,
       },
     });
-    expect(above(app)).toEqual(["  mu  Checking.", "", "  › read a.ts · 1 line", ""]);
+    expect(above(app)).toEqual(["  ● Checking.", "", "  › read a.ts · 1 line", ""]);
   });
 
   test("review opens a thinking block to its whole text and closes it again", () => {
@@ -6199,7 +6199,7 @@ describe("transcript spacing", () => {
       "",
       "    The cache is warm.",
       "",
-      "  mu  Because it is cached.",
+      "  ● Because it is cached.",
       "",
       "    thinking · Done",
       "  › read a.ts · 1 line",
@@ -6209,7 +6209,7 @@ describe("transcript spacing", () => {
     expect(above(app)).toEqual([
       "   why",
       "",
-      "  mu  Because it is cached.",
+      "  ● Because it is cached.",
       "",
       "  › read a.ts · 1 line",
       "",
@@ -6218,7 +6218,7 @@ describe("transcript spacing", () => {
     hit(app, "o", true);
     expect(above(app).slice(2, 4)).toEqual([
       "  › thinking · Weighing it",
-      "  mu  Because it is cached.",
+      "  ● Because it is cached.",
     ]);
   });
 
@@ -6239,7 +6239,7 @@ describe("transcript spacing", () => {
       "",
       "  › read a.ts · 1 line",
       "",
-      "  mu  I'll run the tests.",
+      "  ● I'll run the tests.",
       "",
     ]);
     hit(app, "o", true);
@@ -6268,7 +6268,7 @@ describe("transcript spacing", () => {
       "",
       "  › Ran 2 commands",
       "",
-      "  mu  Checking the log.",
+      "  ● Checking the log.",
       "",
       "  › ran git log · ✓",
       "",
@@ -6310,7 +6310,7 @@ describe("transcript spacing", () => {
       "",
       "  › read a.ts · 1 line",
       "",
-      "  mu  Because it is cached.",
+      "  ● Because it is cached.",
       "",
     ]);
   });
@@ -6344,7 +6344,7 @@ describe("transcript spacing", () => {
       "",
       "  › read a.ts · 1 line",
       "",
-      "  mu  Because it is cached.",
+      "  ● Because it is cached.",
       "",
     ]);
     expect(written.length).toBe(before);
@@ -6917,7 +6917,7 @@ describe("provider text and stalls", () => {
     const markup = "Mercury 3. \ue200cite\ue202turn0view0\ue202turn0view2\ue201 Next.";
     app.replaceTranscript([assistant(markup)]);
     const rows = app.renderTranscript().map(stripAnsi);
-    expect(rows).toContain("  mu  Mercury 3. Next.");
+    expect(rows).toContain("  ● Mercury 3. Next.");
     expect(rows.join("\n")).not.toContain("\ue200");
 
     app.handleEvent({ type: "message_start", message: assistant("") });
@@ -6926,7 +6926,7 @@ describe("provider text and stalls", () => {
       message: assistant(markup),
       delta: { kind: "text_delta", contentIndex: 0, text: markup },
     } as AgentEvent);
-    expect(app.renderBottom().map(stripAnsi)).toContain("  mu  Mercury 3. Next.");
+    expect(app.renderBottom().map(stripAnsi)).toContain("  ● Mercury 3. Next.");
   });
 
   test("the same code points elsewhere, such as font icons in output, are kept", () => {
