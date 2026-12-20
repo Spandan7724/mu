@@ -100,7 +100,11 @@ function renderHighlightedHtml(html: string, language: string, depth: ColorDepth
       if (html[index + 1] === "/") scopes.pop();
       else {
         const classes = html.slice(index + SPAN_OPEN.length, end - 2).split(" ");
-        const isCall = () => html[html.indexOf(SPAN_CLOSE, end) + SPAN_CLOSE.length] === "(";
+        const isCall = () => {
+          let next = html.indexOf(SPAN_CLOSE, end) + SPAN_CLOSE.length;
+          while (html[next] === " " || html[next] === "\t") next++;
+          return html[next] === "(";
+        };
         scopes.push(openScope(classes, scopes, scopes.at(-1) ?? root, isCall));
       }
       index = end;
@@ -157,8 +161,27 @@ export function highlightCode(
   }
 }
 
-// Lines a fence must grow by before its start is set apart, and the lines after the cut
-// that show whether something opened above it (a comment, a string) is still open.
+// Identical colours on both sides of a cut don't prove that the parser left a scope.
+// Include the newline so that line comments end. If the parser stops reporting its
+// final mode, fail closed and keep highlighting the uncut source.
+function canSplit(head: string, tail: string, language: string | undefined): boolean {
+  const normalized = language?.trim().toLowerCase();
+  if (!normalized) return true;
+  const root = hljs.getLanguage(normalized);
+  if (!root) return true;
+  try {
+    const prefix = hljs.highlight(`${head}\n`, { language: normalized, ignoreIllegals: true });
+    if (prefix._top !== root) return false;
+    const before = renderHighlightedHtml(prefix.value, normalized, "truecolor");
+    before.pop();
+    const apart = before.concat(highlightCode(tail, normalized, "truecolor"));
+    const whole = highlightCode(`${head}\n${tail}`, normalized, "truecolor");
+    return whole.every((line, index) => line === apart[index]);
+  } catch {
+    return false;
+  }
+}
+
 const PART_LINES = 40;
 const PART_LOOKAHEAD = 8;
 const GROWING_LIMIT = 8;
@@ -196,9 +219,7 @@ export function growingCodeParts(code: string, language: string | undefined): st
   const cut = lines.length - PART_LOOKAHEAD;
   const head = lines.slice(0, cut).join("\n");
   const tail = lines.slice(cut).join("\n");
-  const whole = highlightCode(rest, language, "truecolor");
-  const apart = [head, tail].flatMap((part) => highlightCode(part, language, "truecolor"));
-  const same = whole.every((line, index) => line === apart[index]);
+  const same = canSplit(head, tail, language);
   if (same) {
     state.parts.push(head);
     state.settled += `${head}\n`;

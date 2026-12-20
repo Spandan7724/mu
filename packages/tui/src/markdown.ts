@@ -562,7 +562,8 @@ export function renderMarkdown(
       }
       const code = codeLines.join("\n");
       // An unclosed fence is still being written.
-      const parts = index < source.length ? [code] : growingCodeParts(code, language);
+      const parts =
+        depth === "none" || index < source.length ? [code] : growingCodeParts(code, language);
       const { top, bottom } = panelEdges(language, width, depth);
       out.push(...top);
       for (const part of parts)

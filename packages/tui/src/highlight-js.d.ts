@@ -5,6 +5,6 @@ declare const hljs: {
   highlight(
     code: string,
     options: { language: string; ignoreIllegals: boolean },
-  ): { value: string };
+  ): { value: string; _top?: unknown };
 };
 export default hljs;

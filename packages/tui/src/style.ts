@@ -75,7 +75,7 @@ const DARK_PALETTE: Palette = {
   eaterFade: [22, 48, 45],
   eaterPeak: [207, 250, 244],
   syntax: {
-    comment: { rgb: [127, 135, 151], ansi256: 245 },
+    comment: { rgb: [161, 171, 192], ansi256: 248 },
     keyword: { rgb: [192, 153, 255], ansi256: 141 },
     function: { rgb: [117, 181, 255], ansi256: 75 },
     variable: { rgb: [211, 217, 226], ansi256: 253 },

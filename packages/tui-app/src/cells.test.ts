@@ -96,6 +96,8 @@ describe("transcript cells (golden lines)", () => {
         eaterSpinner(47, depth),
       ].join("");
     const dark = sample("truecolor");
+    expect(styleText("x", { syntax: "comment" }, "truecolor")).toContain("38;2;161;171;192");
+    expect(styleText("x", { syntax: "comment" }, "ansi256")).toContain("38;5;248");
     expect(dark).toContain("\u001b[38;2;45;212;191m");
     expect(dark).toContain("\u001b[38;2;212;212;212m");
     setTerminalBackground([250, 250, 250]);
@@ -1234,6 +1236,8 @@ describe("components", () => {
       ["php", "<?php class Foo {}", "Foo", "type"],
       ["go", "func main() {}", "main", "function"],
       ["python", "print(len(a))", "print", "function"],
+      ["python", "print  (x)", "print", "function"],
+      ["python", "len\t(args)", "len", "function"],
       ["python", "n: int = 3", "int", "type"],
       ["python", "@dataclass", "@dataclass", "function"],
       ["json", '{"key": true}', '"key"', "property"],
