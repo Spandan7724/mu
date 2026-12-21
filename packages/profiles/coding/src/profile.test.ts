@@ -554,6 +554,10 @@ describe("prompts", () => {
     );
     expect(guidelines("bash")).toContain("Use rg --sort path, --no-messages, and repeated -e");
     expect(guidelines("bash")).toContain("never splice quote characters inside a shell regex");
+    const bash = profile.toolset.find((tool) => tool.name === "bash")?.description;
+    expect(bash).toContain("Prefer edit for targeted changes");
+    expect(bash).toContain("use shell commands or Python scripts when more efficient");
+    expect(bash).toContain("Inspect the resulting diff and verify scripted changes");
     expect(guidelines("edit")).toContain("single edit call carrying multiple edits");
     expect(guidelines("write")).toContain("Read a file before editing or overwriting it");
   });
@@ -575,7 +579,7 @@ describe("prompts", () => {
   test("the Gemini variant is for Gemini models only", () => {
     const gemini = promptOf(modelOf("openrouter/google/gemini-2.5-pro", "gemini-pro"));
     expect(gemini.length).toBe(2);
-    expect(gemini[1]?.text).toContain("exact surrounding text");
+    expect(gemini[1]?.text).toContain("When using edit, reproduce the exact surrounding text");
     for (const model of [
       modelOf("google-vertex/claude-opus-5@default", "claude-opus"),
       modelOf("google/gemma-4-31b-it", "gemma"),
