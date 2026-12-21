@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.3 — 2026-12-21
+
+### Highlights
+
+- **Shell edits appear as edits.** A bash command that changes files shows `Edited N files
+  +A −R` and groups with native edits. Expanding it shows the command and its output before
+  the per-file diffs.
+
+### Coding prompt
+
+- The agent can use shell commands or Python scripts for repetitive or multi-file changes
+  and verifies the resulting diff, while targeted changes still use edit.
+
 ## 0.5.2 — 2026-12-20
 
 ### Highlights
