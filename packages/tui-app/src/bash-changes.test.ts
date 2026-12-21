@@ -52,34 +52,40 @@ const render = (info: ToolRenderInfo) => registry.render(info, ctx).map(stripAns
 const note = "\n\n[changed 2 files: src/a.ts (+1 -1), src/b.ts (+2 -0)]";
 
 describe("a bash command that changed files", () => {
-  test("its row ends with the file count and line totals", () => {
-    const [header] = render(bash(SCRIPT, `done${note}`, { exitCode: 0, changedFiles }));
-    expect(header).toBe("    ran python3 - <<'EOF' … · ✓ 120ms · 2 files +3 −1");
+  test("measured changes take precedence over the command prefix", () => {
+    const info = bash(`rg old src && ${SCRIPT}`, `done${note}`, { exitCode: 0, changedFiles });
+    expect(registry.activityKind(info)).toBe("edit");
+    expect(render(info)).toEqual(["    Edited 2 files +3 −1"]);
   });
 
-  test("a long command is cut so the totals stay on the row", () => {
+  test("user shell commands keep the command and totals on the row", () => {
     const command = `bunx biome format --write ${"packages/very/long/path/".repeat(4)}`;
-    const [header = ""] = render(bash(command, `ok${note}`, { exitCode: 0, changedFiles }));
+    const info = bash(command, `ok${note}`, { exitCode: 0, changedFiles });
+    info.args = { command, userShell: true };
+    expect(registry.activityKind(info)).toBeUndefined();
+    const [header = ""] = render(info);
     expect(header).toEndWith("· 2 files +3 −1");
     expect(stringWidth(header)).toBeLessThanOrEqual(ctx.width);
   });
 
   test("a failed command still shows what it changed", () => {
     const [header] = render(bash(SCRIPT, `AssertionError${note}`, { exitCode: 1, changedFiles }));
-    expect(header).toBe("    ran python3 - <<'EOF' … · ✗ exit 1 · 120ms · 2 files +3 −1");
+    expect(header).toBe("    Edited 2 files, 1 failed +3 −1");
   });
 
-  test("expanded, it shows the output without the model's note, then each file's diff", () => {
+  test("expanded, it shows the file diffs before the script and its output", () => {
     const lines = render(bash(SCRIPT, `done${note}`, { exitCode: 0, changedFiles }, true));
-    const body = lines.slice(SCRIPT.split("\n").length).map((line) => line.trim());
-    expect(body).toEqual([
-      "done",
+    expect(lines.slice(0, 6).map((line) => line.trim())).toEqual([
+      "Edited 2 files +3 −1",
       "src/a.ts · +1 −1",
       "3 − const value = old;",
       "3 + const value = new;",
       "src/b.ts · +2 −0",
       "diff too large to keep in the session",
     ]);
+    expect(lines[6]).toContain("ran python3");
+    expect(lines.at(-1)?.trim()).toBe("done");
+    expect(lines.join("\n")).not.toContain("[changed");
   });
 
   test("collapsed output leaves out the model's note", () => {
@@ -92,12 +98,11 @@ describe("a bash command that changed files", () => {
     expect(lines[0]).toBe("    ran bun test · ✓ 120ms");
   });
 
-  test("the commands group counts distinct files and totals across its commands", () => {
+  test("edit groups count distinct files including changes left by failed commands", () => {
     const summary = registry.activitySummary(
-      "command",
+      "edit",
       [
-        bash(SCRIPT, `done${note}`, { exitCode: 0, changedFiles }),
-        bash("bun test", "1 pass", { exitCode: 0 }),
+        bash(SCRIPT, `done${note}`, { exitCode: 1, changedFiles }),
         bash("fmt", "ok", {
           exitCode: 0,
           changedFiles: [{ path: "src/a.ts", added: 1, removed: 1, hunks: [] }],
@@ -105,7 +110,7 @@ describe("a bash command that changed files", () => {
       ],
       "none",
     );
-    expect(stripAnsi(summary)).toBe("Ran 3 commands, changed 2 files +4 −2");
+    expect(stripAnsi(summary)).toBe("Edited 2 files, 1 failed +4 −2");
   });
 });
 

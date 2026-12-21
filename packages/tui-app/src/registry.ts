@@ -665,6 +665,23 @@ function changeTotals(files: readonly CommandChange[]): { added: number; removed
   };
 }
 
+function editSummary(
+  files: number,
+  diffs: readonly CheckpointDiffFile[],
+  failed: number,
+  depth: ColorDepth,
+): string {
+  const failure = styleText(`${failed} failed`, { red: true }, depth);
+  if (files === 0 && failed > 0) {
+    return styleText(`${failed} edit${failed === 1 ? "" : "s"} failed`, { red: true }, depth);
+  }
+  const counts = diffLineCounts(
+    { ...changeTotals(diffs), approximate: diffs.some((diff) => diff.approximate) },
+    depth,
+  );
+  return `Edited ${fileCount(files)}${failed > 0 ? `, ${failure}` : ""} ${counts}`;
+}
+
 function fileCount(count: number): string {
   return `${count} file${count === 1 ? "" : "s"}`;
 }
@@ -1450,37 +1467,25 @@ export class RendererRegistry {
     if (activityKind === "command") {
       const failed = infos.filter((info) => info.result?.isError).length;
       const failure = failed > 0 ? `, ${styleText(`${failed} failed`, { red: true }, depth)}` : "";
-      // A failed command's changes happened too, so they count.
-      const changes = infos.flatMap(commandChanges);
-      const files = new Set(changes.map((file) => file.path)).size;
-      const changed =
-        files > 0
-          ? `, changed ${fileCount(files)} ${diffLineCounts(changeTotals(changes), depth)}`
-          : "";
-      return `Ran ${infos.length} command${infos.length === 1 ? "" : "s"}${failure}${changed}`;
+      return `Ran ${infos.length} command${infos.length === 1 ? "" : "s"}${failure}`;
     }
-    // A file edited by several calls is one file, and a failed call changed nothing.
-    const done = infos.filter((info) => info.result && !info.result.isError);
     const failed = infos.filter((info) => info.result?.isError).length;
-    const diffs = done.map(
-      (info) => (info.result?.details as { diff?: CheckpointDiffFile } | undefined)?.diff,
-    );
-    const files = distinctPaths(
-      done.map((info, index) => diffs[index]?.path ?? stringArg(info.args, "path")),
-    );
-    const failure = styleText(`${failed} failed`, { red: true }, depth);
-    if (files === 0 && failed > 0) {
-      return styleText(`${failed} edit${failed === 1 ? "" : "s"} failed`, { red: true }, depth);
+    const diffs: CheckpointDiffFile[] = [];
+    const paths: string[] = [];
+    for (const info of infos) {
+      // Failed commands can leave changes; failed file edits only have proposals.
+      if (info.toolName === "bash") {
+        for (const file of commandChanges(info)) {
+          diffs.push(file);
+          paths.push(file.path);
+        }
+      } else if (info.result && !info.result.isError) {
+        const diff = (info.result.details as { diff?: CheckpointDiffFile } | undefined)?.diff;
+        if (diff) diffs.push(diff);
+        paths.push(diff?.path ?? stringArg(info.args, "path"));
+      }
     }
-    const counts = diffLineCounts(
-      {
-        added: diffs.reduce((sum, diff) => sum + (diff?.added ?? 0), 0),
-        removed: diffs.reduce((sum, diff) => sum + (diff?.removed ?? 0), 0),
-        approximate: diffs.some((diff) => diff?.approximate),
-      },
-      depth,
-    );
-    return `Edited ${files} file${files === 1 ? "" : "s"}${failed > 0 ? `, ${failure}` : ""} ${counts}`;
+    return editSummary(distinctPaths(paths), diffs, failed, depth);
   }
 
   render(info: ToolRenderInfo, ctx: RenderContext): string[] {
@@ -1681,9 +1686,15 @@ export const codingRenderers: Record<string, ToolRendererFn> = {
     const [firstLine = "", ...moreLines] = command?.split("\n") ?? [];
     const shownCommand = info.expanded || moreLines.length === 0 ? command : `${firstLine} …`;
     const changes = commandChanges(info);
+    const rows: string[] = [];
+    if (!userShell && changes.length > 0) {
+      const summary = editSummary(changes.length, changes, info.result?.isError ? 1 : 0, ctx.depth);
+      rows.push(`${MARGIN}${INDENT}${styleText(summary, { bold: true }, ctx.depth)}`);
+      if (!info.expanded) return rows;
+    }
     // The counts are reserved before the command is fitted, so they never wrap.
     const changed =
-      changes.length > 0
+      userShell && changes.length > 0
         ? `${styleText(` ${GLYPHS.separator} `, { dim: true }, ctx.depth)}${fileCount(changes.length)} ${diffLineCounts(changeTotals(changes), ctx.depth)}`
         : "";
     const shown = withoutModelNotes(info);
@@ -1704,10 +1715,16 @@ export const codingRenderers: Record<string, ToolRendererFn> = {
       changed ? { ...ctx, width: ctx.width - stringWidth(stripAnsi(changed)) } : ctx,
     );
     return [
+      ...rows,
+      ...(!userShell && info.expanded ? commandDiffs(info, ctx) : []),
       header + changed,
       ...cell,
       ...(info.expanded && info.result
-        ? [...expandedResult(shown, ctx), ...savedOutputRows(info, ctx), ...commandDiffs(info, ctx)]
+        ? [
+            ...expandedResult(shown, ctx),
+            ...savedOutputRows(info, ctx),
+            ...(userShell ? commandDiffs(info, ctx) : []),
+          ]
         : resultPreview(shown, ctx)),
     ];
   },
@@ -1747,6 +1764,7 @@ if (bashRenderer) {
   bashRenderer.ownsExpansion = true;
   bashRenderer.activityKind = (info) => {
     if (booleanArg(info.args, "userShell")) return undefined;
+    if (commandChanges(info).length > 0) return "edit";
     const command = firstString(info.args, ["command"])?.trim() ?? "";
     return /^(?:rg|ripgrep)(?:\s|$)/.test(command) ? "explore" : "command";
   };

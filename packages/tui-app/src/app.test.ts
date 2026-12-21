@@ -3117,6 +3117,32 @@ describe("activity disclosure", () => {
     expect(app.renderBottom().map(stripAnsi).join("\n")).toContain("no matches");
   });
 
+  test("a single scripted edit opens directly to its diffs and groups with native edits", () => {
+    const { app } = harness({}, { depth: "truecolor" });
+    const changedFiles = [
+      { path: "a.ts", added: 1, removed: 1, hunks: ["@@ -1 +1 @@", "-old", "+new"] },
+      { path: "b.ts", added: 5, removed: 0, hunks: [] },
+      { path: "c.ts", added: 3, removed: 0, hunks: [] },
+      { path: "d.ts", added: 0, removed: 2, hunks: [] },
+    ];
+    complete(app, "b1", "bash", { command: "python3 migrate.py" }, "done", {
+      exitCode: 0,
+      changedFiles,
+    });
+    expect(app.renderTranscript().map(stripAnsi)).toContain("  › Edited 4 files +9 −3");
+    feed(app, "\u000f");
+    press(app, "right");
+    const expanded = app.renderScreen().map(stripAnsi).join("\n");
+    expect(expanded).toContain("a.ts · +1 −1");
+    expect(expanded).toContain("1 − old");
+    expect(expanded).toContain("1 + new");
+    expect(expanded).toContain("ran python3 migrate.py");
+    press(app, "left");
+    press(app, "escape");
+    complete(app, "e1", "edit", { path: "a.ts", edits: [] }, "ok", { diff: changedFiles[0] });
+    expect(app.renderTranscript().map(stripAnsi)).toContain("  › Edited 4 files +10 −4");
+  });
+
   test("edit groups show colored aggregate and per-file line totals", () => {
     const { app } = harness({}, { depth: "truecolor" });
     complete(app, "e1", "edit", { path: "a.ts", edits: [] }, "Edited a.ts (1 replacement)", {
