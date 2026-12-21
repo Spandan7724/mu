@@ -3117,7 +3117,7 @@ describe("activity disclosure", () => {
     expect(app.renderBottom().map(stripAnsi).join("\n")).toContain("no matches");
   });
 
-  test("a single scripted edit opens directly to its diffs and groups with native edits", () => {
+  test("a single scripted edit opens to its command, output and diffs, and groups with native edits", () => {
     const { app } = harness({}, { depth: "truecolor" });
     const changedFiles = [
       { path: "a.ts", added: 1, removed: 1, hunks: ["@@ -1 +1 @@", "-old", "+new"] },
@@ -3136,7 +3136,12 @@ describe("activity disclosure", () => {
     expect(expanded).toContain("a.ts · +1 −1");
     expect(expanded).toContain("1 − old");
     expect(expanded).toContain("1 + new");
-    expect(expanded).toContain("ran python3 migrate.py");
+    const command = expanded.indexOf("ran python3 migrate.py");
+    const output = expanded.indexOf("done");
+    const firstDiff = expanded.indexOf("a.ts · +1 −1");
+    expect(command).toBeGreaterThan(0);
+    expect(output).toBeGreaterThan(command);
+    expect(firstDiff).toBeGreaterThan(output);
     press(app, "left");
     press(app, "escape");
     complete(app, "e1", "edit", { path: "a.ts", edits: [] }, "ok", { diff: changedFiles[0] });

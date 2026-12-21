@@ -1716,15 +1716,10 @@ export const codingRenderers: Record<string, ToolRendererFn> = {
     );
     return [
       ...rows,
-      ...(!userShell && info.expanded ? commandDiffs(info, ctx) : []),
       header + changed,
       ...cell,
       ...(info.expanded && info.result
-        ? [
-            ...expandedResult(shown, ctx),
-            ...savedOutputRows(info, ctx),
-            ...(userShell ? commandDiffs(info, ctx) : []),
-          ]
+        ? [...expandedResult(shown, ctx), ...savedOutputRows(info, ctx), ...commandDiffs(info, ctx)]
         : resultPreview(shown, ctx)),
     ];
   },

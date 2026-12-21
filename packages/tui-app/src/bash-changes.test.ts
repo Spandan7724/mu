@@ -73,18 +73,22 @@ describe("a bash command that changed files", () => {
     expect(header).toBe("    Edited 2 files, 1 failed +3 −1");
   });
 
-  test("expanded, it shows the file diffs before the script and its output", () => {
+  test("expanded, it shows the script and its output before the file diffs", () => {
     const lines = render(bash(SCRIPT, `done${note}`, { exitCode: 0, changedFiles }, true));
-    expect(lines.slice(0, 6).map((line) => line.trim())).toEqual([
-      "Edited 2 files +3 −1",
+    expect(lines[0]?.trim()).toBe("Edited 2 files +3 −1");
+    const command = lines.findIndex((line) => line.includes("ran python3"));
+    const output = lines.findIndex((line) => line.trim() === "done");
+    const firstDiff = lines.findIndex((line) => line.trim() === "src/a.ts · +1 −1");
+    expect(command).toBeGreaterThan(0);
+    expect(output).toBeGreaterThan(command);
+    expect(firstDiff).toBeGreaterThan(output);
+    expect(lines.slice(firstDiff).map((line) => line.trim())).toEqual([
       "src/a.ts · +1 −1",
       "3 − const value = old;",
       "3 + const value = new;",
       "src/b.ts · +2 −0",
       "diff too large to keep in the session",
     ]);
-    expect(lines[6]).toContain("ran python3");
-    expect(lines.at(-1)?.trim()).toBe("done");
     expect(lines.join("\n")).not.toContain("[changed");
   });
 
