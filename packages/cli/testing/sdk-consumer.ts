@@ -64,3 +64,25 @@ if (list.render(20, "none").length !== 2)
   throw new Error("@mu-agent/tui SelectList did not render");
 if (stringWidth(styleText("界", { accent: true }, "truecolor")) !== 2)
   throw new Error("@mu-agent/tui width ignores escape codes");
+
+const customization: import("@mu-agent/mu").Extension = {
+  name: "external",
+  activate(api) {
+    api.ui?.registerWidget({
+      id: "meter",
+      slot: "editor.above",
+      create: () => ({
+        render: (snapshot: import("@mu-agent/mu").ViewSnapshot) => ({
+          type: "meter",
+          label: "Context",
+          value: snapshot.tokens,
+          limit: snapshot.limit,
+        }),
+      }),
+    });
+    api.registerSubagent?.({ id: "external.review", description: "Review", prompt: "review" });
+  },
+};
+const viewHost = new ExtensionHost();
+await viewHost.register(customization);
+await viewHost.shutdown();

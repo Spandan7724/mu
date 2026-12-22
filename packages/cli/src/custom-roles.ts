@@ -1,3 +1,6 @@
+import { realpath, stat } from "node:fs/promises";
+import { join } from "node:path";
+import type { AnyTool } from "@mu-agent/agent";
 import { z } from "zod";
 import type { Customizations, Source } from "./customizations.ts";
 export const identifier = z
@@ -86,4 +89,20 @@ export class Roles {
       if (this.entries.get(role.id) === stored) this.entries.delete(role.id);
     };
   }
+}
+
+export function restrictRead(root: string, read: AnyTool, files: readonly string[]): AnyTool {
+  const allowed = new Set(files);
+  return {
+    ...read,
+    execute: async (id, args, signal, ...rest) => {
+      signal.throwIfAborted();
+      if (!allowed.has(args.path)) throw Error("Outside approved inputs");
+      const absolute = join(await realpath(root), args.path);
+      if ((await realpath(absolute)) !== absolute || !(await stat(absolute)).isFile())
+        throw Error("Expected a regular approved file");
+      signal.throwIfAborted();
+      return read.execute(id, { ...args, path: absolute }, signal, ...rest);
+    },
+  };
 }

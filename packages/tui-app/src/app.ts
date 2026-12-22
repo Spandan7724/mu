@@ -1084,6 +1084,10 @@ export class App {
   handleEvent(event: AgentEvent, source: ConversationSource = "main"): string[] {
     const target = source === "side" ? this.side : this.main;
     if (!target) return [];
+    if (source === "main" && this.options.widgets) {
+      if (event.type === "tool_execution_end") this.options.widgets.result?.(event.result.details);
+      if (event.type === "subagent_ended") this.options.widgets.result?.(event.details);
+    }
     this.eventView = target;
     this.eventSource = source;
     try {
@@ -1662,6 +1666,12 @@ export class App {
     prefix: string[] = [],
     renderPrefix?: (width: number) => string[],
   ): void {
+    if (this.options.widgets) {
+      this.options.widgets.result?.(undefined, true);
+      for (const m of messages)
+        if (m.role === "toolResult" || m.role === "custom")
+          this.options.widgets.result?.(m.details);
+    }
     // A window's view would otherwise be the one replaced.
     this.itemWindow = undefined;
     this.windowTask = undefined;

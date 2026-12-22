@@ -45,3 +45,38 @@ test("only reviewed roles enter the catalog; custom pins preserve built-ins", as
     await rm(h, { recursive: true, force: true });
   }
 });
+
+test("role read limits reject traversal and links before executing the parent tool", async () => {
+  const { restrictRead } = await import("./custom-roles.ts");
+  const { tool } = await import("@mu-agent/agent");
+  const { z } = await import("zod");
+  const { symlink } = await import("node:fs/promises");
+  const h = await mkdtemp(join(tmpdir(), "mu-read-"));
+  try {
+    await Bun.write(join(h, "a"), "ok");
+    const seen: string[] = [];
+    const read = restrictRead(
+      h,
+      tool({
+        name: "read",
+        description: "read",
+        inputSchema: z.object({ path: z.string() }),
+        execute: ({ path }) => {
+          seen.push(path);
+          return "ok";
+        },
+      }),
+      ["a", "link"],
+    );
+    const run = (path: string) => read.execute("id", { path }, new AbortController().signal);
+    await run("a");
+    await expect(run("../a")).rejects.toThrow("Outside");
+    if (process.platform !== "win32") {
+      await symlink(join(h, "a"), join(h, "link"));
+      await expect(run("link")).rejects.toThrow("regular");
+    }
+    expect(seen).toEqual([join(h, "a")]);
+  } finally {
+    await rm(h, { recursive: true, force: true });
+  }
+});

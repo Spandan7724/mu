@@ -449,6 +449,17 @@ export class Agent {
   private requestedThinking: ThinkingLevel | undefined;
   private readonly thinkingNotices = new Set<string>();
   private running = false;
+  private delegationInput = "";
+  private runTools: readonly string[] | undefined;
+  roleBrief(id: string) {
+    const prefix = `@${id} `;
+    return this.delegationInput.startsWith(prefix)
+      ? this.delegationInput.slice(prefix.length).trim()
+      : "";
+  }
+  allowsRunTool(name: string) {
+    return !this.runTools || this.runTools.includes(name);
+  }
   private stopping = false;
   private activeEmit: ((event: AgentEvent) => void) | undefined;
   private activeExecution: Promise<unknown> | undefined;
@@ -644,7 +655,7 @@ export class Agent {
               { text: options.systemPrompt },
             ],
           }),
-      ...(typeof parentOptions.systemPrompt === "function"
+      ...(options.inheritContext !== false && typeof parentOptions.systemPrompt === "function"
         ? { systemPrompt: parentOptions.systemPrompt }
         : {}),
       promptAgent: options.promptAgent ?? "task",
@@ -2259,7 +2270,11 @@ export class Agent {
       this.options.extensions?.emit(event);
     };
     this.activeEmit = publish;
+    this.delegationInput = typeof prompt === "string" ? prompt : "";
+    this.runTools = opts?.allowedTools;
     const execution = this.executeRun(prompt, opts, publish).finally(() => {
+      this.delegationInput = "";
+      this.runTools = undefined;
       this.running = false;
       this.activeEmit = undefined;
       this.activeExecution = undefined;

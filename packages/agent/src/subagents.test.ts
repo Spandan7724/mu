@@ -1381,3 +1381,85 @@ describe("a model chosen for one call", () => {
     expect((await host.commands.execute("/subagents", command)).handled).toBe(true);
   });
 });
+
+test("an explicitly selected role runs only its approved brief and persists findings once", async () => {
+  const role = {
+    id: "team.reviewer",
+    scope: "project",
+    revision: "r1",
+    description: "review",
+    prompt: "review only",
+    automatic: false,
+    files: ["a"],
+    maxTurns: 4,
+    model: "inherit",
+  };
+  const call = {
+    type: "toolCall" as const,
+    id: "delegate",
+    name: "task",
+    arguments: {
+      role: role.id,
+      description: "inspect",
+      prompt: "do not forward this parent secret",
+    },
+  };
+  const provider = Object.assign(
+    new FakeProvider([
+      { content: [call] },
+      { content: [{ type: "toolCall", id: "r", name: "read", arguments: { path: "a" } }] },
+      {
+        content: [{ type: "text", text: "a:1 issue" }],
+        usage: { inputTokens: 40, outputTokens: 20 },
+      },
+      { content: [{ type: "text", text: "done" }] },
+    ]),
+    { capabilities: { hostedWebSearch: true } },
+  );
+  const host = new ExtensionHost();
+  let reads = 0;
+  const parent = new Agent({
+    provider,
+    model: fakeModel,
+    extensions: host,
+    systemPrompt: "secret",
+    refreshContext: () => [customMessage("private", "secret")],
+    permissions: [{ permission: "*", pattern: "*", action: "allow" }],
+    tools: ["read", "bash"].map((name) =>
+      tool({
+        name,
+        description: name,
+        inputSchema: z.object({ path: z.string() }),
+        execute: () => {
+          reads++;
+          return "ok";
+        },
+      }),
+    ),
+  });
+  await host.register(
+    subagentsExtension({
+      parent: () => parent,
+      roles: new Map([[role.id, role]]),
+      restrictRead: (read) => read,
+      taskSession: async () => {
+        throw Error("must not open extra session");
+      },
+    }),
+  );
+  const result = await parent.run("@team.reviewer review a");
+  expect(reads).toBe(1);
+  expect(provider.requests[1]?.tools?.map((t) => t.name)).toEqual(["read"]);
+  expect(provider.requests[1]?.hostedTools).toBeUndefined();
+  expect(JSON.stringify(provider.requests[1])).not.toContain("secret");
+  expect(result.usage.inputTokens).toBe(70);
+  const restored = new Agent({ provider: new FakeProvider([]), model: fakeModel });
+  restored.resume(parent.session);
+  expect(details(restored, "task").definition).toEqual({
+    id: role.id,
+    revision: "r1",
+    findings: ["a:1 issue"],
+  });
+  await parent.shutdown();
+  await restored.shutdown();
+});

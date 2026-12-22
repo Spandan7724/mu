@@ -21,10 +21,12 @@ import {
 import { withStoredCredentials } from "./auth.ts";
 import {
   loadUserConfig,
+  readSubagentPins,
   resolveCliModel,
   savedThinkingRequest,
   thinkingCommandChoice,
 } from "./config.ts";
+import { restrictRead } from "./custom-roles.ts";
 import { muDocsFolder } from "./docs.ts";
 import { loadBuiltInExtensions } from "./extensions.ts";
 import { resolveFolder, type SessionFolders, sessionFolders } from "./folders.ts";
@@ -323,6 +325,14 @@ export async function createCliSessionRuntime(
     subagentsExtension({
       parent: () => agent,
       routesHeading: MU_SUBAGENTS_HEADING,
+      ...("roles" in loaded
+        ? {
+            roles: loaded.roles.entries,
+            rolePin: (id: string) =>
+              readSubagentPins(profile?.name ?? DEFAULT_PROFILE)[`custom:${id}`],
+            restrictRead: (read, files) => restrictRead(options.cwd, read, files),
+          }
+        : {}),
       ...(profile?.subagents?.taskSession ? { taskSession: profile.subagents.taskSession } : {}),
       ...(profile?.name === "coding" && profile.subagents ? { coding: profile.subagents } : {}),
       inspectionPermissions: rulesForPermissionMode(basePermissions, restrictiveMode),

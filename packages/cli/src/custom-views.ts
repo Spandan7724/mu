@@ -14,6 +14,19 @@ export class Views implements WidgetSurface {
   private pending = new Set<Promise<void>>();
   session = "";
   findings: readonly string[] = [];
+  result(details: unknown, reset = false) {
+    if (reset) this.findings = [];
+    if (!details || typeof details !== "object") return;
+    const d = details as { type?: string; result?: unknown; definition?: { findings?: unknown } };
+    const role = d.type === "subagent-background-result" ? (d.result as typeof d) : d;
+    if (role?.type !== "subagent") return;
+    const lines = role.definition?.findings;
+    if (Array.isArray(lines))
+      this.findings = lines
+        .slice(0, 32)
+        .filter((line): line is string => typeof line === "string")
+        .map((line) => line.slice(0, 256).replace(/[\p{Cc}\p{Cf}]/gu, " "));
+  }
   paint = () => {};
   constructor(readonly catalog: Customizations) {
     this.layouts = new Layouts(catalog);

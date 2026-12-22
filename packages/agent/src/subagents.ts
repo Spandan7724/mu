@@ -32,7 +32,20 @@ import { tool } from "./tool.ts";
 
 export type SubagentKind = "task" | "counsel" | "recall";
 
+export interface ManagedRole {
+  id: string;
+  revision: string;
+  description: string;
+  scope: string;
+  prompt: string;
+  automatic: boolean;
+  files: readonly string[];
+  maxTurns: number;
+  maxCostUsd?: number | undefined;
+  model: string;
+}
 export interface SubagentDetails {
+  definition?: { id: string; revision: string; findings: string[] };
   type: "subagent";
   kind: SubagentKind;
   description: string;
@@ -72,6 +85,8 @@ export interface SubagentRouteOverride {
 // What one call asked for through its `model`/`thinking` arguments; it wins over a
 // routeOverride for that call only.
 export interface SubagentCallChoice {
+  role?: ManagedRole;
+  brief?: string;
   model?: ModelInfo;
   thinkingLevel?: ThinkingLevel;
 }
@@ -87,6 +102,7 @@ export interface SubagentRoute {
 }
 
 export interface SubagentsCommandData {
+  custom?: { id: string; summary: string }[];
   kind: "subagents";
   routes: SubagentRoute[];
 }
@@ -110,6 +126,9 @@ export interface BackgroundSubagentResultDetails {
 }
 
 interface SubagentExtensionBaseOptions {
+  roles?: ReadonlyMap<string, ManagedRole>;
+  rolePin?: (id: string) => { model?: string; thinking?: string } | undefined;
+  restrictRead?: (read: AnyTool, files: readonly string[]) => AnyTool;
   parent: () => Agent;
   // First line of the /subagents listing.
   routesHeading?: string;
@@ -258,16 +277,37 @@ class SubagentManager {
     let progressTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       const parent = this.options.parent();
-      if (kind === "task" && this.options.taskSession)
+      const role = hooks.choice?.role;
+      if (!role && kind === "task" && this.options.taskSession)
         session = await this.options.taskSession(description, signal);
       const { model, thinkingLevel } = await this.resolve(kind, parent, hooks.choice);
       const ownModel =
         model.provider !== parent.modelInfo.provider || model.id !== parent.modelInfo.id;
-      const tools = withSessionTools(this.toolsFor(kind, parent), session);
+      let tools = withSessionTools(this.toolsFor(kind, parent), session);
+      if (role) {
+        const read = tools.find((t) => t.name === "read");
+        tools = [];
+        if (role.files.length) {
+          if (!read || !parent.allowsRunTool("read") || !this.options.restrictRead)
+            throw Error("Required read tool unavailable");
+          tools = [this.options.restrictRead(read, role.files)];
+        }
+      }
       child = parent.createChild({
         model,
         thinkingLevel,
-        systemPrompt: [this.promptFor(kind), session?.prompt?.trim()].filter(Boolean).join("\n\n"),
+        ...(role
+          ? {
+              inheritContext: false,
+              budget: {
+                maxTurns: role.maxTurns,
+                ...(role.maxCostUsd ? { maxCostUsd: role.maxCostUsd } : {}),
+              },
+            }
+          : {}),
+        systemPrompt: role
+          ? `${role.prompt}\nApproved inputs: ${JSON.stringify(role.files)}`
+          : [this.promptFor(kind), session?.prompt?.trim()].filter(Boolean).join("\n\n"),
         promptAgent: kind,
         tools,
         ...(session?.refreshContext ? { refreshContext: session.refreshContext } : {}),
@@ -326,8 +366,8 @@ class SubagentManager {
       };
       progress({ type: "assistant_start" });
       const stream = child.stream(
-        prompt,
-        kind === "recall" ? { allowedTools: tools.map((tool) => tool.name) } : undefined,
+        hooks.choice?.brief ?? prompt,
+        role || kind === "recall" ? { allowedTools: tools.map((tool) => tool.name) } : undefined,
       );
       for await (const event of stream) {
         if (event.type === "message_start" && event.message.role === "assistant") {
@@ -359,6 +399,20 @@ class SubagentManager {
       const result = await stream.result();
       const details: SubagentDetails = {
         type: "subagent",
+        ...(role
+          ? {
+              definition: {
+                id: role.id,
+                revision: role.revision,
+                findings: result.text
+                  .slice(0, 8192)
+                  .split("\n")
+                  .filter(Boolean)
+                  .slice(0, 32)
+                  .map((line) => line.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 256)),
+              },
+            }
+          : {}),
         kind,
         description,
         model: child.modelRef,
@@ -682,6 +736,7 @@ class SubagentManager {
     if (job.state !== "running" || !job.child?.isRunning) {
       return errorResult(`Subagent ${id} is not running a turn that can receive messages.`);
     }
+    if (job.choice?.role) return errorResult("Isolated roles do not accept parent follow-ups");
     job.undelivered.push(message);
     job.child.send(message);
     return textResult(`Sent to ${id}; it is delivered before the subagent's next model call.`);
@@ -805,7 +860,7 @@ class SubagentManager {
     parent: Agent,
     choice?: SubagentCallChoice,
   ): Promise<{ model: ModelInfo; thinkingLevel: ThinkingLevel; override?: SubagentRouteOverride }> {
-    const override = await this.options.routeOverride?.(kind, parent);
+    const override = choice?.role ? undefined : await this.options.routeOverride?.(kind, parent);
     const model = choice?.model ?? override?.model ?? parent.modelInfo;
     const wanted = choice?.thinkingLevel ?? override?.thinkingLevel;
     const thinkingLevel = thinkingLevelForModel(
@@ -822,6 +877,21 @@ class SubagentManager {
   // question back to the user: the agent is told to ask, never to pick.
   private async choose(asked: CallArguments): Promise<SubagentCallChoice | string> {
     const choice: SubagentCallChoice = {};
+    if (asked.role !== undefined) {
+      const role = this.options.roles?.get(asked.role);
+      if (!role) return "Unknown or inactive role";
+      const brief = this.options.parent().roleBrief(role.id);
+      if (!brief && !role.automatic) return `Explicit selection required: @${role.id} <task>`;
+      if (brief) choice.brief = brief;
+      choice.role = Object.freeze({ ...role, files: Object.freeze([...role.files]) });
+      const pin = this.options.rolePin?.(role.id);
+      asked = {
+        ...asked,
+        model: asked.model ?? pin?.model ?? (role.model === "inherit" ? undefined : role.model),
+        thinking: asked.thinking ?? pin?.thinking,
+      };
+    }
+
     if (asked.thinking) {
       if (thinkingEffort(asked.thinking) === undefined) {
         return `"${asked.thinking}" is not a reasoning level. Nothing was started. Use one of: ${THINKING_EFFORTS.join(", ")}.`;
@@ -832,6 +902,10 @@ class SubagentManager {
     const parent = this.options.parent();
     const models = await (this.options.modelChoices?.(parent) ??
       listModels().filter((model) => model.provider === parent.modelInfo.provider));
+    if (choice.role) {
+      const model = models.find((m) => `${m.provider}/${m.id}` === asked.model);
+      return model ? { ...choice, model } : "Requested role model unavailable; nothing started";
+    }
     const found = matchModel(asked.model, models);
     if ("model" in found) return { ...choice, model: found.model };
     const level = asked.thinking ? "" : " and which reasoning level (or the role's default)";
@@ -866,6 +940,7 @@ export function subagentThinking(
 }
 
 interface CallArguments {
+  role?: string | undefined;
   model?: string | undefined;
   thinking?: string | undefined;
 }
@@ -1164,13 +1239,27 @@ export function subagentsExtension(options: SubagentExtensionOptions): Extension
           fallback: true,
           run: async () => {
             const routes = await Promise.all(kinds.map((kind) => manager.route(kind)));
+            const custom = [...(options.roles?.values() ?? [])].map((role) => {
+              const model = options.rolePin?.(role.id)?.model ?? role.model;
+              return {
+                id: role.id,
+                summary: `${role.scope} · isolated · ${role.files.length ? `read ${role.files.join(", ")}` : "no tools"} · ${model === "inherit" ? options.parent().modelRef : model} · ${role.automatic ? "automatic" : "explicit"} · ${role.description}`,
+              };
+            });
             return {
               handled: true,
-              message: formatSubagentRoutes(
+              message: [
+                ...formatSubagentRoutes(
+                  routes,
+                  options.routesHeading ? { heading: options.routesHeading } : {},
+                ),
+                ...custom.map((c) => `@${c.id} · ${c.summary}`),
+              ].join("\n"),
+              data: {
+                kind: "subagents",
                 routes,
-                options.routesHeading ? { heading: options.routesHeading } : {},
-              ).join("\n"),
-              data: { kind: "subagents", routes } satisfies SubagentsCommandData,
+                ...(custom.length ? { custom } : {}),
+              } satisfies SubagentsCommandData,
             };
           },
         });
@@ -1178,9 +1267,15 @@ export function subagentsExtension(options: SubagentExtensionOptions): Extension
         api.registerTool(
           tool({
             name: "task",
-            description: TASK_DESCRIPTION + CHOICE_POLICY,
+            description:
+              TASK_DESCRIPTION +
+              CHOICE_POLICY +
+              (options.roles?.size
+                ? ` For @id requests set role to that ID. Use only explicitly requested roles unless marked automatic. ${[...options.roles.values()].map((r) => `${r.id}: ${r.automatic ? "automatic" : "explicit"} ${r.description}`).join("; ")}`
+                : ""),
             ...(options.coding ? { promptGuidelines: [CODING_TASK_GUIDELINE] } : {}),
             inputSchema: z.object({
+              role: z.string().min(1).optional(),
               description: z.string().min(1).describe("A short activity label"),
               prompt: z
                 .string()
@@ -1195,10 +1290,14 @@ export function subagentsExtension(options: SubagentExtensionOptions): Extension
             isConcurrencySafe: () => true,
             changesState: true,
             canBackground: ({ run_in_background }) => run_in_background !== true,
-            execute: ({ description, prompt, run_in_background, model, thinking }, ctx) =>
+            execute: ({ description, prompt, run_in_background, model, thinking, role }, ctx) =>
               run_in_background
-                ? manager.startBackground(description, prompt, ctx.toolCallId, { model, thinking })
-                : manager.foreground("task", description, prompt, ctx, { model, thinking }),
+                ? manager.startBackground(description, prompt, ctx.toolCallId, {
+                    model,
+                    thinking,
+                    role,
+                  })
+                : manager.foreground("task", description, prompt, ctx, { model, thinking, role }),
           }),
         );
         if (!excluded.has("subagent_status"))

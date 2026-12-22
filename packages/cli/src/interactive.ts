@@ -294,6 +294,7 @@ export function stoppedBackgroundNotice(stopped: string[]): string {
 
 export function formatSubagentsOutput(data: SubagentsCommandData, depth: ColorDepth): string[] {
   return [
+    ...(data.custom?.map((c) => `  @${c.id} · ${c.summary}`) ?? []),
     ...formatSubagentRoutes(data.routes, {
       heading: MU_SUBAGENTS_HEADING,
       name: (kind, text) => styleText(text, SUBAGENT_NAME_STYLES[kind], depth),
@@ -1732,7 +1733,11 @@ export async function runInteractive(
   // reads the saved choice on every call, so nothing else needs to be told. Choices are
   // the coding profile's own; other profiles keep their default routing.
   const pinProfile = profile?.name === "coding" ? profile.name : undefined;
-  function openSubagentRoles(routes: SubagentRoute[], source: ConversationSource): void {
+  function openSubagentRoles(
+    routes: SubagentRoute[],
+    source: ConversationSource,
+    custom: SubagentsCommandData["custom"] = [],
+  ): void {
     if (!pinProfile) return;
     const specialists = routes as (SubagentRoute & { kind: PinnableSubagent })[];
     if (specialists.length === 0) return;
@@ -1764,6 +1769,11 @@ export async function runInteractive(
       paint();
     };
     const items = (): SelectItem[] => [
+      ...custom.map((c) => ({
+        label: `@${c.id}`,
+        value: `custom:${c.id}`,
+        description: c.summary,
+      })),
       ...specialists.map((route) => {
         const model = agent.availableModel(route.model);
         const options = model?.thinking ? supportedThinkingLevels(model) : [];
@@ -1801,6 +1811,21 @@ export async function runInteractive(
       title,
       items: items(),
       onChoose: (value) => {
+        if (value.startsWith("custom:")) {
+          const id = value.slice(7);
+          app.openPicker({
+            title: id,
+            items: [
+              { label: "Use this role", value: "use" },
+              { label: "Set model", value: "model" },
+            ],
+            onChoose: (choice) => {
+              if (choice === "use") app.restorePrompt(`@${id} `);
+              else void openSubagentModels(`custom:${id}`, routes, source);
+            },
+          });
+          return;
+        }
         if (value) void openSubagentModels(value as PinnableSubagent, routes, source);
         else void saveSubagentChoice(undefined, undefined, source);
       },
@@ -1810,7 +1835,7 @@ export async function runInteractive(
   }
 
   async function openSubagentModels(
-    kind: PinnableSubagent,
+    kind: PinnableSubagent | `custom:${string}`,
     routes: SubagentRoute[],
     source: ConversationSource,
   ): Promise<void> {
@@ -1853,7 +1878,17 @@ export async function runInteractive(
       ],
       onChoose: (value) => {
         const model = value ? agent.availableModel(value) : main;
-        if (model) openSubagentLevels(kind, value || undefined, model, routes, source);
+        if (kind.startsWith("custom:") && pinProfile) {
+          void saveSubagentPin(pinProfile, kind, value ? { model: value } : undefined)
+            .then(() => {
+              commitLines([`  ${kind} model saved`]);
+              paint();
+            })
+            .catch((error) => commitLines([String(error)]));
+          return;
+        }
+        if (model)
+          openSubagentLevels(kind as PinnableSubagent, value || undefined, model, routes, source);
       },
       onBack: () => openSubagentRoles(routes, source),
     });
@@ -2366,7 +2401,7 @@ export async function runInteractive(
     } else if (data?.kind === "subagents") {
       // Fullscreen's picker carries each role's help; inline prints it above the picker.
       if (!surface) commitLines(formatSubagentsOutput(data, depth), source);
-      openSubagentRoles(data.routes, source);
+      openSubagentRoles(data.routes, source, data.custom);
     } else if (data?.kind === "mcp" && surface && data.servers.length > 0) {
       openMcpServers(data.servers);
     } else if (data?.kind === "skills" && data.skills.length > 0) {
