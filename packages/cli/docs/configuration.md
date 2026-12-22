@@ -10,6 +10,14 @@ Mu reads settings from JSON files in your home directory and in the project. Mos
 
 Mu reports a file it can't parse, or a key with the wrong type, when it starts, and ignores what it couldn't read.
 
+## Layouts and themes
+
+Put named JSON files under `~/.mu/layouts/` or `.mu/layouts/`. For example, `desk.json` can contain `{"version":1,"items":{"meter/usage":{"slot":"footer.right","collapsed":true}}}`. Review `desk` in `/extensions`, approve it and reload. Mu merges defaults, personal files, approved project files and your local `/layout` choices in that order. Missing widgets keep their settings.
+
+To change widget colors, put `{"version":1,"tokens":{"accent":"#66ccff"}}` in `~/.mu/themes/night.json`. Review and approve `night`, reload, then run `/layout theme night`. The host uses the accent on supported truecolor surfaces. Widgets can read tokens from `snapshot.colors`.
+
+Mu keeps trust decisions and private [widget state](extensions.md#save-widget-data) under `~/.mu/state/customization/`. Don't commit that directory. Custom model pins use `custom:<role-id>` inside the profile's `subagents` settings.
+
 ## `~/.mu/config.json`
 
 ```json

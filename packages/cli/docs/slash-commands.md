@@ -26,6 +26,9 @@ Press `Ctrl+P` to open the command menu while keeping your draft. In an empty co
 | `/skills` | List skills and turn each one on, to manual or off. |
 | `/mcp` | List MCP servers. `/mcp approve`, `enable`, `disable` and `reconnect` take a server name. |
 | `/keybindings` | List every key binding. |
+| `/extensions` | Inspect, review, approve, disable or recover [customizations](extensions.md). |
+| `/customize` | Preview a meter, reviewer or findings panel. Use `undo` to remove the last unchanged template file. |
+| `/layout` | [Move, open or hide widgets](extensions.md#customize-the-interface). Use `undo` or `reset` for local preferences. |
 | `/reload-extensions` | [Reload extensions](extensions.md#reload-extensions) and reopen the current session in the same terminal. |
 
 ## Coding agent

@@ -1,6 +1,6 @@
 # Extensions
 
-An extension is a TypeScript or JavaScript file that adds tools, slash commands, model providers and hooks to Mu. Mu loads extensions when it starts, with no build step.
+An extension is a TypeScript or JavaScript file that adds tools, slash commands, model providers and hooks to Mu. Mu loads approved extensions when it starts.
 
 > [!CAUTION]
 > Approved extensions run with your OS permissions. Review the whole file, including any dynamic code it runs. Approval is not a sandbox.
@@ -24,9 +24,58 @@ After adding, editing, or removing an extension, run `/reload-extensions` in the
 
 ## Recover from a broken extension
 
-Run `mu --safe-mode` or `mu --safe-mode --resume <session>` to start without importing personal or project extensions. Mu also skips skills, Markdown commands, and MCP servers. Move the broken file out of the extension folder, then restart without the flag. `/reload-extensions` keeps safe mode on.
+Run `mu --safe-mode` or `mu --safe-mode --resume <session>` to start without importing personal or project extensions. Mu also skips skills, Markdown commands, and MCP servers. Run `/extensions disable <id>` or move the broken file out of the extension folder, then restart without the flag. `/reload-extensions` keeps safe mode on.
 
 Safe mode supports the built-in coding and browser profiles in the standalone app, `-p`, and `--rpc`. It can't attach to a live `mu agents` session or load a custom profile. It doesn't sandbox tools or change your permission mode. To skip coding instructions too, add `--no-instructions`.
+
+## Customize the interface
+
+Start with `/layout` to see the widgets you already have. To move the built-in context indicator, run `/layout move mu.status/context editor.above`. Use `/layout undo` to undo the last layout change. `/layout reset` clears local overrides, not your extension files.
+
+To add a personal meter with customization API 1:
+
+1. Run `/customize meter home`. Check the proposed file and path. Use `project` instead of `home` to put it under the current directory.
+2. Type the displayed `/customize apply <revision>` command to create the file. This doesn't approve it. Mu won't overwrite an existing file.
+3. Run `/extensions review meter`, approve the displayed revision, then run `/reload-extensions`. The meter shows **Context unavailable** until Mu has a measurement and a limit.
+4. Run `/layout move meter/usage footer.right`, then `/layout collapse meter/usage`. The placement and compact label persist in this project. Use `/layout expand meter/usage` to restore the label.
+
+`/customize undo` removes the last file created by a template in this project and profile, even after restart. It refuses to delete a modified file. Reload to unload it. This is separate from `/undo` and `/layout undo`. Disabling or removing a file keeps its saved preferences. Reinstalling identical approved code at the same location can reactivate it. Disable it first to revoke approval.
+
+### Register a widget
+
+```ts
+import type { Extension } from "@mu-agent/mu";
+
+export default {
+  name: "meter",
+  activate(api) {
+    api.ui?.registerWidget({
+      id: "usage",
+      slot: "editor.above",
+      create: () => ({
+        render: s => ({
+          type: "meter",
+          label: s.collapsed ? "ctx" : "Context",
+          value: s.tokens,
+          limit: s.tokens ? s.limit : 0,
+        }),
+      }),
+    });
+  },
+} satisfies Extension;
+```
+
+Register during activation. Mu creates an instance for each mounted view. `render` returns a string, a `text` or `meter` node, or a `row`, `column`, `box`, or `list` with `children`. Keep it synchronous and free of I/O. Mu clips output to terminal cells and strips control characters. Use `api.ui.invalidate()` after an event changes what the widget displays. Return an optional `dispose()` on the instance to release view resources.
+
+Slots are `header`, `editor.above`, `editor.below`, `footer.left`, `footer.right`, `sidebar.left`, `sidebar.right`, and `overlay`. Change `composer.above` in old layout files to `editor.above`. Use `/layout hide <id>`, `show`, `order <id> <number>`, `replace`, or `append`. A replacement takes the widget slot, not the host's approval controls or composer. A failed render appears in `/extensions`.
+
+Use `/layout open <id>` to focus a widget with an `input(key, index)` handler. Escape returns to the composer. A wide fullscreen sidebar accepts clicks. Inline and fullscreen below 97 columns show a compact row above the editor. Overlays use the same rows when opened. The app can omit widgets to fit host controls. Headless and RPC sessions have no interactive view. Managed attachments only import separately approved `uiOnly` extensions for local presentation.
+
+### Save widget data
+
+`await api.state?.read("project")` returns `value`, `schema`, and `revision`. Pass that revision to `await api.state?.save("project", revision, value, schema)`. On a conflict, read again before saving. Store JSON only, up to 64 KiB including metadata per owner and scope. Don't store credentials. `global` follows the profile across projects. `project` also uses the canonical project directory. `session` requires an open session and starts fresh on a fork or new conversation. Use it after activation, not during registration.
+
+Run `/extensions restore <owner> <scope>` to restore the previous backup. To delete both the data and its backup, run `/extensions purge <owner> <scope> confirm`. Use `mu.layout project` for the local layout. Restart after recovery. An unknown newer storage version blocks writes. Keep a copy before downgrading.
 
 ## Write an extension
 

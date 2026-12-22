@@ -2,7 +2,7 @@
 
 A subagent is a separate agent that the coding agent starts to do part of a task. It has its own context, so its reading and searching don't fill the main conversation, and it reports back when it finishes. Running subagents appear in the panel below the conversation.
 
-The coding agent has three subagents:
+The coding agent has three built-in subagents:
 
 | Subagent | Use it for | Runs on by default |
 |---|---|---|
@@ -11,6 +11,31 @@ The coding agent has three subagents:
 | `recall` | Questions about earlier sessions in this project | Your model, at `low` |
 
 Run `/subagents` to see each subagent's description, the model and level it runs on, and an example request.
+
+## Add a reviewer
+
+1. Run `/customize reviewer project parser.ts`. Replace `parser.ts` with a project-relative file. For several files, separate the names with commas.
+2. Inspect the proposed `.mu/agents/reviewer.md`, then run the displayed apply command. Use `/extensions review team.reviewer` to approve the role and `/reload-extensions` to load it.
+3. Run `/subagents` to inspect the role or pin its model. Start a message with `@team.reviewer ` followed by the task. The model must call `task` with `role: "team.reviewer"` to dispatch it.
+4. For a panel, run `/customize findings home`, apply it, review `findings` and reload. Run `/layout open findings/review` and use the arrow keys to browse the latest result lines. Escape returns to the editor.
+
+This is a complete role file:
+
+```md
+---
+id: team.reviewer
+description: Review approved files for correctness.
+context: isolated
+tools: [read]
+files: [parser.ts]
+maxTurns: 8
+---
+Read only the approved files. Return one finding per line with file and line number.
+```
+
+The coding profile reads approved roles from `~/.mu/agents/` and `.mu/agents/`. Each field occupies one line. `tools` accepts only `read` with named files, or `[]` without files. The child inherits permission checks, not parent history, shell access, hosted search, or delegation. `maxTurns` accepts 1 through 32. `maxCostUsd` sets a positive limit up to 100, checked after each turn. `model` defaults to `inherit`. An explicit call model takes precedence over a pin, then the role's model. An unavailable custom model blocks dispatch.
+
+Set `automatic: true` only if the parent may select the role and supply its brief without an explicit mention. A trusted extension can also call `api.registerSubagent?.()` during activation with the same fields and a `prompt` string. These restrictions apply to the managed child, not to the extension's own code.
 
 ## task
 
