@@ -10,6 +10,7 @@ export class Views implements WidgetSurface {
   private failed = new Set<string>();
   private visible = new Map<WidgetSlot, string>();
   private focused = "";
+  private focusable: string[] = [];
   private painting = false;
   private pending = new Set<Promise<void>>();
   session = "";
@@ -123,6 +124,13 @@ export class Views implements WidgetSurface {
   input(key: string, region?: WidgetSlot, index?: number) {
     if (region) this.focused = this.visible.get(region) ?? "";
     if (!this.focused) return false;
+    if ((key === "tab" || key === "backtab") && this.focusable.length) {
+      const n = this.focusable.length;
+      this.focused =
+        this.focusable[(this.focusable.indexOf(this.focused) + (key === "tab" ? 1 : -1) + n) % n] ??
+        "";
+      return true;
+    }
     if (key === "escape") {
       this.focused = "";
       return true;
@@ -138,8 +146,31 @@ export class Views implements WidgetSurface {
   render(data: Parameters<WidgetSurface["render"]>[0]) {
     const out: WidgetRows = {};
     this.visible.clear();
-    if (!this.definitions.size || data.rows < 10 || data.columns < 16) return out;
+    this.focusable = [];
+    if (data.rows < 10 || data.columns < 16) {
+      this.focused = "";
+      return out;
+    }
     const layout = this.layouts.effective;
+    const context = layout.items["mu.status/context"];
+    if (context && !context.hidden) {
+      this.definitions.set("mu.status/context", {
+        id: "context",
+        slot: "footer.right",
+        create: () => ({
+          render: (s) => ({
+            type: "meter",
+            label: "ctx",
+            value: s.tokens,
+            limit: s.tokens ? s.limit : 0,
+          }),
+        }),
+      });
+    } else this.definitions.delete("mu.status/context");
+    if (context?.hidden) out.hideContext = true;
+    if (!this.definitions.size) return out;
+    const accent = layout.theme ? this.layouts.themes.get(layout.theme)?.accent : undefined;
+    if (accent) out.accent = accent;
     const colors = Object.freeze({
       accent: "#69bfff",
       muted: "#888888",
@@ -157,7 +188,11 @@ export class Views implements WidgetSurface {
       const place = slot.parse(prefs?.slot ?? def.slot);
       const focused = this.focused === key;
       if (place === "overlay" && !focused) continue;
-      const wide = data.fullscreen && data.columns >= 97 && place.startsWith("sidebar");
+      const wide =
+        data.fullscreen &&
+        data.columns >= 97 &&
+        place.startsWith("sidebar") &&
+        !(place === "sidebar.left" ? out["sidebar.right"] : out["sidebar.left"]);
       const footer = place.startsWith("footer");
       const target =
         (place.startsWith("sidebar") && !wide) || place === "overlay" ? "editor.above" : place;
@@ -198,7 +233,12 @@ export class Views implements WidgetSurface {
           out[target] = [];
           replaced.add(target);
         }
-        if (wide || footer) this.visible.set(target, key);
+        if (key === "mu.status/context" || (prefs?.replace && place === "footer.right"))
+          out.hideContext = true;
+        if (view.input) {
+          this.focusable.push(key);
+          if (wide || footer) this.visible.set(target, key);
+        }
         out[target] ??= [];
         out[target].push(...lines);
         if (!wide && !footer) budget -= lines.length;
@@ -208,6 +248,7 @@ export class Views implements WidgetSurface {
         this.painting = false;
       }
     }
+    if (this.focused && !this.focusable.includes(this.focused)) this.focused = "";
     return out;
   }
   async command(args: string) {

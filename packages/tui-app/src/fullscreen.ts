@@ -18,6 +18,7 @@ import {
   RowsSelection,
   renderMarkdown,
   resetPalette,
+  rgb,
   type ScreenBuffer,
   ScreenRenderer,
   type ScrollItem,
@@ -642,6 +643,11 @@ export class FullscreenSurface {
     return buffer.spans(x, y, this.screen.ansi.get(line, base));
   }
 
+  private widgetStyle(w: FullscreenFrame["widgets"]) {
+    if (!w?.accent || this.depth !== "truecolor") return this.theme.accent;
+    const color = Number.parseInt(w.accent.slice(1), 16);
+    return { fg: rgb(color >> 16, (color >> 8) & 255, color & 255) };
+  }
   private draw(f: Frame, s: FullscreenFrame): void {
     const { width, height } = f.buffer;
     const b = f.buffer;
@@ -665,7 +671,7 @@ export class FullscreenSurface {
     };
     const drawRows = (lines: string[], y: number, x = 1) =>
       lines.forEach((line, i) => {
-        b.text(x, y + i, line, this.screen.style(this.theme.accent));
+        b.text(x, y + i, line, this.screen.style(this.widgetStyle(w)));
       });
     drawRows(header, 0);
     drawRows(above, heldY - above.length);
@@ -1329,12 +1335,13 @@ export class FullscreenSurface {
     const ctx = (measured ?? 0) * 100;
     const window = s.facts.contextWindow;
     const size = window ? ` of ${compactTokens(window)}` : "";
-    facts.push(
-      one(
-        `ctx ${measured === undefined ? "–" : `${Math.round(ctx)}%`}${size}`,
-        ctx >= 80 ? t.err : ctx >= 60 ? t.mutate : t.faint,
-      ),
-    );
+    if (!s.widgets?.hideContext)
+      facts.push(
+        one(
+          `ctx ${measured === undefined ? "–" : `${Math.round(ctx)}%`}${size}`,
+          ctx >= 80 ? t.err : ctx >= 60 ? t.mutate : t.faint,
+        ),
+      );
     const running = s.facts.running.subagents + s.facts.running.shells;
     if (running > 0) facts.push(one(`${running} running ↓`, { ...t.task, bold: true }, "running"));
     const changes = s.facts.changes;
@@ -1364,7 +1371,7 @@ export class FullscreenSurface {
     const factWidth = (fact: Fact) => fact.spans.reduce((sum, sp) => sum + stringWidth(sp.text), 0);
     const extra = s.widgets?.["footer.right"]?.join(" ");
     if (extra && stringWidth(extra) + stringWidth(stripAnsi(s.status)) + 40 < width)
-      facts.splice(mode ? 1 : 0, 0, one(extra, t.accent));
+      facts.splice(mode ? 1 : 0, 0, one(extra, this.widgetStyle(s.widgets)));
     const left = [s.status, ...(s.widgets?.["footer.left"] ?? [])].join(" ");
     const leftWidth = stringWidth(stripAnsi(left));
     // Lowest priority facts go first when the row is too narrow; mode and gauge stay.

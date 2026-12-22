@@ -96,3 +96,41 @@ test("managed presentation only imports approved UI-only artifacts", async () =>
     await rm(h, { recursive: true, force: true });
   }
 });
+
+test("moving a status item, theme fallback and a throwing replacement preserve host controls", async () => {
+  const h = await mkdtemp(join(tmpdir(), "mu-widgets-"));
+  try {
+    const catalog = new Customizations(h, "coding", h, true);
+    await Bun.write(
+      join(h, ".mu/extensions/status.ts"),
+      `export default {name:'status',activate(api){api.ui.registerWidget({id:'broken',slot:'footer.right',create(){return {render(){throw Error('broken')}}}});api.ui.registerWidget({id:'colors',slot:'header',create(){return {render(s){return s.colors.accent+' '+s.colors.muted}}}})}}`,
+    );
+    await Bun.write(
+      join(h, ".mu/themes/night.json"),
+      JSON.stringify({ version: 1, tokens: { accent: "#112233" } }),
+    );
+    for (const id of ["status", "night"])
+      await catalog.manage(
+        `approve ${id} ${(await catalog.manage(`review ${id}`)).split(" ").at(-1)}`,
+      );
+    const v = new Views(await catalog.discover());
+    await v.layouts.load();
+    const host = new ExtensionHost();
+    await catalog.activate(host, v.wrap);
+    await v.command("theme night");
+    await v.command("replace status/broken");
+    const frame = v.render(data);
+    expect(frame.hideContext).toBeUndefined();
+    expect(frame.header).toEqual(["#112233 #888888"]);
+    expect(catalog.warnings.join()).toContain("status/broken");
+    await v.command("move mu.status/context editor.above");
+    const moved = v.render(data);
+    expect(moved.hideContext).toBe(true);
+    expect(moved["editor.above"]?.[0]).toContain("38%");
+    await v.command("reset");
+    expect(v.render(data).hideContext).toBeUndefined();
+    await host.shutdown();
+  } finally {
+    await rm(h, { recursive: true, force: true });
+  }
+});

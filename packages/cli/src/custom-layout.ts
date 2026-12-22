@@ -82,8 +82,10 @@ export class Layouts {
     }
     return this;
   }
+  private cached: Layout | undefined;
   get effective() {
-    return merge(this.base, this.local.current);
+    this.cached ??= merge(this.base, this.local.current);
+    return this.cached;
   }
   async change(next: Layout | "undo" | "reset") {
     const current =
@@ -97,6 +99,7 @@ export class Layouts {
     const saved = await this.store.save("mu.layout", "project", "", this.revision, value);
     this.revision = saved.revision;
     this.local = value;
+    this.cached = undefined;
   }
 }
 function merge(base: Layout, patch: Layout): Layout {

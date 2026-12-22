@@ -1,6 +1,9 @@
 import type { ViewNode, WidgetSlot } from "@mu-agent/core";
 import { truncateToWidth } from "@mu-agent/tui";
-export type WidgetRows = Partial<Record<WidgetSlot, string[]>>;
+export type WidgetRows = Partial<Record<WidgetSlot, string[]>> & {
+  hideContext?: boolean;
+  accent?: string;
+};
 export interface WidgetSurface {
   result?(details: unknown, reset?: boolean): void;
   render(data: {

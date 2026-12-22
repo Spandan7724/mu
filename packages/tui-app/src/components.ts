@@ -65,6 +65,7 @@ export interface FooterData {
   cwd: string;
   model: string;
   contextPercent?: number;
+  hideContext?: boolean;
   // Tokens in the context at the last request; 0 until one is measured.
   contextTokens?: number;
   contextWindow?: number;
@@ -193,7 +194,7 @@ function statsParts(
   if ((data.outputTokens ?? 0) > 0) tokenParts.push(`↓${formatTokens(data.outputTokens ?? 0)}`);
   const percent = Math.max(0, data.contextPercent ?? 0);
   const parts: { text: string; style: Style }[] = [{ text: data.model, style: quiet }];
-  if (data.contextPercent !== undefined && data.contextWindow !== undefined) {
+  if (!data.hideContext && data.contextPercent !== undefined && data.contextWindow !== undefined) {
     parts.push({
       text: `${(percent * 100).toFixed(1)}%/${formatTokens(data.contextWindow)}`,
       style: contextPressure(percent),

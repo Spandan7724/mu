@@ -2992,11 +2992,18 @@ export class App {
             ? styleText("side", { accent: true, bold: true }, depth)
             : undefined;
     const widgets = this.widgetRows(false);
-    if (widgets) lines.push(...(widgets.header ?? []), ...(widgets["editor.above"] ?? []));
+    const tint = (line: string) => {
+      const hex = widgets?.accent;
+      if (!hex || depth !== "truecolor") return line;
+      const color = Number.parseInt(hex.slice(1), 16);
+      return `\x1b[38;2;${color >> 16};${(color >> 8) & 255};${color & 255}m${line}\x1b[0m`;
+    };
+    if (widgets)
+      lines.push(...[...(widgets.header ?? []), ...(widgets["editor.above"] ?? [])].map(tint));
     if (this.mode === "tasks") lines.push(...this.tasksPanel(width));
     else lines.push(...composerBox(composerLines, width, depth, composerTitle));
 
-    if (widgets) lines.push(...(widgets["editor.below"] ?? []));
+    if (widgets) lines.push(...(widgets["editor.below"] ?? []).map(tint));
     const toolHint = "ctrl+o";
     const activityHint = this.activityHint();
     if (this.running) {
@@ -3039,6 +3046,7 @@ export class App {
       ...footer(
         {
           ...this.footerData,
+          ...(widgets?.hideContext ? { hideContext: true } : {}),
           ...(this.side && this.activeSource === "main" ? { side: ["ctrl+b side"] } : {}),
           ...(this.activeSource === "main" && !window ? { running: this.runningCounts() } : {}),
           ...(hint ? { hint } : {}),
@@ -3058,7 +3066,7 @@ export class App {
       if (room >= 10 && (left || right)) {
         const mid = truncateToWidth(stripAnsi(lines[i] ?? ""), room);
         lines[i] =
-          `${left} ${mid}${" ".repeat(width - stringWidth(left + right + mid) - 1)}${right}`;
+          `${tint(left)} ${mid}${" ".repeat(width - stringWidth(left + right + mid) - 1)}${tint(right)}`;
       }
     }
     return lines;
@@ -4853,7 +4861,9 @@ export class App {
       event.type === "key" &&
       !event.key.ctrl &&
       !event.key.alt &&
-      this.options.widgets?.input(event.key.name)
+      this.options.widgets?.input(
+        event.key.shift && event.key.name === "tab" ? "backtab" : event.key.name,
+      )
     )
       return;
     // Any input other than the confirming Ctrl+C disarms the exit window.
