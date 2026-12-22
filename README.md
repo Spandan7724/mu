@@ -71,12 +71,14 @@ bun run verify:npm  # build and exercise an external SDK consumer
 bun run pack:npm    # create the npm tarball in dist/
 ```
 
-Cross-platform binaries:
+Standalone builds use Bun’s ahead-of-time compiler. The build bundles the documentation first and keeps runtime imports enabled for extensions. Build each release binary on its matching platform.
 
 ```sh
 bun run build:linux
 bun run build:macos
 bun run build:windows
 ```
+
+For the previous JIT build or to cross-compile, append `--jit` to the build command, for example `bun run build:windows --jit`. The npm packages still ship JavaScript.
 
 Mu is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution requirements.

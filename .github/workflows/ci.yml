@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - bench/bun-1.5
 
 permissions:
   contents: read
@@ -24,13 +25,14 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun run lint
-      - run: bun test --path-ignore-patterns='packages/profiles/browser/**' --path-ignore-patterns='**/browser-*.test.ts'
+      - run: bun test --path-ignore-patterns='mu_eval/**' --path-ignore-patterns='packages/profiles/browser/**' --path-ignore-patterns='**/browser-*.test.ts'
       - run: bun run purity
       - run: bun run identity
       - run: bun run docs:links
       - run: bun scripts/sync-version.ts --check
-      - run: bun run build
-      - run: bun scripts/agent-view-smoke.ts ./dist/mu
+      - run: bun run build:linux
+      - run: bun scripts/agent-view-smoke.ts ./dist/mu-linux-x64
+      - run: bun scripts/compiled-cli-smoke.ts ./dist/mu-linux-x64
       # The packed layer consumers also run on the oldest supported Node.
       - uses: actions/setup-node@v6
         with:
@@ -86,6 +88,7 @@ jobs:
       - run: ./dist/mu-windows-x64.exe --version
       - run: ./dist/mu-windows-x64.exe --help
       - run: bun scripts/agent-view-smoke.ts ./dist/mu-windows-x64.exe
+      - run: bun scripts/compiled-cli-smoke.ts ./dist/mu-windows-x64.exe
 
   macos:
     runs-on: macos-15
@@ -98,9 +101,11 @@ jobs:
       - run: bun run typecheck
       - run: bun test packages/cli/src/agent-view-store.test.ts packages/cli/src/agent-view-protocol.test.ts packages/cli/src/agent-supervisor.test.ts
       - run: bun run build:macos
+      - run: codesign --force --sign - dist/mu-darwin-arm64
       - run: ./dist/mu-darwin-arm64 --version
       - run: ./dist/mu-darwin-arm64 --help
       - run: bun scripts/agent-view-smoke.ts ./dist/mu-darwin-arm64
+      - run: bun scripts/compiled-cli-smoke.ts ./dist/mu-darwin-arm64
 
   publish-platforms:
     name: Publish ${{ matrix.package }}

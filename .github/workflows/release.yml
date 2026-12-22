@@ -69,6 +69,7 @@ jobs:
         run: codesign --force --sign - dist/${{ matrix.artifact }}
       - run: ./dist/${{ matrix.artifact }} --version
       - run: ./dist/${{ matrix.artifact }} --help
+      - run: bun scripts/compiled-cli-smoke.ts ./dist/${{ matrix.artifact }}
       - name: Verify macOS signature
         if: runner.os == 'macOS'
         run: codesign --verify --verbose dist/${{ matrix.artifact }}
