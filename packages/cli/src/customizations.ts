@@ -38,6 +38,7 @@ export interface Source {
   fingerprint: string;
   source: string;
   metadata: string;
+  uiOnly?: boolean;
   status: "pending" | "disabled" | "approved" | "incompatible" | "failed" | "active";
   reason?: string;
 }
@@ -131,6 +132,7 @@ export class Customizations {
             if (item.metadata) {
               const meta = manifest.parse(JSON.parse(item.metadata));
               item.id = meta.id;
+              item.uiOnly = meta.uiOnly === true;
               if (
                 meta.apiVersion !== 1 ||
                 (meta.profiles && !meta.profiles.includes(this.profile)) ||
@@ -175,9 +177,15 @@ export class Customizations {
   async activate(
     host: ExtensionHost,
     wrap: (entry: Source, extension: Extension) => Extension = (_, ext) => ext,
+    presentationOnly = false,
   ) {
     for (const item of this.sources) {
-      if (item.status !== "approved" || item.kind !== "extensions") continue;
+      if (
+        item.status !== "approved" ||
+        item.kind !== "extensions" ||
+        (presentationOnly && !item.uiOnly)
+      )
+        continue;
       try {
         const transpiler = new Bun.Transpiler({
           loader: item.path.endsWith(".ts") ? "ts" : "js",

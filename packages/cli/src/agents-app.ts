@@ -49,6 +49,8 @@ import {
 import type { ParsedArgs } from "./args.ts";
 import { loadUserConfig, resolveCliModel, saveShowThinking, showThinkingChoice } from "./config.ts";
 import { isCostReport, renderCostCommand } from "./cost-command.ts";
+import { Views } from "./custom-views.ts";
+import { Customizations } from "./customizations.ts";
 import { FileMentions } from "./file-mentions.ts";
 import { MU_FATAL_LABEL, muAuthFile, muBackgroundOverride, muColorDepth } from "./identity.ts";
 import {
@@ -563,11 +565,23 @@ interface ActiveConversation {
 export async function rendererRegistryForManagedProfile(
   record: Pick<ManagedSessionRecord, "profile" | "workingCwd">,
   load: typeof resolveProfile = resolveProfile,
-): Promise<{ registry: RendererRegistry; dispose: () => Promise<void> }> {
+  catalog?: Customizations,
+): Promise<{ registry: RendererRegistry; dispose: () => Promise<void>; views?: Views }> {
+  const host = new ExtensionHost();
+  const views = catalog ? new Views(catalog) : undefined;
+  if (views && catalog) {
+    await views.layouts.load();
+    await catalog.activate(host, views.wrap, true);
+  }
   if (record.profile === DEFAULT_PROFILE) {
     return {
-      registry: createRendererRegistry({ name: DEFAULT_PROFILE }, [], record.workingCwd),
-      dispose: async () => {},
+      registry: createRendererRegistry(
+        { name: DEFAULT_PROFILE },
+        host.renderers,
+        record.workingCwd,
+      ),
+      ...(views ? { views } : {}),
+      dispose: () => host.shutdown(),
     };
   }
 
@@ -576,8 +590,10 @@ export async function rendererRegistryForManagedProfile(
     presentationOnly: true,
   });
   return {
-    registry: createRendererRegistry(profile, [], record.workingCwd),
+    registry: createRendererRegistry(profile, host.renderers, record.workingCwd),
+    ...(views ? { views } : {}),
     dispose: async () => {
+      await host.shutdown();
       await profile.runtime?.shutdown?.();
     },
   };
@@ -657,7 +673,15 @@ export async function runAgentView(
       attached = true;
       const record = client.records.find((candidate) => candidate.sessionId === sessionId);
       if (!record) throw new Error(`managed session ${sessionId} is no longer available`);
-      const presentation = await rendererRegistryForManagedProfile(record);
+      const presentation = await rendererRegistryForManagedProfile(
+        record,
+        resolveProfile,
+        await new Customizations(record.workingCwd, record.profile, undefined, true).discover(),
+      );
+      if (presentation.views) {
+        presentation.views.switchSession(sessionId);
+        presentation.views.paint = paint;
+      }
       const { registry } = presentation;
       disposePresentation = presentation.dispose;
       let conversation: App;
@@ -740,6 +764,7 @@ export async function runAgentView(
         paint();
       };
       conversation = new App({
+        ...(presentation.views ? { widgets: presentation.views } : {}),
         width: terminal.columns,
         height: terminal.rows,
         depth,

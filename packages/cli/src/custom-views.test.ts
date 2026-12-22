@@ -62,3 +62,37 @@ test("widget cells are bounded and cannot emit control sequences", () => {
   expect(stringWidth(rows[0] ?? "")).toBeLessThanOrEqual(10);
   expect(() => widgetRows({ type: "row", children: Array(300).fill("x") }, 10, 1)).toThrow();
 });
+
+test("managed presentation only imports approved UI-only artifacts", async () => {
+  const { rendererRegistryForManagedProfile } = await import("./agents-app.ts");
+  const h = await mkdtemp(join(tmpdir(), "mu-attach-"));
+  try {
+    const catalog = new Customizations(h, "coding", h, true);
+    const path = join(h, ".mu/extensions/meter.js");
+    const marker = join(h, "worker");
+    await Bun.write(path, Bun.file(join(import.meta.dir, "../testing/customization-v1/meter.js")));
+    await Bun.write(
+      `${path}.mu.json`,
+      JSON.stringify({ id: "meter", apiVersion: 1, uiOnly: true }),
+    );
+    await Bun.write(
+      join(h, ".mu/extensions/mixed.ts"),
+      `await Bun.write(${JSON.stringify(marker)},'worker');export default {name:'mixed',activate(){}}`,
+    );
+    for (const id of ["meter", "mixed"])
+      await catalog.manage(
+        `approve ${id} ${(await catalog.manage(`review ${id}`)).split(" ").at(-1)}`,
+      );
+    const result = await rendererRegistryForManagedProfile(
+      { workingCwd: h, profile: "coding" },
+      undefined,
+      await catalog.discover(),
+    );
+    expect(result.views?.render(data)["editor.above"]?.[0]).toContain("38%");
+    expect(await Bun.file(marker).exists()).toBe(false);
+    await result.dispose();
+    expect(result.views?.render(data)).toEqual({});
+  } finally {
+    await rm(h, { recursive: true, force: true });
+  }
+});
