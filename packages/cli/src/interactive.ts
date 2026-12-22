@@ -99,6 +99,7 @@ import {
 } from "./config.ts";
 import { copyCommand } from "./copy-command.ts";
 import { isCostReport, renderContextCommand, renderCostCommand } from "./cost-command.ts";
+import { CustomState } from "./custom-state.ts";
 import { transcriptExportCommand } from "./export-command.ts";
 import { FileMentions } from "./file-mentions.ts";
 import { forkedNotice, forkPickerItems, isForkedCommandData } from "./fork-picker.ts";
@@ -1219,8 +1220,14 @@ export async function runInteractive(
                         return;
                       }
                       const deleted = await deleteSession(sessionId);
-                      if (deleted) await openResumePicker();
-                      else commitLines([`  no such session: ${sessionId}`]);
+                      if (deleted) {
+                        await new CustomState(
+                          homedir(),
+                          process.cwd(),
+                          profile?.name ?? "coding",
+                        ).deleteSession(sessionId);
+                        await openResumePicker();
+                      } else commitLines([`  no such session: ${sessionId}`]);
                     } catch (error) {
                       commitLines([
                         `  Could not delete ${sessionId}: ${
