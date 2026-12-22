@@ -249,6 +249,7 @@ export interface ChildAgentOptions {
   // History-only children must not run profile context loaders or inherit
   // instructions that direct them to external resources.
   inheritContext?: boolean;
+  inheritPromptHook?: boolean;
   // Replaces the inherited context refresh (a profile's per-child context).
   refreshContext?: AgentOptions["refreshContext"];
   // Names the child in the permission requests it raises through the parent; read
@@ -655,7 +656,7 @@ export class Agent {
               { text: options.systemPrompt },
             ],
           }),
-      ...(options.inheritContext !== false && typeof parentOptions.systemPrompt === "function"
+      ...(options.inheritPromptHook !== false && typeof parentOptions.systemPrompt === "function"
         ? { systemPrompt: parentOptions.systemPrompt }
         : {}),
       promptAgent: options.promptAgent ?? "task",

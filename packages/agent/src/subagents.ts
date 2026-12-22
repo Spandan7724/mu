@@ -299,6 +299,7 @@ class SubagentManager {
         ...(role
           ? {
               inheritContext: false,
+              inheritPromptHook: false,
               budget: {
                 maxTurns: role.maxTurns,
                 ...(role.maxCostUsd ? { maxCostUsd: role.maxCostUsd } : {}),
