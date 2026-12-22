@@ -103,6 +103,8 @@ export class ExtensionHost {
   readonly logs: string[] = [];
 
   private extensions: Extension[] = [];
+  private activating = new Set<Promise<void>>();
+  private shutdownPromise?: Promise<void>;
   private eventHandlers = new Map<string, ((event: ExtensionEvent) => void)[]>();
   private toolCallHooks: ((
     info: ToolCallHookInfo,
@@ -118,33 +120,90 @@ export class ExtensionHost {
   ) => InputDirective | undefined | Promise<InputDirective | undefined>)[] = [];
 
   async register(extension: Extension): Promise<void> {
-    const api: ExtensionAPI = {
-      on: (event, handler) => {
-        const list = this.eventHandlers.get(event) ?? [];
-        list.push(handler as (event: ExtensionEvent) => void);
-        this.eventHandlers.set(event, list);
-      },
-      onToolCall: (handler) => void this.toolCallHooks.push(handler),
-      onToolResult: (handler) => void this.toolResultHooks.push(handler),
-      onContext: (handler) => void this.contextHooks.push(handler),
-      registerContextProvider: (provider) => void this.contextProviders.push(provider),
-      onInput: (handler) => void this.inputHooks.push(handler),
-      registerTool: (tool) => void this.tools.set(tool.name, tool),
-      registerCommand: (command) => this.commands.register(command),
-      registerProvider: (provider) => void this.providers.set(provider.id, provider),
-      registerModels: (models) => {
-        for (const model of models) this.models.set(`${model.provider}/${model.id}`, model);
-      },
-      registerRenderer: (name, renderer) => void this.renderers.set(name, renderer),
-      log: (message) => void this.logs.push(`[${extension.name}] ${message}`),
-    };
-    await extension.activate(api);
-    this.extensions.push(extension);
+    if (this.shutdownPromise) throw new Error("Extension host has shut down");
+    const activation = this.activate(extension);
+    this.activating.add(activation);
+    try {
+      await activation;
+    } finally {
+      this.activating.delete(activation);
+    }
   }
 
-  async shutdown(): Promise<void> {
-    for (const extension of this.extensions) await extension.deactivate?.();
-    this.extensions = [];
+  private async activate(extension: Extension): Promise<void> {
+    // Read extension-owned properties before commit. Publishing must not call user code.
+    let pending: (() => void)[] | undefined = [];
+    let failed = false;
+    const stage = (publish: () => void) => {
+      if (failed || this.shutdownPromise) return;
+      if (pending) pending.push(publish);
+      else publish();
+    };
+    const put = <T>(map: Map<string, T>, key: string, value: T) => stage(() => map.set(key, value));
+    const api: ExtensionAPI = {
+      on: (event, handler) =>
+        stage(() => {
+          const list = this.eventHandlers.get(event) ?? [];
+          list.push(handler as (event: ExtensionEvent) => void);
+          this.eventHandlers.set(event, list);
+        }),
+      onToolCall: (handler) => stage(() => this.toolCallHooks.push(handler)),
+      onToolResult: (handler) => stage(() => this.toolResultHooks.push(handler)),
+      onContext: (handler) => stage(() => this.contextHooks.push(handler)),
+      registerContextProvider: (provider) => stage(() => this.contextProviders.push(provider)),
+      onInput: (handler) => stage(() => this.inputHooks.push(handler)),
+      registerTool: (tool) => put(this.tools, tool.name, tool),
+      registerCommand: (command) => stage(this.commands.prepareRegistration(command)),
+      registerProvider: (provider) => put(this.providers, provider.id, provider),
+      registerModels: (models) => {
+        for (const model of models) put(this.models, `${model.provider}/${model.id}`, model);
+      },
+      registerRenderer: (name, renderer) => put(this.renderers, name, renderer),
+      log: (message) => void this.logs.push(`[${extension.name}] ${message}`),
+    };
+    try {
+      await extension.activate(api);
+      if (this.shutdownPromise) throw new Error("Extension host has shut down");
+      for (const publish of pending) publish();
+      this.extensions.push(extension);
+    } catch (error) {
+      failed = true;
+      await this.deactivate(extension);
+      throw error;
+    } finally {
+      pending = undefined;
+    }
+  }
+
+  private async deactivate(extension: Extension): Promise<void> {
+    try {
+      await extension.deactivate?.();
+    } catch (error) {
+      this.logs.push(
+        `[${extension.name}] cleanup failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  shutdown(): Promise<void> {
+    if (this.shutdownPromise) return this.shutdownPromise;
+    this.shutdownPromise = Promise.resolve().then(async () => {
+      await Promise.allSettled(this.activating);
+      for (const extension of this.extensions.reverse()) await this.deactivate(extension);
+      this.extensions = [];
+    });
+    // Keep tool handles available for callers that rely on a tool's own shutdown error.
+    this.commands.clear();
+    this.providers.clear();
+    this.models.clear();
+    this.renderers.clear();
+    this.eventHandlers.clear();
+    this.toolCallHooks.length = 0;
+    this.toolResultHooks.length = 0;
+    this.contextHooks.length = 0;
+    this.contextProviders.length = 0;
+    this.inputHooks.length = 0;
+    return this.shutdownPromise;
   }
 
   emit(event: AgentEvent): void {

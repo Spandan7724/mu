@@ -53,6 +53,102 @@ describe("ExtensionHost registrations", () => {
     expect(host.findModel("demo-1")).toBe(model);
   });
 
+  test("a failed activation leaves no registrations and preserves the existing owner", async () => {
+    const host = new ExtensionHost();
+    const original = { render: () => ["original"] };
+    await host.register({
+      name: "owner",
+      activate: (api) => api.registerRenderer("demo", original),
+    });
+    let calls = 0;
+    let cleanups = 0;
+    let late = () => {};
+    await expect(
+      host.register({
+        name: "broken",
+        async activate(api) {
+          api.registerRenderer("demo", { render: () => ["wrong"] });
+          api.registerCommand({ name: "broken", description: "broken", run() {} });
+          api.on("agent_start", () => calls++);
+          api.onInput(() => ({ consume: true }));
+          late = () => api.registerRenderer("late", original);
+          await Promise.resolve();
+          expect(host.renderers.get("demo")).toBe(original);
+          expect(host.commands.has("broken")).toBe(false);
+          throw new Error("activation failed");
+        },
+        deactivate() {
+          cleanups++;
+          throw new Error("cleanup failed");
+        },
+      }),
+    ).rejects.toThrow("activation failed");
+    late();
+    host.emit({ type: "agent_start" });
+    expect(calls).toBe(0);
+    expect(host.commands.has("broken")).toBe(false);
+    expect(host.renderers.get("demo")).toBe(original);
+    expect(host.renderers.has("late")).toBe(false);
+    expect(await host.runInputHooks("input")).toBeUndefined();
+    await host.shutdown();
+    expect(cleanups).toBe(1);
+    expect(host.logs.join(" ")).toContain("cleanup failed");
+  });
+
+  test("shutdown closes registration, detaches hooks and continues after a cleanup failure", async () => {
+    const host = new ExtensionHost();
+    const order: string[] = [];
+    let late = () => {};
+    for (const name of ["first", "second"]) {
+      await host.register({
+        name,
+        activate(api) {
+          api.on("agent_start", () => order.push("event"));
+          late = () => api.registerRenderer("late", { render: () => [] });
+        },
+        deactivate() {
+          order.push(name);
+          if (name === "second") throw new Error("failed cleanup");
+        },
+      });
+    }
+    late();
+    expect(host.renderers.has("late")).toBe(true);
+    await Promise.all([host.shutdown(), host.shutdown()]);
+    late();
+    host.emit({ type: "agent_start" });
+    expect(host.renderers.has("late")).toBe(false);
+    expect(order).toEqual(["second", "first"]);
+    expect(host.logs.join(" ")).toContain("failed cleanup");
+    await expect(host.register({ name: "after", activate() {} })).rejects.toThrow("shut down");
+  });
+
+  test("shutdown waits for in-flight activation cleanup without publishing its commands", async () => {
+    const host = new ExtensionHost();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let cleaned = false;
+    const activation = host.register({
+      name: "slow",
+      async activate(api) {
+        api.registerCommand({ name: "slow", description: "slow", run() {} });
+        await gate;
+      },
+      async deactivate() {
+        await Promise.resolve();
+        cleaned = true;
+      },
+    });
+    const closing = host.shutdown();
+    release();
+    await closing;
+    expect(cleaned).toBe(true);
+    await expect(activation).rejects.toThrow("shut down");
+    expect(host.commands.has("slow")).toBe(false);
+  });
+
   test("deactivate runs on shutdown", async () => {
     let torn = false;
     const host = new ExtensionHost();

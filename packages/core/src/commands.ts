@@ -44,8 +44,19 @@ export class CommandRegistry {
   private commands = new Map<string, Command>();
 
   register(command: Command): void {
-    if (command.fallback && this.commands.has(command.name)) return;
-    this.commands.set(command.name, command);
+    this.prepareRegistration(command)();
+  }
+
+  prepareRegistration(command: Command): () => void {
+    const { name, fallback } = command;
+    return () => {
+      if (fallback && this.commands.has(name)) return;
+      this.commands.set(name, command);
+    };
+  }
+
+  clear(): void {
+    this.commands.clear();
   }
 
   get(name: string): Command | undefined {

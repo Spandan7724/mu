@@ -67,6 +67,12 @@ Save it as `.mu/extensions/guard.ts` and run `/reload-extensions` in the interac
 
 The `import type` line gives you type checking in an editor where `@mu-agent/mu` is installed. Mu doesn't need it at runtime. Don't import a runtime copy of `@mu-agent/mu` or another `@mu-agent/*` package in an extension. A second copy shares no classes or registries with the one running Mu, and Mu prints a warning that names both versions.
 
+## Activation and cleanup
+
+Mu publishes registrations only after `activate` succeeds. If it throws or rejects, Mu discards those registrations and calls the extension's optional `deactivate` function. Make cleanup safe even if setup only partially completed. Mu can't undo file writes or other external effects for you.
+
+On shutdown, Mu calls `deactivate` in reverse activation order. A cleanup error goes to the extension log and doesn't stop other extensions from closing.
+
 ## The extension API
 
 | Method | Use |
