@@ -550,6 +550,7 @@ export async function runInteractive(
 
   const tagline = profileTagline(profile, resolved.sessionEnvironment);
   app = new App({
+    ...(runtime.views ? { widgets: runtime.views } : {}),
     width: terminal.columns,
     height: terminal.rows,
     depth,
@@ -1110,6 +1111,15 @@ export async function runInteractive(
       return { handled: true };
     },
   });
+  if (runtime.views)
+    commands.register({
+      name: "layout",
+      description: "Inspect, move, collapse or open widgets",
+      run: async ({ args }) => ({
+        handled: true,
+        message: (await runtime.views?.command(args)) ?? "",
+      }),
+    });
   const customizations = runtime.customizations;
   if (customizations)
     commands.register({
@@ -1259,6 +1269,7 @@ export async function runInteractive(
       }
       const stopped = agent.backgroundWork;
       startNewInteractiveSession(agent, app, renderer);
+      runtime.views?.switchSession(agent.sessionId);
       void leases.keepOnly(agent.sessionId);
       sessionResumable = false;
       loadRecentSessions();
@@ -1412,6 +1423,7 @@ export async function runInteractive(
   // Provider streams often deliver several deltas in one frame interval; an
   // eager app.renderScreen() here would parse and wrap every discarded state.
   const paint = () => renderer.requestRender(() => app.renderFrame());
+  if (runtime.views) runtime.views.paint = paint;
   const paintInput = renderNow;
   // `render` draws the same rows at another width; pass it for output laid out to the width.
   const commitLines = (
@@ -2154,6 +2166,7 @@ export async function runInteractive(
       if (!tree) throw new Error("the new session was not saved");
       if (activeRun || agent.isRunning) throw new Error("a run started before the fork opened");
       agent.resume(tree);
+      runtime.views?.switchSession(agent.sessionId);
       await leases.keepOnly(agent.sessionId);
       sessionResumable = true;
       showSessionInFooter(agent, app);
@@ -2203,6 +2216,7 @@ export async function runInteractive(
       const stopped = agent.backgroundWork;
       try {
         agent.resume(tree);
+        runtime.views?.switchSession(agent.sessionId);
       } finally {
         await leases.keepOnly(agent.sessionId);
       }
@@ -2491,6 +2505,7 @@ export async function runInteractive(
       for (const event of decoder.push(String(chunk))) handleInput(event);
       if (reloadRequested) {
         try {
+          await runtime.views?.flush();
           await agent.sessionStore.save(agent.sessionId, agent.session);
           sessionResumable = true;
           break;

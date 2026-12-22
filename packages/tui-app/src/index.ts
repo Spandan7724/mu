@@ -129,3 +129,5 @@ export {
   stripAnsi,
   styleText,
 } from "./style.ts";
+
+export { type WidgetRows, type WidgetSurface, widgetRows } from "./widgets.ts";

@@ -15,12 +15,14 @@ import {
 } from "@mu-agent/agent";
 import cliPackage from "../package.json";
 import { readSkillStates } from "./config.ts";
+import { Views } from "./custom-views.ts";
 import { Customizations } from "./customizations.ts";
 import { MU_FOLDER, MU_MCP_SETUP_HINT, MU_NAME, muHome, muMcpCacheDir } from "./identity.ts";
 
 export interface BuiltInExtensions {
   host: ExtensionHost;
   customizations: Customizations;
+  views: Views;
   warnings: string[];
   // Skill roots and every discovered skill's directory, current as of the last scan.
   skillFolders: () => string[];
@@ -110,7 +112,9 @@ export async function loadBuiltInExtensions(
     home,
     options.interactive,
   ).discover(extensionOptions.userDir !== false);
-  await customizations.activate(host);
+  const views = new Views(customizations);
+  if (options.interactive) await views.layouts.load();
+  await customizations.activate(host, views.wrap);
   warnings.push(...customizations.diagnostics());
-  return { host, warnings, skillFolders, customizations };
+  return { host, warnings, skillFolders, customizations, views };
 }

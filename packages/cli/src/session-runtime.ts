@@ -86,6 +86,7 @@ export interface CliSessionRuntime {
   agent: Agent;
   profile: Profile | undefined;
   extensions: ExtensionHost;
+  views: import("./custom-views.ts").Views | undefined;
   customizations: import("./customizations.ts").Customizations | undefined;
   commands: CommandRegistry;
   agentOptions: AgentOptions;
@@ -388,10 +389,12 @@ export async function createCliSessionRuntime(
     }
   }
 
+  if ("views" in loaded) loaded.views.switchSession(agent.sessionId);
   return {
     agent,
     profile,
     extensions: loaded.host,
+    views: "views" in loaded ? loaded.views : undefined,
     customizations: "customizations" in loaded ? loaded.customizations : undefined,
     commands,
     agentOptions: { ...resolved, extensions: loaded.host },

@@ -48,6 +48,8 @@ export type {
   ExtensionEvent,
   ExtensionEventFor,
   ExtensionEventType,
+  ExtensionState,
+  ExtensionUI,
   Interruption,
   LifecycleEvent,
   LifecycleNotification,
@@ -62,11 +64,17 @@ export type {
   ProfileSideAccess,
   SavedPermissionRule,
   SessionStore,
+  StateScope,
   StreamDelta,
   Tool,
   ToolCallContext,
   ToolRenderer,
   UserContent,
+  ViewNode,
+  ViewSnapshot,
+  WidgetDefinition,
+  WidgetInstance,
+  WidgetSlot,
   WireAgentEvent,
 } from "@mu-agent/core";
 export {
@@ -128,9 +136,7 @@ export {
   storedAuthProviders,
 } from "./auth.ts";
 export type { LoginApp } from "./auth-page.ts";
-
 export type { Budget } from "./budget.ts";
-
 export type {
   DiffCommandData,
   ForkedCommandData,
@@ -147,10 +153,8 @@ export type {
   UsageLine,
   UsageSource,
 } from "./cost-report.ts";
-
 export type { LoadOptions, LoadReport } from "./extension-loader.ts";
 export { loadExtensions, resolveExtensionFiles } from "./extension-loader.ts";
-
 export type { FileSessionStoreOptions } from "./file-store.ts";
 export { FileSessionStore } from "./file-store.ts";
 export type { LoadedImage } from "./images.ts";
@@ -163,7 +167,6 @@ export type {
 export { loadMarkdownCommands, parseMarkdownCommand, toCommand } from "./markdown-commands.ts";
 export type { McpAction, McpCommandData, McpExtensionOptions } from "./mcp.ts";
 export { mcpExtension } from "./mcp.ts";
-
 export type {
   LoadMcpConfigOptions,
   McpApprovals,

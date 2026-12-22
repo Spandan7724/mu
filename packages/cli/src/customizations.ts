@@ -230,7 +230,7 @@ export class Customizations {
     ).discover();
     if (!action || action === "list")
       return [
-        ...fresh.warnings,
+        ...new Set([...fresh.warnings, ...this.warnings]),
         ...fresh.sources.map((e) => {
           const active = this.sources.find(
             (x) => x.key === e.key && x.fingerprint === e.fingerprint,

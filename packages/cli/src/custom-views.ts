@@ -1,0 +1,243 @@
+import { type WidgetRows, type WidgetSurface, widgetRows } from "@mu/tui-app";
+import type { Extension, WidgetDefinition, WidgetInstance, WidgetSlot } from "@mu-agent/agent";
+import { Layouts, qualified, slot } from "./custom-layout.ts";
+import type { Customizations, Source } from "./customizations.ts";
+
+export class Views implements WidgetSurface {
+  readonly layouts: Layouts;
+  private definitions = new Map<string, WidgetDefinition>();
+  private mounted = new Map<string, WidgetInstance>();
+  private failed = new Set<string>();
+  private visible = new Map<WidgetSlot, string>();
+  private focused = "";
+  private painting = false;
+  private pending = new Set<Promise<void>>();
+  session = "";
+  findings: readonly string[] = [];
+  paint = () => {};
+  constructor(readonly catalog: Customizations) {
+    this.layouts = new Layouts(catalog);
+  }
+  switchSession(id: string) {
+    if (this.session === id) return;
+    for (const key of this.mounted.keys()) this.unmount(key);
+    this.session = id;
+    this.focused = "";
+    this.findings = [];
+    this.failed.clear();
+  }
+  private unmount(key: string) {
+    const view = this.mounted.get(key);
+    this.mounted.delete(key);
+    try {
+      view?.dispose?.();
+    } catch {
+      this.catalog.warnings.push(`${key}: disposal failed`);
+    }
+  }
+  async flush() {
+    await Promise.all(this.pending);
+  }
+  wrap = (entry: Source, extension: Extension): Extension => ({
+    name: entry.id,
+    activate: async (api) => {
+      let alive = true;
+      let registering = true;
+      const owned = new Set<string>();
+      const remove = (key: string) => {
+        this.unmount(key);
+        this.definitions.delete(key);
+        owned.delete(key);
+      };
+      api.onDispose(() => {
+        alive = false;
+        for (const key of owned) remove(key);
+      });
+      const check = () => {
+        if (!alive || this.painting)
+          throw Error("State unavailable during paint or after disposal");
+      };
+      try {
+        await extension.activate({
+          ...api,
+          state: {
+            read: (scope) => {
+              check();
+              return this.layouts.store.read(entry.id, scope, this.session);
+            },
+            save: (scope, revision, value, schema) => {
+              check();
+              const task = this.layouts.store
+                .save(entry.id, scope, this.session, revision, value, schema)
+                .then(() => {});
+              this.pending.add(task);
+              void task.then(
+                () => this.pending.delete(task),
+                () => this.pending.delete(task),
+              );
+              return task;
+            },
+          },
+          ui: {
+            available: this.catalog.interactive,
+            invalidate: () => {
+              if (alive && !this.painting) this.paint();
+            },
+            registerWidget: (definition) => {
+              if (!registering || !alive) throw Error("Register widgets during activation");
+              if (!this.catalog.interactive) return () => {};
+              const key = qualified.parse(`${entry.id}/${definition.id}`);
+              slot.parse(definition.slot);
+              if (this.definitions.has(key) || typeof definition.create !== "function")
+                throw Error(`Invalid or duplicate widget ${key}`);
+              this.definitions.set(key, { ...definition });
+              owned.add(key);
+              return () => remove(key);
+            },
+          },
+        });
+      } finally {
+        registering = false;
+      }
+    },
+    deactivate: () => extension.deactivate?.(),
+  });
+  private fail(key: string) {
+    this.failed.add(key);
+    this.unmount(key);
+    this.catalog.warnings.push(`${key}: widget failed; /layout hide ${key}`);
+  }
+  input(key: string, region?: WidgetSlot, index?: number) {
+    if (region) this.focused = this.visible.get(region) ?? "";
+    if (!this.focused) return false;
+    if (key === "escape") {
+      this.focused = "";
+      return true;
+    }
+    try {
+      this.mounted.get(this.focused)?.input?.(key, index);
+    } catch {
+      this.fail(this.focused);
+      this.focused = "";
+    }
+    return true;
+  }
+  render(data: Parameters<WidgetSurface["render"]>[0]) {
+    const out: WidgetRows = {};
+    this.visible.clear();
+    if (!this.definitions.size || data.rows < 10 || data.columns < 16) return out;
+    const layout = this.layouts.effective;
+    const colors = Object.freeze({
+      accent: "#69bfff",
+      muted: "#888888",
+      ...(layout.theme ? this.layouts.themes.get(layout.theme) : {}),
+    });
+    let budget = Math.min(6, data.rows - 9);
+    const replaced = new Set<WidgetSlot>();
+    const entries = [...this.definitions].sort(
+      ([a], [b]) =>
+        (layout.items[a]?.order ?? 0) - (layout.items[b]?.order ?? 0) || a.localeCompare(b),
+    );
+    for (const [key, def] of entries) {
+      const prefs = layout.items[key];
+      if (prefs?.hidden || this.failed.has(key)) continue;
+      const place = slot.parse(prefs?.slot ?? def.slot);
+      const focused = this.focused === key;
+      if (place === "overlay" && !focused) continue;
+      const wide = data.fullscreen && data.columns >= 97 && place.startsWith("sidebar");
+      const footer = place.startsWith("footer");
+      const target =
+        (place.startsWith("sidebar") && !wide) || place === "overlay" ? "editor.above" : place;
+      if (replaced.has(target)) continue;
+      const columns = wide ? 32 : footer ? Math.floor(data.columns / 3) : data.columns - 2;
+      const rows = wide
+        ? Math.max(1, data.rows - 10)
+        : footer
+          ? 1
+          : Math.min(budget, focused ? 6 : place.startsWith("sidebar") ? 1 : 3);
+      if (rows < 1) continue;
+      try {
+        let view = this.mounted.get(key);
+        if (!view) {
+          view = def.create();
+          this.mounted.set(key, view);
+        }
+        this.painting = true;
+        const collapsed = prefs?.collapsed ?? false;
+        const start = performance.now();
+        const node = view.render(
+          Object.freeze({
+            ...data,
+            slot: place,
+            columns,
+            rows,
+            sessionId: this.session,
+            colors,
+            collapsed,
+            focused,
+            findings: Object.freeze([...this.findings]),
+          }),
+        );
+        const lines = widgetRows(node, columns, rows, collapsed || footer);
+        if (performance.now() - start > 50) throw Error("Slow widget");
+        if (!lines.length) continue;
+        if (prefs?.replace) {
+          out[target] = [];
+          replaced.add(target);
+        }
+        if (wide || footer) this.visible.set(target, key);
+        out[target] ??= [];
+        out[target].push(...lines);
+        if (!wide && !footer) budget -= lines.length;
+      } catch {
+        this.fail(key);
+      } finally {
+        this.painting = false;
+      }
+    }
+    return out;
+  }
+  async command(args: string) {
+    const [action, key, value] = args.trim().split(/\s+/);
+    if (!action || action === "list")
+      return (
+        [...this.definitions]
+          .map(
+            ([id, d]) =>
+              `${id} · ${JSON.stringify({ slot: d.slot, ...this.layouts.effective.items[id] })}`,
+          )
+          .join("\n") || "No widgets registered."
+      );
+    if (action === "open") {
+      if (!key || !this.definitions.has(key) || this.layouts.effective.items[key]?.hidden)
+        throw Error("Unknown or hidden widget");
+      this.focused = key;
+      return "Esc returns to the composer.";
+    }
+    if (action === "reset" || action === "undo") await this.layouts.change(action);
+    else if (action === "theme" && key && this.layouts.themes.has(key))
+      await this.layouts.change({ version: 1, theme: key, items: {} });
+    else {
+      const patch =
+        action === "move"
+          ? { slot: slot.parse(value) }
+          : action === "order"
+            ? { order: Number(value) }
+            : action === "hide" || action === "show"
+              ? { hidden: action === "hide" }
+              : action === "collapse" || action === "expand"
+                ? { collapsed: action === "collapse" }
+                : action === "replace" || action === "append"
+                  ? { replace: action === "replace" }
+                  : undefined;
+      if (!patch)
+        throw Error(
+          "Use /layout move|order|hide|show|collapse|expand|replace|append|open <id> [value], theme <id>, reset or undo",
+        );
+      await this.layouts.change({ version: 1, items: { [qualified.parse(key)]: patch } });
+    }
+    this.focused = "";
+    this.paint();
+    return "Layout saved.";
+  }
+}

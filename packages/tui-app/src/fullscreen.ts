@@ -577,7 +577,9 @@ export class FullscreenSurface {
     const width = this.terminal.columns;
     const height = this.terminal.rows;
     // The pane leaves the last column to the scrollbar.
-    app.setSize(Math.max(20, width - 1), height);
+    const widgets = app.widgetRows(true, width, height);
+    const panel = widgets?.["sidebar.left"] ?? widgets?.["sidebar.right"];
+    app.setSize(Math.max(20, width - 1 - (panel ? 33 : 0)), height);
     // A notice's timer can fire after the exit; painting would take the terminal back.
     if (this.finished) return;
     if (!this.started) {
@@ -594,6 +596,7 @@ export class FullscreenSurface {
       windowWidth: kind ? windowWidth : Math.max(30, Math.floor(width * 0.75) - 4),
       windowHeight: kind ? windowHeight : Math.max(8, height - 8),
     });
+    if (widgets) state.widgets = widgets;
     this.state = state;
     if (this.find && this.prepareFind(state)) {
       // Opening matches changes the layout. Read it once more before drawing.
@@ -645,10 +648,36 @@ export class FullscreenSurface {
     const draft = Math.max(DRAFT_MIN, Math.min(DRAFT_MAX, s.composer.rows.length));
     const statusY = height - 1;
     const boxHeight = draft + 2;
-    const boxY = Math.max(0, statusY - boxHeight);
+    const w = s.widgets;
+    const above = w?.["editor.above"] ?? [];
+    const below = w?.["editor.below"] ?? [];
+    const header = w?.header ?? [];
+    const boxY = Math.max(0, statusY - boxHeight - below.length);
     const heldY = s.held ? boxY - 1 : boxY;
     this.composerRect = { x: 1, y: boxY, width: Math.max(10, width - 2), height: boxHeight };
-    this.paneRect = { x: 0, y: 0, width: Math.max(1, width - 1), height: Math.max(1, heldY) };
+    const left = w?.["sidebar.left"];
+    const panel = left ?? w?.["sidebar.right"];
+    this.paneRect = {
+      x: left ? 33 : 0,
+      y: header.length,
+      width: Math.max(1, width - 1 - (panel ? 33 : 0)),
+      height: Math.max(1, heldY - above.length - header.length),
+    };
+    const drawRows = (lines: string[], y: number, x = 1) =>
+      lines.forEach((line, i) => {
+        b.text(x, y + i, line, this.screen.style(this.theme.accent));
+      });
+    drawRows(header, 0);
+    drawRows(above, heldY - above.length);
+    drawRows(below, statusY - below.length);
+    if (panel) {
+      const x = left ? 0 : width - 32;
+      const { y, height } = this.paneRect;
+      drawRows(panel.slice(0, height), y, x);
+      for (let i = 0; i < height; i++)
+        b.text(left ? 32 : x - 1, y + i, "│", this.screen.style(this.theme.faint));
+      f.region({ x, y, width: 32, height }, left ? "sidebar.left" : "sidebar.right");
+    }
 
     // A menu covers the welcome; its hints would show around a narrow one.
     this.recentRows = [];
@@ -918,7 +947,7 @@ export class FullscreenSurface {
     const off = this.screen.style(this.theme.faint);
     for (let y = 0; y < this.paneRect.height; y++) {
       const inThumb = y >= thumb.start && y < thumb.start + thumb.size;
-      b.text(x, y, inThumb ? "┃" : "│", inThumb ? on : off);
+      b.text(x, this.paneRect.y + y, inThumb ? "┃" : "│", inThumb ? on : off);
     }
   }
 
@@ -1333,7 +1362,10 @@ export class FullscreenSurface {
     if (branch) facts.push(one(branch, t.faint));
     facts.push(one(`$${s.facts.costUsd.toFixed(2)}`, t.faint));
     const factWidth = (fact: Fact) => fact.spans.reduce((sum, sp) => sum + stringWidth(sp.text), 0);
-    const left = s.status;
+    const extra = s.widgets?.["footer.right"]?.join(" ");
+    if (extra && stringWidth(extra) + stringWidth(stripAnsi(s.status)) + 40 < width)
+      facts.splice(mode ? 1 : 0, 0, one(extra, t.accent));
+    const left = [s.status, ...(s.widgets?.["footer.left"] ?? [])].join(" ");
     const leftWidth = stringWidth(stripAnsi(left));
     // Lowest priority facts go first when the row is too narrow; mode and gauge stay.
     const keep = Math.min(2, facts.length);
@@ -2426,6 +2458,17 @@ export class FullscreenSurface {
           if (button) app.clickApproval(button.index);
           this.requestRender();
         }
+        return true;
+      }
+      if (
+        (hit === "sidebar.left" || hit === "sidebar.right") &&
+        !this.info &&
+        !this.review?.visible &&
+        !s?.menu &&
+        !s?.prompt
+      ) {
+        app.clickWidget(hit, y - this.paneRect.y);
+        this.requestRender();
         return true;
       }
       const now = Date.now();

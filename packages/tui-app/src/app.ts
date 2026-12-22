@@ -136,6 +136,7 @@ export type ConversationSource = "main" | "side";
 // What the fullscreen view draws: the app's state in parts rather than rows, so it can
 // lay out the conversation, composer, status line and floating windows itself.
 export interface FullscreenFrame {
+  widgets?: import("./widgets.ts").WidgetRows;
   mode: AppMode;
   source: ConversationSource;
   // No conversation yet: the welcome screen.
@@ -289,6 +290,7 @@ export interface AppCallbacks {
 }
 
 export interface AppOptions {
+  widgets?: import("./widgets.ts").WidgetSurface;
   width: number;
   height?: number;
   depth: ColorDepth;
@@ -1785,6 +1787,30 @@ export class App {
   }
 
   // The app's state for the fullscreen view; see FullscreenFrame.
+  widgetRows(fullscreen: boolean, columns = this.options.width, rows = this.options.height ?? 24) {
+    if (
+      !this.options.widgets ||
+      this.mode !== "composing" ||
+      this.itemWindow ||
+      this.activeSource !== "main" ||
+      this.approvals.length ||
+      this.ctrlCPending
+    )
+      return undefined;
+    const f = this.footerData;
+    return this.options.widgets.render({
+      columns,
+      rows,
+      fullscreen,
+      model: f.model,
+      tokens: f.contextTokens ?? 0,
+      limit: f.contextWindow ?? 0,
+    });
+  }
+  clickWidget(side: "sidebar.left" | "sidebar.right", index: number) {
+    if (this.mode === "composing" && !this.approvals.length)
+      this.options.widgets?.input("click", side, index);
+  }
   fullscreenFrame(sizes: FullscreenSizes): FullscreenFrame {
     const { depth } = this.ctx;
     this.settleTasks();
@@ -2955,9 +2981,12 @@ export class App {
           : this.activeSource === "side"
             ? styleText("side", { accent: true, bold: true }, depth)
             : undefined;
+    const widgets = this.widgetRows(false);
+    if (widgets) lines.push(...(widgets.header ?? []), ...(widgets["editor.above"] ?? []));
     if (this.mode === "tasks") lines.push(...this.tasksPanel(width));
     else lines.push(...composerBox(composerLines, width, depth, composerTitle));
 
+    if (widgets) lines.push(...(widgets["editor.below"] ?? []));
     const toolHint = "ctrl+o";
     const activityHint = this.activityHint();
     if (this.running) {
@@ -3011,6 +3040,17 @@ export class App {
         depth,
       ),
     );
+    if (widgets) {
+      const i = lines.length - 2;
+      const right = widgets["footer.right"]?.join(" ") ?? "";
+      const left = widgets["footer.left"]?.join(" ") ?? "";
+      const room = width - stringWidth(left + right) - 3;
+      if (room >= 10 && (left || right)) {
+        const mid = truncateToWidth(stripAnsi(lines[i] ?? ""), room);
+        lines[i] =
+          `${left} ${mid}${" ".repeat(width - stringWidth(left + right + mid) - 1)}${right}`;
+      }
+    }
     return lines;
   }
 
@@ -4795,6 +4835,17 @@ export class App {
   }
 
   handleInput(event: InputEvent): void {
+    if (
+      this.mode === "composing" &&
+      !this.approvals.length &&
+      !this.itemWindow &&
+      this.activeSource === "main" &&
+      event.type === "key" &&
+      !event.key.ctrl &&
+      !event.key.alt &&
+      this.options.widgets?.input(event.key.name)
+    )
+      return;
     // Any input other than the confirming Ctrl+C disarms the exit window.
     if (
       this.ctrlCArmedAt !== 0 &&

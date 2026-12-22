@@ -125,4 +125,14 @@ export {
 export type { AnyTool, Tool, ToolCallContext, ToolResult } from "./tools.ts";
 export { canBackground, concurrencySafe, errorResult, textResult } from "./tools.ts";
 export { VERSION } from "./version.ts";
+export type {
+  ExtensionState,
+  ExtensionUI,
+  StateScope,
+  ViewNode,
+  ViewSnapshot,
+  WidgetDefinition,
+  WidgetInstance,
+  WidgetSlot,
+} from "./views.ts";
 export { toWireEvent, type WireAgentEvent, WireEventDecoder } from "./wire.ts";

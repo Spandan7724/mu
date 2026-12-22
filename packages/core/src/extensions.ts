@@ -61,6 +61,8 @@ export type ContextProvider = (
 ) => AgentMessage[] | Promise<AgentMessage[]>;
 
 export interface ExtensionAPI {
+  readonly ui?: import("./views.ts").ExtensionUI;
+  readonly state?: import("./views.ts").ExtensionState;
   on<T extends ExtensionEventType>(event: T, handler: (event: ExtensionEventFor<T>) => void): void;
   onToolCall(
     handler: (
