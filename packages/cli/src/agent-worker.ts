@@ -47,6 +47,7 @@ export async function runAgentWorker(
     model: args.model,
     permissionMode: args.permissionMode,
     allowAll: args.allowAll,
+    safeMode: args.safeMode,
     noInstructions: args.noInstructions,
     noCheckpoints: args.noCheckpoints,
     noFork: true,

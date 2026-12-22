@@ -31,6 +31,7 @@
 | `--thinking <level>` | Use this reasoning level. Defaults to the level last chosen for the model. |
 | `--profile <name>` | Load `coding`, `browser`, or a profile from a module path or package. |
 | `--resume <session>` | Continue a saved session, in the app, with `-p` or with `--rpc`. |
+| `--safe-mode` | [Start without extensions](extensions.md#recover-from-a-broken-extension), skills, Markdown commands, or MCP servers. Use a built-in profile and a standalone session. |
 | `--permission-mode <mode>` | Start in this [permission mode](permissions.md). |
 | `--allow-all` | Start in the profile's unrestricted mode: `yolo` for coding, `autonomous` for browser. |
 | `--add-dir <folder>` | Let the file tools reach this folder too. Repeatable. |

@@ -45,7 +45,6 @@ import {
   type ForkPointsCommandData,
   type LoadedImage,
   loadImageFile,
-  loadMarkdownCommands,
   type MarkdownCommandRun,
   type McpAction,
   type McpCommandData,
@@ -64,7 +63,6 @@ import {
   supportedThinkingLevels,
   type ThinkingLevel,
   thinkingLevelForModel,
-  toCommand,
   type UndoPointsCommandData,
   type UserContent,
 } from "@mu-agent/agent";
@@ -107,7 +105,6 @@ import { forkedNotice, forkPickerItems, isForkedCommandData } from "./fork-picke
 import { observeGitBranch } from "./git-branch.ts";
 import {
   MU_FATAL_LABEL,
-  MU_FOLDER,
   MU_SUBAGENTS_HEADING,
   muAuthFile,
   muAuthStore,
@@ -455,6 +452,7 @@ export async function runInteractive(
       allowAll: args.allowAll,
       savedPermissionMode: true,
       reviewLastTurn: fullscreen,
+      safeMode: args.safeMode,
       noInstructions: args.noInstructions,
       noCheckpoints: args.noCheckpoints,
       addDirs: args.addDirs,
@@ -663,13 +661,6 @@ export async function runInteractive(
       onCloseSide: () => void closeSideConversation(),
     },
   });
-  // User- and project-authored markdown commands join the built-ins.
-  for (const markdown of await loadMarkdownCommands({
-    projectDir: process.cwd(),
-    folder: MU_FOLDER,
-  })) {
-    commands.register(toCommand(markdown));
-  }
   // `/thinking high` sets the level directly; a bare `/thinking` opens the same reasoning
   // list as /model.
   const applyThinking = async (level: ThinkingLevel, source: ConversationSource) => {

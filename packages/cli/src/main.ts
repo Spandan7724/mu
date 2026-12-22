@@ -61,6 +61,10 @@ async function main(): Promise<number> {
       return EXIT.usage;
     }
     if (owner.kind === "agent-view") {
+      if (args.safeMode) {
+        io.stderr("mu: --safe-mode cannot attach to a live agent view session\n");
+        return EXIT.usage;
+      }
       if (args.mode === "tui") {
         return runAgentView(args, {
           initialSessionId: args.resumeSessionId,
@@ -178,6 +182,7 @@ async function main(): Promise<number> {
           thinking: args.thinking,
           permissionMode: args.permissionMode,
           allowAll: args.allowAll,
+          safeMode: args.safeMode,
           noInstructions: args.noInstructions,
           noCheckpoints: args.noCheckpoints,
           addDirs: args.addDirs,

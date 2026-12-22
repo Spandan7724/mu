@@ -71,6 +71,7 @@ export async function runHeadless(
       thinking: args.thinking,
       permissionMode: args.permissionMode,
       allowAll: args.allowAll,
+      safeMode: args.safeMode,
       noInstructions: args.noInstructions,
       noCheckpoints: args.noCheckpoints,
       addDirs: args.addDirs,

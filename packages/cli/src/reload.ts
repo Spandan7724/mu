@@ -25,6 +25,7 @@ export function reloadArgs(
   if (args.browserProfile) argv.push("--browser-profile", args.browserProfile);
   if (args.cdpUrl) argv.push("--cdp", args.cdpUrl);
   if (args.headless) argv.push("--headless");
+  if (args.safeMode) argv.push("--safe-mode");
   if (args.noInstructions) argv.push("--no-instructions");
   if (args.noCheckpoints) argv.push("--no-checkpoints");
   if (args.systemPromptFile) argv.push("--system-prompt", args.systemPromptFile);

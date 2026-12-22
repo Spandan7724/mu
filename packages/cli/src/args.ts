@@ -29,6 +29,7 @@ export interface ParsedArgs {
   allowAll: boolean;
   // Which surface draws the interactive app; unset, the user config decides.
   tuiMode?: TuiMode | undefined;
+  safeMode?: boolean;
   noInstructions: boolean;
   noCheckpoints: boolean;
   addDirs: string[];
@@ -188,6 +189,9 @@ export function parseArgs(argv: string[]): ParsedArgs {
       case "--allow-all":
         parsed.allowAll = true;
         break;
+      case "--safe-mode":
+        parsed.safeMode = true;
+        break;
       case "--no-instructions":
         parsed.noInstructions = true;
         break;
@@ -250,6 +254,9 @@ export function parseArgs(argv: string[]): ParsedArgs {
     parsed.errors.push("--image works with -p; in the app, paste or drop the image instead");
   }
 
+  if (parsed.safeMode && (parsed.mode === "agents" || parsed.mode === "agents-supervisor")) {
+    parsed.errors.push("--safe-mode requires a standalone session, not agent view");
+  }
   return parsed;
 }
 
@@ -358,6 +365,7 @@ Options for both agents:
       --thinking <level>     reasoning level for this run, e.g. low or high
                              (default: the level last chosen for the model)
       --profile <name>       profile to load: coding, browser, or a module path/package
+      --safe-mode            skip user extensions, skills, Markdown commands and MCP servers
       --resume <session>     resume an earlier session (interactive, -p or --rpc)
       --tui-mode <mode>      how the app uses the terminal: fullscreen (default,
                              alternate screen, mouse) or inline (keeps scrollback);

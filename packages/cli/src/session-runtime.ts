@@ -56,6 +56,7 @@ export interface SessionRuntimeOptions {
   allowAll?: boolean | undefined;
   // Start in the permission mode last chosen in the app when none is given.
   savedPermissionMode?: boolean | undefined;
+  safeMode?: boolean | undefined;
   noInstructions?: boolean | undefined;
   noCheckpoints?: boolean | undefined;
   // Leaves out /fork where the surface cannot open the new session.
@@ -182,20 +183,25 @@ export async function createCliSessionRuntime(
   let outputFolder: (() => { write: string; read: string } | undefined) | undefined;
   if (useBuiltIns) {
     const profileName = options.profile ?? DEFAULT_PROFILE;
-    profile = await resolveProfile(profileName, {
-      ...profileOptionsFromArgs(
-        {
-          noInstructions: options.noInstructions === true,
-          noCheckpoints: options.noCheckpoints === true,
-          browser: options.browser,
-        },
-        profileName,
-      ),
-      folders: () => folders?.reach() ?? flaggedFolders,
-      outputFolder: () => outputFolder?.(),
-      ...(profileName === "coding" ? await documentationOption() : {}),
-      ...(options.profileOptions ?? {}),
-    });
+    profile = await resolveProfile(
+      profileName,
+      {
+        ...profileOptionsFromArgs(
+          {
+            safeMode: options.safeMode,
+            noInstructions: options.noInstructions === true,
+            noCheckpoints: options.noCheckpoints === true,
+            browser: options.browser,
+          },
+          profileName,
+        ),
+        folders: () => folders?.reach() ?? flaggedFolders,
+        outputFolder: () => outputFolder?.(),
+        ...(profileName === "coding" ? await documentationOption() : {}),
+        ...(options.profileOptions ?? {}),
+      },
+      options.safeMode,
+    );
     for (const diagnostic of profile.diagnostics ?? [])
       options.onDiagnostic?.(`instruction warning: ${diagnostic}`);
     if (typeof model !== "string") throw new Error("profile loading requires a model reference");
@@ -239,17 +245,23 @@ export async function createCliSessionRuntime(
   }
 
   resolved = withStoredCredentials(resolved);
-  const loaded = useBuiltIns
-    ? await loadBuiltInExtensions(
-        options.cwd,
-        resolved.extensions,
-        {},
-        {},
-        {
-          project: profile?.name !== "browser",
-        },
-      )
-    : { host: resolved.extensions ?? new ExtensionHost(), warnings: [] };
+  const loaded =
+    useBuiltIns && !options.safeMode
+      ? await loadBuiltInExtensions(
+          options.cwd,
+          resolved.extensions,
+          {},
+          {},
+          {
+            project: profile?.name !== "browser",
+          },
+        )
+      : {
+          host: resolved.extensions ?? new ExtensionHost(),
+          warnings: options.safeMode
+            ? ["Safe mode: extensions, skills, Markdown commands and MCP servers are disabled."]
+            : [],
+        };
   for (const warning of loaded.warnings) options.onDiagnostic?.(warning);
 
   const pending = new Map<
@@ -363,11 +375,13 @@ export async function createCliSessionRuntime(
   });
   for (const command of profile?.commands ?? []) commands.register(command);
   for (const command of loaded.host.commands.all()) commands.register(command);
-  for (const markdown of await loadMarkdownCommands({
-    projectDir: options.cwd,
-    folder: MU_FOLDER,
-  })) {
-    commands.register(toCommand(markdown));
+  if (!options.safeMode) {
+    for (const markdown of await loadMarkdownCommands({
+      projectDir: options.cwd,
+      folder: MU_FOLDER,
+    })) {
+      commands.register(toCommand(markdown));
+    }
   }
 
   return {

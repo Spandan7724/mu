@@ -20,6 +20,12 @@ After adding, editing, or removing an extension, run `/reload-extensions` in the
 
 `/reload` only refreshes instruction files.
 
+## Recover from a broken extension
+
+Run `mu --safe-mode` or `mu --safe-mode --resume <session>` to start without importing personal or project extensions. Mu also skips skills, Markdown commands, and MCP servers. Move the broken file out of the extension folder, then restart without the flag. `/reload-extensions` keeps safe mode on.
+
+Safe mode supports the built-in coding and browser profiles in the standalone app, `-p`, and `--rpc`. It can't attach to a live `mu agents` session or load a custom profile. It doesn't sandbox tools or change your permission mode. To skip coding instructions too, add `--no-instructions`.
+
 ## Write an extension
 
 An extension's default export has a `name` and an `activate` function. `activate` receives the extension API, which it uses to register what it adds. This extension adds a tool, a slash command and a hook that blocks force pushes:

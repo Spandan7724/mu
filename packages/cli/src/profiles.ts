@@ -29,9 +29,12 @@ const importer = (specifier: string) =>
 export async function resolveProfile(
   name: string,
   options: Record<string, unknown> = {},
+  safeMode = false,
 ): Promise<Profile> {
   const builtIn = BUILT_IN[name];
-  if (builtIn) return builtIn(options);
+  if (builtIn && Object.hasOwn(BUILT_IN, name)) return builtIn(options);
+  if (safeMode)
+    throw new Error("--safe-mode only supports the built-in coding and browser profiles");
   return loadProfile(name, options, importer);
 }
 
@@ -52,11 +55,19 @@ export function browserFlags(args: BrowserFlags): BrowserFlags {
 }
 
 export function profileOptionsFromArgs(
-  args: { noInstructions?: boolean; noCheckpoints?: boolean; browser?: BrowserFlags | undefined },
+  args: {
+    safeMode?: boolean | undefined;
+    noInstructions?: boolean;
+    noCheckpoints?: boolean;
+    browser?: BrowserFlags | undefined;
+  },
   profile = DEFAULT_PROFILE,
 ): Record<string, unknown> {
   if (profile === "browser")
-    return { ...browserFlags(args.browser ?? {}), codingCommand: currentExecutableCommand([]) };
+    return {
+      ...browserFlags(args.browser ?? {}),
+      codingCommand: currentExecutableCommand(args.safeMode ? ["--safe-mode"] : []),
+    };
   return {
     ...(args.noInstructions ? { instructions: { enabled: false } } : {}),
     ...(args.noCheckpoints ? { checkpoints: false } : {}),
