@@ -1399,7 +1399,6 @@ test("an explicitly selected role runs only its approved brief and persists find
     id: "delegate",
     name: "task",
     arguments: {
-      role: role.id,
       description: "inspect",
       prompt: "do not forward this parent secret",
     },
@@ -1467,6 +1466,7 @@ test("an explicitly selected role runs only its approved brief and persists find
 test("missing roles, missing explicit consent and unavailable model pins never dispatch a child", async () => {
   for (const [id, input, reason] of [
     ["missing", "@missing review", "inactive"],
+    ["other", "@reviewer inspect", "do not substitute"],
     ["reviewer", "ordinary run", "Explicit selection"],
     ["reviewer", "@reviewer inspect", "unavailable"],
   ] as const) {

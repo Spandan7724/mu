@@ -2271,7 +2271,15 @@ export class Agent {
       this.options.extensions?.emit(event);
     };
     this.activeEmit = publish;
-    this.delegationInput = typeof prompt === "string" ? prompt : "";
+    this.delegationInput =
+      typeof prompt === "string"
+        ? prompt
+        : Array.isArray(prompt)
+          ? prompt
+              .filter((block) => block.type === "text")
+              .map((block) => block.text)
+              .join("")
+          : "";
     this.runTools = opts?.allowedTools;
     const execution = this.executeRun(prompt, opts, publish).finally(() => {
       this.delegationInput = "";

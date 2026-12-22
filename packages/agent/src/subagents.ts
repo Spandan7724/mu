@@ -478,7 +478,7 @@ class SubagentManager {
     },
     asked: CallArguments = {},
   ): Promise<ToolResult> {
-    const choice = await this.choose(asked);
+    const choice = await this.choose(asked, kind);
     if (typeof choice === "string") return errorResult(choice);
     const job = this.newJob(kind, description, ctx.toolCallId);
     job.choice = choice;
@@ -876,7 +876,19 @@ class SubagentManager {
   // Turns a call's `model`/`thinking` arguments into a choice, or the message the model
   // gets back instead of a substituted model. Anything short of one clear match sends the
   // question back to the user: the agent is told to ask, never to pick.
-  private async choose(asked: CallArguments): Promise<SubagentCallChoice | string> {
+  private async choose(
+    asked: CallArguments,
+    kind: SubagentKind = "task",
+  ): Promise<SubagentCallChoice | string> {
+    if (this.options.roles?.size) {
+      const parent = this.options.parent();
+      const selected = [...this.options.roles.keys()].find((id) => parent.roleBrief(id));
+      if (selected) {
+        if (kind !== "task" || (asked.role !== undefined && asked.role !== selected))
+          return `The user selected ${selected}; do not substitute a different role`;
+        asked = { ...asked, role: selected };
+      }
+    }
     const choice: SubagentCallChoice = {};
     if (asked.role !== undefined) {
       const role = this.options.roles?.get(asked.role);

@@ -16,7 +16,7 @@ Run `/subagents` to see each subagent's description, the model and level it runs
 
 1. Run `/customize reviewer project parser.ts`. Replace `parser.ts` with a project-relative file. For several files, separate the names with commas.
 2. Inspect the proposed `.mu/agents/reviewer.md`, then run the displayed apply command. Use `/extensions review team.reviewer` to approve the role and `/reload-extensions` to load it.
-3. Run `/subagents` to inspect the role or pin its model. Start a message with `@team.reviewer ` followed by the task. The model must call `task` with `role: "team.reviewer"` to dispatch it.
+3. Run `/subagents` to inspect the role or pin its model. Start a message with `@team.reviewer ` followed by the task. When the model calls `task`, Mu binds the call to your selected role and rejects a different role.
 4. For a panel, run `/customize findings home`, apply it, review `findings` and reload. Run `/layout open findings/review` and use the arrow keys to browse the latest result lines. Escape returns to the editor.
 
 This is a complete role file:
