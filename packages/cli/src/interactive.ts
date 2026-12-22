@@ -199,6 +199,7 @@ const COMMAND_GROUPS: Record<string, string> = {
   instructions: "project",
   reload: "project",
   "reload-extensions": "project",
+  extensions: "project",
   browser: "project",
   tabs: "project",
   signin: "project",
@@ -453,6 +454,7 @@ export async function runInteractive(
       savedPermissionMode: true,
       reviewLastTurn: fullscreen,
       safeMode: args.safeMode,
+      interactive: true,
       noInstructions: args.noInstructions,
       noCheckpoints: args.noCheckpoints,
       addDirs: args.addDirs,
@@ -1107,6 +1109,13 @@ export async function runInteractive(
       return { handled: true };
     },
   });
+  const customizations = runtime.customizations;
+  if (customizations)
+    commands.register({
+      name: "extensions",
+      description: "Inspect, review, approve or disable customizations",
+      run: async ({ args }) => ({ handled: true, message: await customizations.manage(args) }),
+    });
   commands.register({
     name: "reload-extensions",
     description: "Reload extensions and reopen this session",
@@ -2341,10 +2350,17 @@ export async function runInteractive(
       openMcpServers(data.servers);
     } else if (data?.kind === "skills" && data.skills.length > 0) {
       openSkillStates(data.skills, source);
-    } else if (result.message && surface && parsed?.name === "instructions") {
-      const lines = formatInstructionsOutput(result.message);
+    } else if (
+      result.message &&
+      surface &&
+      (parsed?.name === "instructions" || parsed?.name === "extensions")
+    ) {
+      const lines =
+        parsed?.name === "extensions"
+          ? result.message.split("\n")
+          : formatInstructionsOutput(result.message);
       surface.openInfo({
-        title: "instructions",
+        title: parsed.name,
         render: () => lines,
         keys: "↑↓ scroll · esc close",
       });
@@ -2352,7 +2368,7 @@ export async function runInteractive(
       commitLines(
         parsed?.name === "instructions"
           ? formatInstructionsOutput(result.message)
-          : [`  ${result.message}`],
+          : result.message.split("\n").map((line) => `  ${line}`),
         source,
       );
     }

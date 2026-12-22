@@ -3,7 +3,7 @@
 An extension is a TypeScript or JavaScript file that adds tools, slash commands, model providers and hooks to Mu. Mu loads extensions when it starts, with no build step.
 
 > [!CAUTION]
-> Extensions run inside Mu with your user's permissions, and Mu loads the ones in a project's `.mu/extensions/` folder without asking. Check that folder before you run Mu in a repository you don't trust.
+> Approved extensions run with your OS permissions. Review the whole file, including any dynamic code it runs. Approval is not a sandbox.
 
 ## Where to put extensions
 
@@ -12,7 +12,9 @@ An extension is a TypeScript or JavaScript file that adds tools, slash commands,
 | `~/.mu/extensions/` | Every project |
 | `.mu/extensions/` | This project |
 
-Mu loads every `.ts` and `.js` file in these folders, in alphabetical order. If an extension fails to load, Mu reports it and loads the rest.
+Run `/extensions` to see discovered files and their status. New, previously unreviewed, and changed files stay inactive, even with `--allow-all`. Run `/extensions review guard` for `guard.ts`. Check the source and scope, then type the displayed `/extensions approve guard <revision>` command. Run `/reload-extensions` to apply. Use `/extensions disable guard` and reload to turn it off. Headless sessions never prompt or approve files.
+
+Use a self-contained `.ts` or `.js` file. Bundle runtime dependencies first. Type-only imports and built-in `node:` modules are supported. Mu executes the reviewed source in memory, not a fresh read of the file. Approvals are specific to the profile, location, source and optional metadata. Don't use symlinks. An optional `guard.ts.mu.json` sidecar can specify `{"id":"personal.guard","apiVersion":1,"profiles":["coding"],"uiOnly":true}`. IDs must be unique lowercase letters and numbers separated by dots or hyphens, starting with a letter. Without a sidecar the filename without its extension supplies the ID.
 
 ## Reload extensions
 
@@ -63,7 +65,7 @@ const extension: Extension = {
 export default extension;
 ```
 
-Save it as `.mu/extensions/guard.ts` and run `/reload-extensions` in the interactive app. `/utc` appears in the command menu, and the model can call `utc_now`.
+Save it as `.mu/extensions/guard.ts`, run `/extensions review guard`, approve it, then run `/reload-extensions`. `/utc` appears in the command menu, and the model can call `utc_now`.
 
 The `import type` line gives you type checking in an editor where `@mu-agent/mu` is installed. Mu doesn't need it at runtime. Don't import a runtime copy of `@mu-agent/mu` or another `@mu-agent/*` package in an extension. A second copy shares no classes or registries with the one running Mu, and Mu prints a warning that names both versions.
 
@@ -71,7 +73,7 @@ The `import type` line gives you type checking in an editor where `@mu-agent/mu`
 
 Mu publishes registrations only after `activate` succeeds. If it throws or rejects, Mu discards those registrations and calls the extension's optional `deactivate` function. Make cleanup safe even if setup only partially completed. Mu can't undo file writes or other external effects for you.
 
-On shutdown, Mu calls `deactivate` in reverse activation order. A cleanup error goes to the extension log and doesn't stop other extensions from closing.
+Use `api.onDispose(cleanup)` for each resource you open. Mu runs these callbacks in reverse order before deactivation, including after failed setup. On shutdown, Mu calls `deactivate` in reverse activation order. A cleanup error goes to the extension log and doesn't stop other extensions from closing.
 
 ## The extension API
 

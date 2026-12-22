@@ -82,6 +82,7 @@ export interface ExtensionAPI {
   registerProvider(provider: Provider): void;
   registerModels(models: ModelInfo[]): void;
   registerRenderer(toolName: string, renderer: ToolRenderer): void;
+  onDispose(cleanup: () => void | Promise<void>): void;
   log(message: string): void;
 }
 
@@ -140,7 +141,27 @@ export class ExtensionHost {
       else publish();
     };
     const put = <T>(map: Map<string, T>, key: string, value: T) => stage(() => map.set(key, value));
+    const cleanups: (() => void | Promise<void>)[] = [];
+    const owner: Extension = {
+      name: extension.name,
+      activate: extension.activate,
+      deactivate: async () => {
+        for (const cleanup of cleanups.reverse()) {
+          try {
+            await cleanup();
+          } catch (error) {
+            this.logs.push(`[${owner.name}] disposal failed: ${String(error)}`);
+          }
+        }
+        await extension.deactivate?.();
+      },
+    };
     const api: ExtensionAPI = {
+      onDispose: (cleanup) => {
+        if (failed || this.shutdownPromise)
+          throw new Error("Cannot register cleanup after disposal");
+        cleanups.push(cleanup);
+      },
       on: (event, handler) =>
         stage(() => {
           const list = this.eventHandlers.get(event) ?? [];
@@ -165,10 +186,10 @@ export class ExtensionHost {
       await extension.activate(api);
       if (this.shutdownPromise) throw new Error("Extension host has shut down");
       for (const publish of pending) publish();
-      this.extensions.push(extension);
+      this.extensions.push(owner);
     } catch (error) {
       failed = true;
-      await this.deactivate(extension);
+      await this.deactivate(owner);
       throw error;
     } finally {
       pending = undefined;

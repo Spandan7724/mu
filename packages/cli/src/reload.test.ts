@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { codingProfile } from "@mu/profile-coding";
 import { SESSION_VERSION, SessionTree, userMessage } from "@mu-agent/core";
 import { parseArgs } from "./args.ts";
+import { Customizations } from "./customizations.ts";
 import { sessionStoreForProfile } from "./profiles.ts";
 import { reloadArgs } from "./reload.ts";
 
@@ -101,6 +102,9 @@ for (const safeMode of [false, true]) {
         }
       }`,
           );
+          const catalog = new Customizations(cwd, "coding", cwd, true);
+          const review = await catalog.manage("review demo");
+          await catalog.manage(`approve demo ${review.split(" ").at(-1)}`);
           terminal.write("/reload-extensions\r");
           await waitFor("\x1b[?1049h");
           await waitFor("transcript-marker");

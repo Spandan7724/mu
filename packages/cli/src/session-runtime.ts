@@ -57,6 +57,7 @@ export interface SessionRuntimeOptions {
   // Start in the permission mode last chosen in the app when none is given.
   savedPermissionMode?: boolean | undefined;
   safeMode?: boolean | undefined;
+  interactive?: boolean;
   noInstructions?: boolean | undefined;
   noCheckpoints?: boolean | undefined;
   // Leaves out /fork where the surface cannot open the new session.
@@ -85,6 +86,7 @@ export interface CliSessionRuntime {
   agent: Agent;
   profile: Profile | undefined;
   extensions: ExtensionHost;
+  customizations: import("./customizations.ts").Customizations | undefined;
   commands: CommandRegistry;
   agentOptions: AgentOptions;
   basePermissions: PermissionRule[];
@@ -254,6 +256,8 @@ export async function createCliSessionRuntime(
           {},
           {
             project: profile?.name !== "browser",
+            profile: profile?.name ?? DEFAULT_PROFILE,
+            interactive: options.interactive === true,
           },
         )
       : {
@@ -388,6 +392,7 @@ export async function createCliSessionRuntime(
     agent,
     profile,
     extensions: loaded.host,
+    customizations: "customizations" in loaded ? loaded.customizations : undefined,
     commands,
     agentOptions: { ...resolved, extensions: loaded.host },
     basePermissions,

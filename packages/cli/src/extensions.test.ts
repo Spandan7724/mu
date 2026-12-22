@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Customizations } from "./customizations.ts";
 import { loadBuiltInExtensions } from "./extensions.ts";
 
 const fixture = fileURLToPath(
@@ -148,6 +149,11 @@ describe("CLI built-in extensions", () => {
 });
 
 describe("CLI user extensions", () => {
+  async function approve(root: string, id: string) {
+    const catalog = new Customizations(root, "coding", root, true);
+    const review = await catalog.manage(`review ${id}`);
+    await catalog.manage(`approve ${id} ${review.split(" ").at(-1)}`);
+  }
   test("project TypeScript extensions load without a build step", async () => {
     const root = await mkdtemp(join(tmpdir(), "mu-cli-extension-"));
     const directory = join(root, ".mu", "extensions");
@@ -166,11 +172,12 @@ describe("CLI user extensions", () => {
       };`,
     );
 
+    await approve(root, "demo");
     const loaded = await loadBuiltInExtensions(
       root,
       undefined,
       { userFile: join(root, "missing-user-config.json") },
-      { userDir: false },
+      {},
       { home: root, warmMcp: false },
     );
     try {
@@ -186,12 +193,13 @@ describe("CLI user extensions", () => {
     const directory = join(root, ".mu", "extensions");
     await mkdir(directory, { recursive: true });
     await writeFile(join(directory, "broken.ts"), `throw new Error("broken on load");`);
+    await approve(root, "broken");
 
     const loaded = await loadBuiltInExtensions(
       root,
       undefined,
       { userFile: join(root, "missing-user-config.json") },
-      { userDir: false },
+      {},
       { home: root, warmMcp: false },
     );
     try {

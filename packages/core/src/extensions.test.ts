@@ -431,3 +431,31 @@ describe("CommandRegistry", () => {
     expect(registry.list().map((c) => c.name)).toEqual(["alpha", "mid", "zebra"]);
   });
 });
+
+test("owner disposals run before deactivation on failure and normal shutdown", async () => {
+  const host = new ExtensionHost();
+  const seen: string[] = [];
+  for (const name of ["good", "bad"]) {
+    const registration = host.register({
+      name,
+      activate(api) {
+        api.onDispose(() => {
+          seen.push(name);
+        });
+        api.onDispose(() => {
+          seen.push("second");
+          throw Error("broken");
+        });
+        if (name === "bad") throw Error("activation");
+      },
+      deactivate() {
+        seen.push("end");
+      },
+    });
+    if (name === "bad") await expect(registration).rejects.toThrow("activation");
+    else await registration;
+  }
+  await host.shutdown();
+  await host.shutdown();
+  expect(seen).toEqual(["second", "bad", "end", "second", "good", "end"]);
+});
