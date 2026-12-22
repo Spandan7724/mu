@@ -60,7 +60,7 @@ Mu is built from layers that are being prepared for release as separate packages
 
 ## Development
 
-Development uses Bun 1.4.4, strict TypeScript, Biome and `bun test`.
+Development uses Bun 1.5.0, strict TypeScript, Biome and `bun test`.
 
 ```sh
 bun install

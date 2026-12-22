@@ -2,7 +2,7 @@
 const argv = process.argv.slice(2);
 const task = argv[argv.indexOf("-p") + 1] ?? "";
 const emit = (event: unknown) => console.log(JSON.stringify(event));
-if (task.includes("hang")) await new Promise(() => {});
+if (task.includes("hang")) await Bun.sleep(30_000);
 emit({ type: "tool_execution_start", toolCallId: "c1", toolName: "read", args: { path: "/r.pdf" } });
 if (task.includes("needs a command"))
   emit({ type: "permission_asked", request: { permission: "bash", description: "Run pdftotext" } });
