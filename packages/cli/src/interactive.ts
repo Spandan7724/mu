@@ -99,7 +99,9 @@ import {
 } from "./config.ts";
 import { copyCommand } from "./copy-command.ts";
 import { isCostReport, renderContextCommand, renderCostCommand } from "./cost-command.ts";
+import { Author } from "./custom-author.ts";
 import { CustomState } from "./custom-state.ts";
+import { Customizations } from "./customizations.ts";
 import { transcriptExportCommand } from "./export-command.ts";
 import { FileMentions } from "./file-mentions.ts";
 import { forkedNotice, forkPickerItems, isForkedCommandData } from "./fork-picker.ts";
@@ -1121,12 +1123,41 @@ export async function runInteractive(
         message: (await runtime.views?.command(args)) ?? "",
       }),
     });
-  const customizations = runtime.customizations;
+  const customizations =
+    runtime.customizations ??
+    (args.safeMode
+      ? new Customizations(process.cwd(), profile?.name ?? "coding", homedir(), true)
+      : undefined);
+  if (runtime.customizations) {
+    const author = new Author(runtime.customizations);
+    commands.register({
+      name: "customize",
+      description: "Preview or undo a meter, reviewer or findings panel",
+      run: async ({ args }) => ({ handled: true, message: await author.run(args) }),
+    });
+  }
   if (customizations)
     commands.register({
       name: "extensions",
       description: "Inspect, review, approve or disable customizations",
-      run: async ({ args }) => ({ handled: true, message: await customizations.manage(args) }),
+      run: async ({ args }) => {
+        const [action, id, scope, confirm] = args.trim().split(/\s+/);
+        if (action === "restore" || action === "purge") {
+          if (!id || (scope !== "session" && scope !== "project" && scope !== "global"))
+            throw Error("Specify owner and global, project or session");
+          if (action === "purge" && confirm !== "confirm")
+            throw Error(`Deletes state and backup. Type /extensions purge ${id} ${scope} confirm`);
+          await new CustomState(
+            customizations.home,
+            customizations.cwd,
+            customizations.profile,
+          ).recover(id, scope, agent.sessionId, action === "purge");
+          return { handled: true, message: "State updated. Restart Mu." };
+        }
+        if (!runtime.customizations && action && !["list", "disable", "review"].includes(action))
+          throw Error("Restart normally to approve customizations");
+        return { handled: true, message: await customizations.manage(args) };
+      },
     });
   commands.register({
     name: "reload-extensions",
@@ -2409,15 +2440,18 @@ export async function runInteractive(
     } else if (
       result.message &&
       surface &&
-      (parsed?.name === "instructions" || parsed?.name === "extensions")
+      (parsed?.name === "instructions" ||
+        parsed?.name === "extensions" ||
+        parsed?.name === "customize")
     ) {
       const lines =
-        parsed?.name === "extensions"
+        parsed?.name !== "instructions"
           ? result.message.split("\n")
           : formatInstructionsOutput(result.message);
       surface.openInfo({
         title: parsed.name,
-        render: () => lines,
+        render: (width) =>
+          parsed.name === "instructions" ? lines : lines.flatMap((line) => wrapText(line, width)),
         keys: "↑↓ scroll · esc close",
       });
     } else if (result.message) {
