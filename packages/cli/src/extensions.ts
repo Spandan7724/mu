@@ -15,6 +15,7 @@ import {
 } from "@mu-agent/agent";
 import cliPackage from "../package.json";
 import { readSkillStates } from "./config.ts";
+import { Roles } from "./custom-roles.ts";
 import { Views } from "./custom-views.ts";
 import { Customizations } from "./customizations.ts";
 import { MU_FOLDER, MU_MCP_SETUP_HINT, MU_NAME, muHome, muMcpCacheDir } from "./identity.ts";
@@ -23,6 +24,7 @@ export interface BuiltInExtensions {
   host: ExtensionHost;
   customizations: Customizations;
   views: Views;
+  roles: Roles;
   warnings: string[];
   // Skill roots and every discovered skill's directory, current as of the last scan.
   skillFolders: () => string[];
@@ -114,7 +116,29 @@ export async function loadBuiltInExtensions(
   ).discover(extensionOptions.userDir !== false);
   const views = new Views(customizations);
   if (options.interactive) await views.layouts.load();
-  await customizations.activate(host, views.wrap);
+  const roles = new Roles(customizations);
+  await customizations.activate(host, (entry, extension) =>
+    views.wrap(entry, {
+      name: entry.id,
+      activate: async (api) => {
+        let open = true;
+        try {
+          await extension.activate({
+            ...api,
+            registerSubagent: (input) => {
+              if (!open) throw Error("Register roles during activation");
+              const remove = roles.register(entry, input);
+              api.onDispose(remove);
+              return remove;
+            },
+          });
+        } finally {
+          open = false;
+        }
+      },
+      deactivate: () => extension.deactivate?.(),
+    }),
+  );
   warnings.push(...customizations.diagnostics());
-  return { host, warnings, skillFolders, customizations, views };
+  return { host, warnings, skillFolders, customizations, views, roles };
 }

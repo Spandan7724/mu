@@ -5,17 +5,9 @@ import { basename, join, resolve } from "node:path";
 import type { Extension, ExtensionHost } from "@mu-agent/agent";
 import { updateFile } from "@mu-agent/agent/internal";
 import { z } from "zod";
+import { identifier, parseRole } from "./custom-roles.ts";
 import { muHome } from "./identity.ts";
-
-export const identifier = z
-  .string()
-  .max(80)
-  .regex(/^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/)
-  .refine(
-    (id) =>
-      !id.startsWith("mu.") &&
-      !["task", "recall", "counsel", "constructor", "prototype"].includes(id),
-  );
+export { identifier };
 const manifest = z
   .object({
     id: identifier,
@@ -140,6 +132,16 @@ export class Customizations {
               ) {
                 item.status = "incompatible";
                 item.reason = "unsupported API, profile or surface";
+                continue;
+              }
+            }
+            if (kind === "agents") {
+              const role = parseRole(item.source);
+              if (item.metadata && item.id !== role.id) throw Error("Role ID mismatch");
+              item.id = role.id;
+              if (this.profile !== "coding") {
+                item.status = "incompatible";
+                item.reason = "Requires coding profile";
                 continue;
               }
             }

@@ -49,7 +49,7 @@ export interface SubagentPin {
   model?: string;
   thinking?: string;
 }
-export type SubagentPins = Partial<Record<PinnableSubagent, SubagentPin>>;
+export type SubagentPins = Partial<Record<PinnableSubagent | `custom:${string}`, SubagentPin>>;
 
 const userConfigSchema = z
   .object({
@@ -67,7 +67,10 @@ const userConfigSchema = z
                 )
               : pins,
           z.partialRecord(
-            z.enum(PINNABLE_SUBAGENTS),
+            z.union([
+              z.enum(PINNABLE_SUBAGENTS),
+              z.string().regex(/^custom:[a-z][a-z0-9.-]{0,79}$/),
+            ]),
             z.strictObject({
               model: z.string().min(1).optional(),
               thinking: z.string().min(1).optional(),
@@ -222,7 +225,7 @@ export async function savePermissionMode(
 // subagent of the profile. Other profiles' choices are left alone.
 export async function saveSubagentPin(
   profile: string,
-  kind: PinnableSubagent | undefined,
+  kind: PinnableSubagent | `custom:${string}` | undefined,
   pin: SubagentPin | undefined,
   file = userConfigPath(),
 ): Promise<void> {

@@ -61,6 +61,18 @@ export type ContextProvider = (
 ) => AgentMessage[] | Promise<AgentMessage[]>;
 
 export interface ExtensionAPI {
+  registerSubagent?(definition: {
+    id: string;
+    description: string;
+    prompt: string;
+    context?: "isolated";
+    tools?: readonly string[];
+    files?: readonly string[];
+    model?: string;
+    automatic?: boolean;
+    maxTurns?: number;
+    maxCostUsd?: number;
+  }): () => void;
   readonly ui?: import("./views.ts").ExtensionUI;
   readonly state?: import("./views.ts").ExtensionState;
   on<T extends ExtensionEventType>(event: T, handler: (event: ExtensionEventFor<T>) => void): void;

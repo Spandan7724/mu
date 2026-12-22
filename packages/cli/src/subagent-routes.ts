@@ -93,7 +93,9 @@ export async function unavailableSubagentPins(
   const auth = await readAuth(sources.authFile ?? muAuthFile());
   return entries.flatMap(([kind, pin]) =>
     pin?.model && !pinnedModel(pin.model, sources, auth)
-      ? [`${kind} is set to ${pin.model}, which is not available; using its default`]
+      ? [
+          `${kind} is set to ${pin.model}, which is not available; ${kind.startsWith("custom:") ? "dispatch blocked" : "using its default"}`,
+        ]
       : [],
   );
 }
