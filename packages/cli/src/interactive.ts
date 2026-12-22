@@ -78,6 +78,7 @@ import {
   usageDelta,
 } from "@mu-agent/agent/internal";
 import cliPackage from "../package.json";
+import { currentExecutableCommand } from "./agent-supervisor.ts";
 import { SessionBusyError } from "./agent-view-store.ts";
 import type { ParsedArgs } from "./args.ts";
 import { copyToClipboard, runWithInput } from "./clipboard.ts";
@@ -138,6 +139,7 @@ import { openLink } from "./open-link.ts";
 import { nextPermissionMode } from "./permissions.ts";
 import { createRendererRegistry, profileTagline } from "./presentation.ts";
 import { browserFlags, folderSessionStores } from "./profiles.ts";
+import { reloadArgs } from "./reload.ts";
 import { SessionLeases, type SessionOwnerState, sessionOwnerState } from "./session-lease.ts";
 import {
   allFolderResumeItems,
@@ -199,6 +201,7 @@ const COMMAND_GROUPS: Record<string, string> = {
   folders: "project",
   instructions: "project",
   reload: "project",
+  "reload-extensions": "project",
   browser: "project",
   tabs: "project",
   signin: "project",
@@ -514,6 +517,7 @@ export async function runInteractive(
   const renderNow = () => (surface ? surface.renderNow() : renderer.renderNow(app.renderFrame()));
   let stopGitBranch = () => {};
   let exiting = false;
+  let reloadRequested = false;
   let activeRun: Promise<void> | undefined;
   let sideRun: Promise<void> | undefined;
   let sideConversation: SideConversation | undefined;
@@ -1109,6 +1113,38 @@ export async function runInteractive(
           });
         },
       });
+      return { handled: true };
+    },
+  });
+  commands.register({
+    name: "reload-extensions",
+    description: "Reload extensions and reopen this session",
+    run: () => {
+      if (!process.execve || process.platform === "win32") {
+        return { handled: true, message: "Restart Mu to reload extensions on this platform." };
+      }
+      if (
+        activeRun ||
+        agent.isRunning ||
+        activeShell ||
+        loginController ||
+        agent.backgroundWork.length
+      ) {
+        return {
+          handled: true,
+          message: "Wait for active work to finish before reloading extensions.",
+        };
+      }
+      if (sideConversation || sideRun || closingSide) {
+        return {
+          handled: true,
+          message: "Close the side conversation before reloading extensions.",
+        };
+      }
+      if (!app.editor.isEmpty) {
+        return { handled: true, message: "Save or clear your draft before reloading extensions." };
+      }
+      reloadRequested = true;
       return { handled: true };
     },
   });
@@ -2405,7 +2441,7 @@ export async function runInteractive(
   const decoder = new InputDecoder({ mouse: fullscreen });
   // The fullscreen surface takes the wheel, drags and focus changes; the rest is the app's.
   const handleInput = (event: InputEvent) => {
-    if (surface?.handleInput(event)) return;
+    if (reloadRequested || surface?.handleInput(event)) return;
     app.handleInput(event);
   };
   process.stdin.setEncoding("utf8");
@@ -2439,6 +2475,16 @@ export async function runInteractive(
   try {
     for await (const chunk of process.stdin) {
       for (const event of decoder.push(String(chunk))) handleInput(event);
+      if (reloadRequested) {
+        try {
+          await agent.sessionStore.save(agent.sessionId, agent.session);
+          sessionResumable = true;
+          break;
+        } catch (error) {
+          reloadRequested = false;
+          commitLines([`  Could not save session for reload: ${String(error)}`]);
+        }
+      }
       if (decoder.pending.length > 0) scheduleEscapeFlush();
       if (app.ctrlCPending) scheduleCtrlCHintClear();
       paintInput();
@@ -2465,20 +2511,40 @@ export async function runInteractive(
     stopResize();
     if (surface) {
       // Fullscreen leaves the conversation on the alternate screen: only the hint stays.
-      surface.finish(sessionResumable ? `${formatResumeHint(agent.sessionId, depth)}\n` : "");
+      surface.finish(
+        sessionResumable && !reloadRequested ? `${formatResumeHint(agent.sessionId, depth)}\n` : "",
+      );
     } else {
       const transcript = app.renderTranscript("main");
       const finalFrame: RenderFrame = {
         transcript,
-        managed: sessionResumable
-          ? terminalRows(["", formatResumeHint(agent.sessionId, depth), ""], terminal.columns)
-          : [],
+        managed:
+          sessionResumable && !reloadRequested
+            ? terminalRows(["", formatResumeHint(agent.sessionId, depth), ""], terminal.columns)
+            : [],
         dirtyFrom: transcript.length,
       };
       renderer.renderNow(finalFrame);
       renderer.stop();
     }
     terminal.restore();
+  }
+  if (reloadRequested && process.execve) {
+    const argv = reloadArgs(args, {
+      sessionId: agent.sessionId,
+      model: agent.modelRef,
+      thinking: agent.thinkingLevels.length > 1 ? agent.thinking : undefined,
+      permissionMode: activePermissionMode?.id,
+      tuiMode: fullscreen ? "fullscreen" : "inline",
+    });
+    try {
+      process.execve(process.execPath, currentExecutableCommand(argv), process.env);
+    } catch (error) {
+      process.stderr.write(
+        `mu: reload failed: ${String(error)}\n${formatResumeHint(agent.sessionId, depth)}\n`,
+      );
+      return 1;
+    }
   }
   return 0;
 }
