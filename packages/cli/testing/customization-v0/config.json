@@ -1,0 +1,10 @@
+{
+  "subagents": {
+    "coding": {
+      "task": { "thinking": "low" },
+      "counsel": { "model": "openai-codex/gpt-5.6-terra", "thinking": "xhigh" },
+      "recall": { "thinking": "medium" }
+    },
+    "browser": { "task": { "thinking": "high" } }
+  }
+}

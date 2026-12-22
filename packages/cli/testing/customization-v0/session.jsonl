@@ -1,0 +1,3 @@
+{"type":"session","version":1,"id":"c0-session","createdAt":"2026-12-22T00:00:00.000Z","profile":"coding","environment":{}}
+{"type":"message","message":{"role":"user","content":[{"type":"text","text":"Review the parser."}],"timestamp":1797897600000},"id":"emxyw2oxn1","parentId":null}
+{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"The parser handles empty input."}],"model":"fake/fake-1","usage":{"inputTokens":10,"outputTokens":7,"cacheReadTokens":0,"cacheWriteTokens":0,"costUsd":0},"stopReason":"end","timestamp":1797897601000},"id":"emxyw2oxn2","parentId":"emxyw2oxn1"}
