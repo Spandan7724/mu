@@ -1,11 +1,32 @@
 import { type WidgetRows, type WidgetSurface, widgetRows } from "@mu/tui-app";
-import type { Extension, WidgetDefinition, WidgetInstance, WidgetSlot } from "@mu-agent/agent";
+import type {
+  Extension,
+  ViewNode,
+  WidgetDefinition,
+  WidgetInstance,
+  WidgetSlot,
+} from "@mu-agent/agent";
 import { Layouts, qualified, slot } from "./custom-layout.ts";
 import type { Customizations, Source } from "./customizations.ts";
 
 export class Views implements WidgetSurface {
   readonly layouts: Layouts;
   private definitions = new Map<string, WidgetDefinition>();
+  private messages = new Map<string, (text: string, columns: number) => ViewNode>();
+  message(id: string, text: string, columns: number) {
+    const render = this.messages.get(id);
+    if (!render) return;
+    this.painting = true;
+    try {
+      return widgetRows(render(text.slice(0, 8192), columns), columns, 8);
+    } catch {
+      this.messages.delete(id);
+      this.catalog.warnings.push(`${id}: message renderer failed`);
+      return widgetRows(text, columns, 1);
+    } finally {
+      this.painting = false;
+    }
+  }
   private mounted = new Map<string, WidgetInstance>();
   private failed = new Set<string>();
   private visible = new Map<WidgetSlot, string>();
@@ -96,6 +117,19 @@ export class Views implements WidgetSurface {
             available: this.catalog.interactive,
             invalidate: () => {
               if (alive && !this.painting) this.paint();
+            },
+            registerMessage: (id, render) => {
+              if (!registering || !alive) throw Error("Register messages during activation");
+              if (!this.catalog.interactive) return () => {};
+              const key = qualified.parse(`${entry.id}/${id}`);
+              if (this.messages.has(key) || typeof render !== "function")
+                throw Error("Invalid message registration");
+              this.messages.set(key, render);
+              const dispose = () => {
+                if (this.messages.get(key) === render) this.messages.delete(key);
+              };
+              api.onDispose(dispose);
+              return dispose;
             },
             registerWidget: (definition) => {
               if (!registering || !alive) throw Error("Register widgets during activation");

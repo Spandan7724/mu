@@ -38,6 +38,7 @@ export interface WidgetDefinition {
 export interface ExtensionUI {
   readonly available: boolean;
   registerWidget(widget: WidgetDefinition): () => void;
+  registerMessage(id: string, render: (text: string, columns: number) => ViewNode): () => void;
   invalidate(): void;
 }
 export type StateScope = "global" | "project" | "session";

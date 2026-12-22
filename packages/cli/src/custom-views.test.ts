@@ -134,3 +134,48 @@ test("moving a status item, theme fallback and a throwing replacement preserve h
     await rm(h, { recursive: true, force: true });
   }
 });
+
+test("only opted-in namespaced display messages render, live and on replay", async () => {
+  const { App, RendererRegistry } = await import("@mu/tui-app");
+  const h = await mkdtemp(join(tmpdir(), "mu-message-"));
+  try {
+    const catalog = new Customizations(h, "coding", h, true);
+    await Bun.write(
+      join(h, ".mu/extensions/demo.ts"),
+      `export default {name:'demo',activate(api){api.ui.registerMessage('notice',text=>'notice: '+text)}}`,
+    );
+    await catalog.manage(`approve demo ${(await catalog.manage("review demo")).split(" ").at(-1)}`);
+    const widgets = new Views(await catalog.discover());
+    const host = new ExtensionHost();
+    await catalog.activate(host, widgets.wrap);
+    const app = new App({
+      width: 80,
+      height: 24,
+      widgets,
+      depth: "none",
+      model: "test",
+      cwd: "test",
+      registry: new RendererRegistry(),
+      callbacks: { onSubmit() {}, onExit() {}, onAbort() {} },
+    });
+    const msg = {
+      role: "custom" as const,
+      customType: "demo/notice",
+      content: [{ type: "text" as const, text: "ok" }],
+      timestamp: 1,
+      display: true,
+    };
+    expect(app.handleEvent({ type: "message_end", message: msg })).toEqual(["notice: ok"]);
+    app.replaceTranscript([
+      msg,
+      { ...msg, display: false, content: [{ type: "text", text: "secret" }] },
+    ]);
+    const screen = app.renderScreen().join("\n");
+    expect(screen).toContain("notice: ok");
+    expect(screen).not.toContain("secret");
+    await host.shutdown();
+    expect(widgets.message("demo/notice", "test", 20)).toBeUndefined();
+  } finally {
+    await rm(h, { recursive: true, force: true });
+  }
+});

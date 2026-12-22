@@ -1098,6 +1098,19 @@ export class App {
     }
   }
 
+  private displayCustom(message: Extract<AgentMessage, { role: "custom" }>) {
+    if (!message.display || !this.options.widgets?.message || !message.customType.includes("/"))
+      return [];
+    const text = message.content
+      .filter((block) => block.type === "text")
+      .map((block) => block.text)
+      .join("");
+    const render = (width: number) =>
+      this.options.widgets?.message?.(message.customType, text, width) ?? [];
+    const lines = render(this.ctx.width);
+    if (lines.length) this.pushTranscript({ kind: "lines", lines, render });
+    return lines;
+  }
   private handleConversationEvent(event: AgentEvent): string[] {
     switch (event.type) {
       case "agent_start":
@@ -1276,6 +1289,7 @@ export class App {
           this.view.openLiveThinking.clear();
           return [];
         }
+        if (message.role === "custom") return this.displayCustom(message);
         return [];
       }
 
@@ -1730,6 +1744,7 @@ export class App {
         calls.delete(message.toolCallId);
         continue;
       }
+      this.displayCustom(message);
       if (message.customType === "background_subagent") this.restoreSubagentResult(message.details);
       if (message.customType === INTERRUPTED_TYPE) {
         const interruption = isInterruption(message.details) ? message.details : undefined;

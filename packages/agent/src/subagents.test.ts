@@ -1463,3 +1463,54 @@ test("an explicitly selected role runs only its approved brief and persists find
   await parent.shutdown();
   await restored.shutdown();
 });
+
+test("missing roles, missing explicit consent and unavailable model pins never dispatch a child", async () => {
+  for (const [id, input, reason] of [
+    ["missing", "@missing review", "inactive"],
+    ["reviewer", "ordinary run", "Explicit selection"],
+    ["reviewer", "@reviewer inspect", "unavailable"],
+  ] as const) {
+    const provider = new FakeProvider([
+      {
+        content: [
+          {
+            type: "toolCall",
+            name: "task",
+            id: "task",
+            arguments: { role: id, description: "review", prompt: "inspect" },
+          },
+        ],
+      },
+      { content: [{ type: "text", text: "not run" }] },
+    ]);
+    const host = new ExtensionHost();
+    const parent = new Agent({ provider, model: fakeModel, extensions: host });
+    await host.register(
+      subagentsExtension({
+        parent: () => parent,
+        modelChoices: () => [],
+        rolePin: () => ({ model: "missing/model" }),
+        roles: new Map([
+          [
+            "reviewer",
+            {
+              id: "reviewer",
+              scope: "project",
+              revision: "1",
+              prompt: "review",
+              automatic: false,
+              description: "review",
+              maxTurns: 2,
+              files: [],
+              model: "inherit",
+            },
+          ],
+        ]),
+      }),
+    );
+    const result = await parent.run(input);
+    expect(provider.requests).toHaveLength(2);
+    expect(JSON.stringify(result.messages)).toContain(reason);
+    await parent.shutdown();
+  }
+});

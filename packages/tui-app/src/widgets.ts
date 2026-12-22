@@ -5,6 +5,7 @@ export type WidgetRows = Partial<Record<WidgetSlot, string[]>> & {
   accent?: string;
 };
 export interface WidgetSurface {
+  message?(id: string, text: string, columns: number): string[] | undefined;
   result?(details: unknown, reset?: boolean): void;
   render(data: {
     columns: number;

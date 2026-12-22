@@ -71,6 +71,8 @@ Slots are `header`, `editor.above`, `editor.below`, `footer.left`, `footer.right
 
 Use `/layout open <id>` to focus a widget with an `input(key, index)` handler. Escape returns to the composer. A wide fullscreen sidebar accepts clicks. Inline and fullscreen below 97 columns show a compact row above the editor. Overlays use the same rows when opened. The app can omit widgets to fit host controls. Headless and RPC sessions have no interactive view. Managed attachments only import separately approved `uiOnly` extensions for local presentation.
 
+To format your own display messages, register `api.ui?.registerMessage("notice", (text, columns) => text)`. In an extension named `demo`, this handles `customType: "demo/notice"` with `display: true`, both live and on replay. It receives text, not hidden context or message details. Return a widget node. Mu clips it to eight rows and leaves the stored message unchanged.
+
 ### Save widget data
 
 `await api.state?.read("project")` returns `value`, `schema`, and `revision`. Pass that revision to `await api.state?.save("project", revision, value, schema)`. On a conflict, read again before saving. Store JSON only, up to 64 KiB including metadata per owner and scope. Don't store credentials. `global` follows the profile across projects. `project` also uses the canonical project directory. `session` requires an open session and starts fresh on a fork or new conversation. Use it after activation, not during registration.

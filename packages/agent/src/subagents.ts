@@ -1240,11 +1240,14 @@ export function subagentsExtension(options: SubagentExtensionOptions): Extension
           fallback: true,
           run: async () => {
             const routes = await Promise.all(kinds.map((kind) => manager.route(kind)));
+            const available = options.roles?.size
+              ? await options.modelChoices?.(options.parent())
+              : undefined;
             const custom = [...(options.roles?.values() ?? [])].map((role) => {
               const model = options.rolePin?.(role.id)?.model ?? role.model;
               return {
                 id: role.id,
-                summary: `${role.scope} · isolated · ${role.files.length ? `read ${role.files.join(", ")}` : "no tools"} · ${model === "inherit" ? options.parent().modelRef : model} · ${role.automatic ? "automatic" : "explicit"} · ${role.description}`,
+                summary: `${role.scope} · isolated · ${role.files.length ? `read ${role.files.join(", ")}` : "no tools"} · ${model === "inherit" ? options.parent().modelRef : model}${model !== "inherit" && available && !available.some((m) => `${m.provider}/${m.id}` === model) ? " unavailable" : ""} · ${role.automatic ? "automatic" : "explicit"} · ${role.description}`,
               };
             });
             return {
