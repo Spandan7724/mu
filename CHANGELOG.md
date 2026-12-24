@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.5.4 — 2026-12-25
+
+### Highlights
+
+- **Fold finished turns in fullscreen.** When a turn finishes, its steps fold into one row
+  above the answer, such as `worked for 6m 52s · edited 3 files +61 −12, ran 9 commands`.
+  Click the row or press `Ctrl+O` to see the steps, or set `"foldTurns": false` to keep
+  them on screen.
+- **Reload extensions without restarting Mu.** `/reload-extensions` saves the session and
+  reopens it in the same terminal with a fresh extension runtime.
+- **Quieter steps.** The calls each step makes now sit in one row under the agent's
+  message, with no agent mark, in both fullscreen and inline.
+
+### Fullscreen and inline
+
+- Clicking a row keeps it in view when what it opens is taller than the pane.
+
+### Commands
+
+- `/reload-extensions` reloads extensions and reopens the current interactive session.
+  `/reload` still refreshes instruction files only. On systems without process
+  replacement, restart Mu manually.
+
 ## 0.5.3 — 2026-12-21
 
 ### Highlights
