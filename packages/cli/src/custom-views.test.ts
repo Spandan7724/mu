@@ -55,6 +55,26 @@ test("reviewed meter survives layout changes, two new hosts and undo", async () 
     await rm(h, { recursive: true, force: true });
   }
 });
+test("reload reports a settled write failure before allowing retry", async () => {
+  const h = await mkdtemp(join(tmpdir(), "mu-save-"));
+  const host = new ExtensionHost();
+  try {
+    await Bun.write(
+      join(h, ".mu/extensions/demo.js"),
+      `export default {name:'demo',async activate(api){await api.state.save('project',1,'stale').catch(()=>{})}}`,
+    );
+    const catalog = new Customizations(h, "coding", h, true);
+    await catalog.manage(`approve demo ${(await catalog.manage("review demo")).split(" ").at(-1)}`);
+    const views = new Views(await catalog.discover());
+    await catalog.activate(host, views.wrap);
+    await expect(views.flush()).rejects.toThrow("demo: state save failed");
+    await views.flush();
+  } finally {
+    await host.shutdown();
+    await rm(h, { recursive: true, force: true });
+  }
+});
+
 test("widget cells are bounded and cannot emit control sequences", () => {
   const rows = widgetRows({ type: "box", children: ["\x1b[31m中文中文", "ok"] }, 10, 1);
   expect(rows).toHaveLength(1);

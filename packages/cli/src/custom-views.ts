@@ -34,6 +34,7 @@ export class Views implements WidgetSurface {
   private focusable: string[] = [];
   private painting = false;
   private pending = new Set<Promise<void>>();
+  private saveFailure: Error | undefined;
   session = "";
   findings: readonly string[] = [];
   result(details: unknown, reset = false) {
@@ -71,7 +72,10 @@ export class Views implements WidgetSurface {
     }
   }
   async flush() {
-    await Promise.all(this.pending);
+    while (this.pending.size) await Promise.allSettled(this.pending);
+    const failure = this.saveFailure;
+    this.saveFailure = undefined;
+    if (failure) throw failure;
   }
   wrap = (entry: Source, extension: Extension): Extension => ({
     name: entry.id,
@@ -108,7 +112,12 @@ export class Views implements WidgetSurface {
               this.pending.add(task);
               void task.then(
                 () => this.pending.delete(task),
-                () => this.pending.delete(task),
+                (error) => {
+                  this.pending.delete(task);
+                  this.saveFailure ??= new Error(`${entry.id}: state save failed`, {
+                    cause: error,
+                  });
+                },
               );
               return task;
             },
