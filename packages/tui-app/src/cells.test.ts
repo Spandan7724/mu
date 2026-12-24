@@ -154,15 +154,15 @@ describe("transcript cells (golden lines)", () => {
     ).toEqual(["   fix the jitter and add a", "   regression test", "   don't touch the api"]);
   });
 
-  test("agent turn hangs continuation lines under the mark", () => {
+  test("agent text starts at the margin with no mark", () => {
     const lines = visible(
       agentCell("I'll add exponential backoff to the fetch wrapper now.", {
         width: 40,
         depth: "none",
       }),
     );
-    expect(lines[0]).toBe("  ● I'll add exponential backoff to");
-    expect(lines[1]).toBe("    the fetch wrapper now.");
+    expect(lines[0]).toBe("  I'll add exponential backoff to the");
+    expect(lines[1]).toBe("  fetch wrapper now.");
   });
 
   test("tool cell collapses to a one-line summary", () => {
@@ -1115,7 +1115,7 @@ describe("components", () => {
     expect(stripAnsi(rendered)).toContain("const value = 1;");
 
     const agent = agentCell("## Result\n\n- **done**", colored);
-    expect(visible(agent)).toEqual(["  ● Result", "", "    • done"]);
+    expect(visible(agent)).toEqual(["  Result", "", "  • done"]);
     expect(agent.join("\n")).toContain("\u001b[1m");
   });
 

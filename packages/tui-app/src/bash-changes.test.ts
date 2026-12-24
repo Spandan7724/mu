@@ -54,7 +54,7 @@ const note = "\n\n[changed 2 files: src/a.ts (+1 -1), src/b.ts (+2 -0)]";
 describe("a bash command that changed files", () => {
   test("measured changes take precedence over the command prefix", () => {
     const info = bash(`rg old src && ${SCRIPT}`, `done${note}`, { exitCode: 0, changedFiles });
-    expect(registry.activityKind(info)).toBe("edit");
+    expect(registry.work([info])).toMatchObject([{ did: "edited" }]);
     expect(render(info)).toEqual(["    Edited 2 files +3 −1"]);
   });
 
@@ -70,7 +70,7 @@ describe("a bash command that changed files", () => {
 
   test("a failed command still shows what it changed", () => {
     const [header] = render(bash(SCRIPT, `AssertionError${note}`, { exitCode: 1, changedFiles }));
-    expect(header).toBe("    Edited 2 files, 1 failed +3 −1");
+    expect(header).toBe("    Edited 2 files +3 −1, 1 failed");
   });
 
   test("expanded, it shows the script and its output before the file diffs", () => {
@@ -104,7 +104,6 @@ describe("a bash command that changed files", () => {
 
   test("edit groups count distinct files including changes left by failed commands", () => {
     const summary = registry.activitySummary(
-      "edit",
       [
         bash(SCRIPT, `done${note}`, { exitCode: 1, changedFiles }),
         bash("fmt", "ok", {
@@ -114,7 +113,7 @@ describe("a bash command that changed files", () => {
       ],
       "none",
     );
-    expect(stripAnsi(summary)).toBe("Edited 2 files, 1 failed +4 −2");
+    expect(stripAnsi(summary)).toBe("Edited 2 files +4 −2, 1 failed");
   });
 });
 

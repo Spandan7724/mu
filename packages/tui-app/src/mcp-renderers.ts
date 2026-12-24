@@ -255,6 +255,7 @@ for (const renderer of [openRenderer, describeRenderer, callRenderer]) {
   renderer.activityGroup = serverGroup;
   renderer.summarizeActivity = summarizeMcpActivity;
 }
+callRenderer.work = () => [{ did: "made", what: "MCP call" }];
 callRenderer.describe = (info) => {
   const server = stringField(info.args, "server");
   const tool = stringField(info.args, "tool");

@@ -160,8 +160,8 @@ function makeCheckRenderer(describe: Describe): ToolRendererFn {
       INDENT +
       checkRow(describe(info), info.result !== undefined, ctx.depth, Math.max(1, ctx.width - 4)),
   ];
-  render.activityKind = "check";
-  render.quiet = true;
+  render.activityKind = "step";
+  render.groupsAcrossThinking = true;
   // Each target once, in first-check order, with how often and its latest state.
   render.summarizeActivity = (infos, depth, width) => {
     const latest = new Map<string, { check: Check; count: number }>();

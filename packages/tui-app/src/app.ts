@@ -80,8 +80,6 @@ import {
 } from "./conversation.ts";
 import { inlineImageRows } from "./images.ts";
 import {
-  type ActivityKind,
-  diffLineCounts,
   EXPANDED_OUTPUT_LINES,
   newestRows,
   RendererRegistry,
@@ -90,6 +88,7 @@ import {
   updateSubagentProgress,
   WEB_SEARCH_TOOL,
 } from "./registry.ts";
+import { diffLineCounts } from "./step-work.ts";
 import { settledStreamingText } from "./streaming-text.ts";
 import {
   AGENT_LABEL,
@@ -99,6 +98,7 @@ import {
   MARGIN,
   stripAnsi,
   styleText,
+  styleUncolored,
   userBandOpen,
 } from "./style.ts";
 import {
@@ -467,8 +467,6 @@ interface Spacing {
   // A user `!` command stands alone rather than running on into tool rows.
   standalone?: boolean;
   subagent?: boolean;
-  // Housekeeping rows (checks on background work) keep a blank row from other tools.
-  quiet?: boolean;
 }
 
 function gapBetween(previous: Spacing, next: Spacing): number {
@@ -476,17 +474,24 @@ function gapBetween(previous: Spacing, next: Spacing): number {
     return next.first === "speech" || next.first === "tool" || next.first === "thinking" ? 0 : 1;
   }
   if (previous.last === "tool" && next.first === "tool") {
-    if (
-      previous.standalone ||
-      next.standalone ||
-      previous.subagent !== next.subagent ||
-      previous.quiet !== next.quiet
-    ) {
+    if (previous.standalone || next.standalone || previous.subagent !== next.subagent) {
       return 1;
     }
     return previous.rows > 1 ? 1 : 0;
   }
+  // What the agent does next steps in right under what it says.
+  if (previous.last === "speech" && next.first === "tool" && !next.standalone) return 0;
   return 1;
+}
+
+const indented = (rows: readonly string[], steps: number) =>
+  rows.map((row) => (row ? INDENT.repeat(steps) + row : row));
+
+// What the agent did, which steps in under its words. A user's `!` command does not.
+function stepsIn(item: TranscriptItem, registry: RendererRegistry): boolean {
+  if (item.kind === "lines") return item.tool === true;
+  if (item.kind === "tool") return !registry.expandedByDefault(item.info);
+  return item.kind === "activity";
 }
 
 // An open thinking block ends like a multi-row tool block: one blank after it.
@@ -2219,6 +2224,10 @@ export class App {
     while (rows && lead < rows.length && stripAnsi(rows[lead] ?? "").trim() === "") lead++;
     const local = row - lead;
     if (local < 0) return false;
+    return this.narrowed(this.stepsOf(item), () => this.toggleRow(item, local));
+  }
+
+  private toggleRow(item: TranscriptItem, local: number): boolean {
     if (item.kind === "tool") {
       item.expanded = !item.expanded;
       return true;
@@ -2240,7 +2249,7 @@ export class App {
       const childWidth = Math.max(20, this.options.width - 2);
       for (const tool of item.tools) {
         if (tool.thinking) at += this.assistantRows(tool.thinking, { inert: true }).length;
-        const rows = this.renderActivityTool(tool, item.activityKind, false, false, childWidth);
+        const rows = this.renderActivityTool(tool, false, false, childWidth);
         if (local >= at && local < at + rows.length) {
           tool.expanded = !tool.expanded;
           return true;
@@ -2483,10 +2492,12 @@ export class App {
       const owned = this.ownedPending(item);
       let block = index < from ? cache.blocks[index] : undefined;
       if (owned) {
-        const lines = this.pendingActivityLines(owned, {
-          selectedId,
-          bodyRows: this.view.reviewBodyRows,
-        });
+        const lines = this.steppedIn(() =>
+          this.pendingActivityLines(owned, {
+            selectedId,
+            bodyRows: this.view.reviewBodyRows,
+          }),
+        );
         block = {
           rows: this.toTerminalRows(lines),
           spacing: { first: "tool", last: "tool", rows: lines.length },
@@ -2522,7 +2533,40 @@ export class App {
     return rows;
   }
 
+  // Draws rows `steps` indents further in, wrapped to the width that leaves them.
+  private steppedIn(draw: () => string[], steps = 1): string[] {
+    return indented(this.narrowed(steps, draw), steps);
+  }
+
+  private narrowed<T>(steps: number, run: () => T): T {
+    const { width } = this.options;
+    this.options.width = Math.max(20, width - steps * INDENT.length);
+    try {
+      return run();
+    } finally {
+      this.options.width = width;
+    }
+  }
+
   private transcriptBlock(
+    item: TranscriptItem,
+    index: number,
+    newest: ReadonlyMap<string, number>,
+    selectedId: string | undefined,
+    revealAll: boolean,
+  ): { lines: string[]; spacing: Spacing } | undefined {
+    const steps = this.stepsOf(item);
+    const block = this.narrowed(steps, () =>
+      this.itemBlock(item, index, newest, selectedId, revealAll),
+    );
+    return block && { ...block, lines: indented(block.lines, steps) };
+  }
+
+  private stepsOf(item: TranscriptItem): number {
+    return stepsIn(item, this.registry) ? 1 : 0;
+  }
+
+  private itemBlock(
     item: TranscriptItem,
     index: number,
     newest: ReadonlyMap<string, number>,
@@ -2531,12 +2575,13 @@ export class App {
   ): { lines: string[]; spacing: Spacing } | undefined {
     if (item.kind === "lines") {
       const blank = (line: string) => stripAnsi(line).trim() === "";
+      const drawn = item.tool && item.render ? item.render(this.options.width) : item.lines;
       let start = 0;
-      let end = item.lines.length;
-      while (start < end && blank(item.lines[start] ?? "")) start++;
-      while (end > start && blank(item.lines[end - 1] ?? "")) end--;
+      let end = drawn.length;
+      while (start < end && blank(drawn[start] ?? "")) start++;
+      while (end > start && blank(drawn[end - 1] ?? "")) end--;
       if (start === end) return undefined;
-      const lines = item.lines.slice(start, end);
+      const lines = drawn.slice(start, end);
       const kind = item.tool ? "tool" : "status";
       return { lines, spacing: { first: kind, last: kind, rows: lines.length } };
     }
@@ -2575,12 +2620,7 @@ export class App {
     }
     if (item.kind === "activity") {
       const lines = this.renderActivity(item, selectedId, revealAll);
-      const first = item.tools[0];
-      const quiet = first !== undefined && this.registry.quiet(first.info);
-      return {
-        lines,
-        spacing: { first: "tool", last: "tool", rows: lines.length, ...(quiet ? { quiet } : {}) },
-      };
+      return { lines, spacing: { first: "tool", last: "tool", rows: lines.length } };
     }
     const superseded = newest.has(item.info.toolName) && newest.get(item.info.toolName) !== index;
     if (
@@ -2648,15 +2688,17 @@ export class App {
     selectedId: string | undefined;
     bodyRows: number;
   }): { lines: string[]; spacing: Spacing }[] {
-    const { width, depth } = this.ctx;
+    const { depth } = this.ctx;
     const live: { lines: string[]; spacing: Spacing }[] = [];
-    const liveThinking = this.showThinkingBlocks
-      ? this.view.streamingThinking.flatMap(({ index, text }) =>
-          review
-            ? this.liveThinkingRows(index, text, review)
-            : thinkingCell(text, this.ctx, { latest: true }),
-        )
-      : [];
+    const liveThinking = this.steppedIn(() =>
+      this.showThinkingBlocks
+        ? this.view.streamingThinking.flatMap(({ index, text }) =>
+            review
+              ? this.liveThinkingRows(index, text, review)
+              : thinkingCell(text, this.ctx, { latest: true }),
+          )
+        : [],
+    );
     if (liveThinking.length > 0) {
       live.push({
         lines: liveThinking,
@@ -2691,7 +2733,7 @@ export class App {
       if (pending.settled) return rendered.slice(0, 1);
       if (this.canMoveToBackground(pending) && rendered[0] !== undefined) {
         const hint = styleText(`${GLYPHS.separator} ctrl+z background`, { dim: true }, depth);
-        const room = width - stringWidth(stripAnsi(hint)) - 1;
+        const room = this.options.width - stringWidth(stripAnsi(hint)) - 1;
         const header =
           stringWidth(stripAnsi(rendered[0])) > room
             ? truncateToWidth(rendered[0], room)
@@ -2713,22 +2755,24 @@ export class App {
       let rows: string[];
       if (review && this.isPendingActivity(pending)) {
         if (this.ownsStartedRow(pending)) continue;
-        rows = this.pendingActivityLines(pending, review);
+        rows = this.steppedIn(() => this.pendingActivityLines(pending, review));
       } else if (together(pending)) {
         drawnTogether.add(pending.toolName);
         const group = [...this.pendingTools.values()].filter(
           (other) => other.toolName === pending.toolName && together(other),
         );
-        rows = this.disclosureLines(
-          this.registry.renderRunning(group.map(pendingInfo), this.ctx),
-          false,
-          false,
+        rows = this.steppedIn(() =>
+          this.disclosureLines(
+            this.registry.renderRunning(group.map(pendingInfo), this.ctx),
+            false,
+            false,
+          ),
         );
       } else {
         // Background work is listed in the panel, not the conversation.
         if (pending.taskId !== undefined || pending.subagentId !== undefined) continue;
         // A running row wears the marker its committed row will have.
-        rows = this.disclosureLines(renderPending(pending), false, false);
+        rows = this.steppedIn(() => this.disclosureLines(renderPending(pending), false, false));
       }
       live.push({
         lines: rows,
@@ -2737,9 +2781,6 @@ export class App {
           last: "tool",
           rows: rows.length,
           ...(SUBAGENT_TOOL_NAMES.has(pending.toolName) ? { subagent: true } : {}),
-          ...(this.registry.quiet({ toolName: pending.toolName, args: pending.args })
-            ? { quiet: true }
-            : {}),
         },
       });
     }
@@ -4070,7 +4111,6 @@ export class App {
 
   private activitySummary(item: Extract<TranscriptItem, { kind: "activity" }>): string {
     return this.registry.activitySummary(
-      item.activityKind,
       item.tools.map((tool) => tool.info),
       this.options.depth,
       Math.max(1, this.options.width - MARGIN.length - 2),
@@ -4079,10 +4119,10 @@ export class App {
 
   private renderActivityTool(
     tool: ActivityTool,
-    activityKind: ActivityKind,
     selected: boolean,
     reveal = false,
     width = this.options.width,
+    quiet = false,
   ): string[] {
     const expanded = reveal || tool.expanded;
     if (tool.rendered?.width !== width || tool.rendered.expanded !== expanded) {
@@ -4093,9 +4133,10 @@ export class App {
       };
     }
     const lines = [...tool.rendered.lines];
-    if (activityKind === "edit" && lines.length > 0) {
+    if (lines[0] !== undefined) {
       const diff = (tool.info.result?.details as { diff?: CheckpointDiffFile } | undefined)?.diff;
-      if (diff) lines[0] = `${lines[0]} ${diffLineCounts(diff, this.options.depth)}`;
+      if (diff) lines[0] += ` ${diffLineCounts(diff, this.options.depth)}`;
+      if (quiet) lines[0] = styleUncolored(lines[0], { dim: true }, this.options.depth);
     }
     return [
       ...this.disclosureLines(expanded ? lines : lines.slice(0, 1), expanded, selected),
@@ -4124,9 +4165,11 @@ export class App {
     selectedId?: string,
     revealAll = false,
   ): string[] {
+    const { width, depth } = this.options;
+    const step = item.activityKind === "step";
     if (item.tools.length === 1) {
       const tool = item.tools[0] as ActivityTool;
-      return this.renderActivityTool(tool, item.activityKind, selectedId === tool.id, revealAll);
+      return this.renderActivityTool(tool, selectedId === tool.id, revealAll, width, step);
     }
     const expanded = revealAll || item.expanded;
     const marker = styleText(
@@ -4134,31 +4177,19 @@ export class App {
       {
         ...(selectedId === item.id ? { accent: true, bold: true } : { dim: true }),
       },
-      this.options.depth,
+      depth,
     );
     const text = this.activitySummary(item);
-    const quiet = item.tools[0] !== undefined && this.registry.quiet(item.tools[0].info);
-    const summary = `${MARGIN}${marker} ${quiet ? text : styleText(text, { bold: true }, this.options.depth)}`;
+    const summary = `${MARGIN}${marker} ${step ? styleUncolored(text, { dim: true }, depth) : styleText(text, { bold: true }, depth)}`;
     if (!expanded) return [summary];
     // Children step in two columns under the group, so they read as its body.
-    const childWidth = Math.max(20, this.options.width - 2);
+    const childWidth = Math.max(20, width - 2);
     return [
       summary,
       ...item.tools.flatMap((tool) => [
-        ...(tool.thinking
-          ? this.assistantRows(tool.thinking, { revealAll, inert: true }).map((row) =>
-              // Two columns in, so its text lines up with the verbs of the group's rows.
-              row ? INDENT + row : row,
-            )
-          : []),
+        ...(tool.thinking ? this.assistantRows(tool.thinking, { revealAll, inert: true }) : []),
         ...this.underGroup(
-          this.renderActivityTool(
-            tool,
-            item.activityKind,
-            selectedId === tool.id,
-            revealAll,
-            childWidth,
-          ),
+          this.renderActivityTool(tool, selectedId === tool.id, revealAll, childWidth),
           true,
         ),
       ]),
@@ -4327,12 +4358,15 @@ export class App {
           (options.revealAll === true || options.item?.openThinking?.has(index) === true) &&
           thinkingExpandable(block.thinking, this.ctx);
         const start = lines.length;
+        // In line with the calls it led to.
         lines.push(
-          ...thinkingCell(block.thinking, this.ctx, {
-            expanded,
-            selected: options.selected === index,
-            ...(options.inert ? { inert: true } : {}),
-          }),
+          ...this.steppedIn(() =>
+            thinkingCell(block.thinking, this.ctx, {
+              expanded,
+              selected: options.selected === index,
+              ...(options.inert ? { inert: true } : {}),
+            }),
+          ),
         );
         options.thinking?.push({ index, start, end: lines.length });
         openBefore = expanded;

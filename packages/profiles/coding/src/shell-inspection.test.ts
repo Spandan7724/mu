@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   classifyShellCommand,
+  commandReads,
   isInspectionShellCommand,
   isSingleRipgrepCommand,
   parseInspectionCommands,
@@ -124,5 +125,27 @@ describe("shell inspection classification", () => {
     ]) {
       expect(classifyShellCommand(command)).toBe("other");
     }
+  });
+});
+
+describe("what a command reads", () => {
+  test("names files and searches, however they are written", () => {
+    expect(commandReads("sed -n 1,90p src/a.ts")).toEqual({ files: ["src/a.ts"], search: false });
+    expect(commandReads("tail -n +20 a.log && cat b.ts c.ts 2>/dev/null")).toEqual({
+      files: ["a.log", "b.ts", "c.ts"],
+      search: false,
+    });
+    expect(commandReads('rg -n "upload" src | head -40')).toEqual({ files: [], search: true });
+  });
+
+  test("anything that writes, runs or names no file is a command", () => {
+    for (const command of [
+      "bun test",
+      "git log --oneline",
+      "ls src",
+      "cat a > b",
+      "sed -i s/a/b/ c",
+    ])
+      expect(commandReads(command)).toBeUndefined();
   });
 });

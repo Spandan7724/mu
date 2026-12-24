@@ -234,6 +234,14 @@ browserRenderer.activityGroup = (info) => {
   return url ? `${outcome.details?.tabId ?? outcome.tabId ?? ""} ${pageKey(url)}` : undefined;
 };
 
+browserRenderer.work = (info) => {
+  const url = urlOf(outcomeOf(info));
+  return [
+    ...(url ? [{ did: "visited", what: "page", names: [pageKey(url)] }] : []),
+    ...(finalCommit(info) ? [{ did: "committed", what: "action" }] : []),
+  ];
+};
+
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
 

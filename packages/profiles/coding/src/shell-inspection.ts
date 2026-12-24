@@ -290,6 +290,23 @@ export function isInspectionShellCommand(command: string): boolean {
   return classifyShellCommand(command) === "inspect";
 }
 
+const FILE_READERS = new Set(["cat", "head", "nl", "sed", "tail"]);
+
+// What a read-only command looks at, for display: the files it names and whether it
+// searches. Undefined for any other command, and for one that names nothing (`ls`, `git log`).
+export function commandReads(command: string): { files: string[]; search: boolean } | undefined {
+  const source = command.replace(/\s*2>\s*(?:\/dev\/null|&1)/g, "");
+  if (!isInspectionShellCommand(source)) return undefined;
+  const files: string[] = [];
+  let search = false;
+  for (const [name = "", ...rest] of parseInspectionCommands(source) ?? []) {
+    if (name === "rg" || name === "grep") search = true;
+    if (!FILE_READERS.has(name)) continue;
+    files.push(...rest.filter((word) => !word.startsWith("-") && !/^[+\d,]+p?$/.test(word)));
+  }
+  return files.length > 0 || search ? { files, search } : undefined;
+}
+
 // Ripgrep reserves exit code 1 for a successful search with no matches. Keep
 // this narrower than the general inspection classification: compound shell
 // expressions may instead be reporting the status of a later command.

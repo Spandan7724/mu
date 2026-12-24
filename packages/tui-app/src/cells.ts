@@ -13,8 +13,6 @@ import {
 } from "@mu-agent/tui";
 import { parseReview, type ReviewPart } from "./review-message.ts";
 import {
-  AGENT_INDENT,
-  AGENT_MARK,
   type ColorDepth,
   GLYPHS,
   INDENT,
@@ -34,7 +32,6 @@ export interface RenderContext {
 }
 
 const dim = (text: string, depth: ColorDepth) => styleText(text, { dim: true }, depth);
-const accent = (text: string, depth: ColorDepth) => styleText(text, { accent: true }, depth);
 
 // What a tool did, not which tool it was: an unknown tool that reads still reads.
 // `state` is the odd one out — it changes the agent's own working state rather
@@ -148,23 +145,16 @@ function reviewCell(
   });
 }
 
-// ● agent text, hanging indent under the mark
+// The agent's words start at the page margin with no mark: its calls step in under them,
+// and the user's sit on a band.
 export function agentCell(
   text: string,
   ctx: RenderContext,
   options: { partialLastLine?: boolean } = {},
 ): string[] {
-  const label = `${accent(AGENT_MARK, ctx.depth)} `;
   // One margin short of the edge: a row reaching the last column copies joined to the next.
-  const rendered = renderMarkdown(
-    text,
-    body(ctx) - AGENT_INDENT.length - MARGIN.length,
-    ctx.depth,
-    options,
-  );
-  return rendered.map((line, i) =>
-    i === 0 ? MARGIN + label + line : line.length === 0 ? "" : MARGIN + AGENT_INDENT + line,
-  );
+  const rendered = renderMarkdown(text, body(ctx) - MARGIN.length, ctx.depth, options);
+  return rendered.map((line) => (line ? MARGIN + line : ""));
 }
 
 // Reasoning summaries open with a markdown heading such as `**Planning**`; the

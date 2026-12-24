@@ -151,7 +151,7 @@ test("calls group by page visit and the header says what happened there", () => 
     call("fill_form", { fields: [{}, {}] }, THREAD, "Standup moved"),
     call("click", { ref: "e99" }, THREAD, "Standup moved", true),
   ];
-  expect(stripAnsi(registry.activitySummary("browse", visit, "none"))).toBe(
+  expect(stripAnsi(registry.activitySummary(visit, "none"))).toBe(
     "mail.google.com  Standup moved — 2 clicks, typed into 1 field, filled 2 fields · 5 actions · 1 failed · 1.0s",
   );
   expect(registry.activityKind({ toolName: "notes", args: {} })).toBeUndefined();
@@ -192,9 +192,9 @@ test("the App folds a visit and leaves the commit outside it", () => {
     }),
   );
   const transcript = app.renderTranscript().map(stripAnsi);
-  expect(transcript).toContain("  › mail.google.com  Inbox — opened, read · 2 actions · 400ms");
-  expect(transcript).toContain("  › mail.google.com  Standup — 2 clicks · 2 actions · 400ms");
-  expect(transcript).toContain("  › ● Send To: alex@example.com · ✓ mail.google.com · 200 ms");
+  expect(transcript).toContain("    › mail.google.com  Inbox — opened, read · 2 actions · 400ms");
+  expect(transcript).toContain("    › mail.google.com  Standup — 2 clicks · 2 actions · 400ms");
+  expect(transcript).toContain("    › ● Send To: alex@example.com · ✓ mail.google.com · 200 ms");
   expect(app.renderScreen().map(stripAnsi)).toContain("  mail.google.com · Standup");
 });
 
@@ -271,9 +271,9 @@ test("a hand-off is its own row and leaves the session waiting on the user", () 
   });
   app.handleEvent({ type: "agent_end", messages: [], reason: "done" });
   const transcript = app.renderTranscript().map(stripAnsi);
-  expect(transcript).toContain("  › ◆ your turn sign in to linkedin.com · www.linkedin.com");
+  expect(transcript).toContain("    › ◆ your turn sign in to linkedin.com · www.linkedin.com");
   expect(transcript).toContain(
-    "    finish in the browser, submit included · mu continues when the page moves on or you reply",
+    "      finish in the browser, submit included · mu continues when the page moves on or you reply",
   );
   expect(transcript.at(-2)).toBe("");
   expect(transcript.at(-1)).toStartWith("  worked for ");
@@ -340,7 +340,7 @@ test("thinking between calls on one page stays inside the visit; routine compact
   think("Looking for Alex");
   complete("f1", "find", outcome('find "Alex"', GMAIL, "Inbox"));
   let transcript = app.renderTranscript().map(stripAnsi);
-  expect(transcript).toContain("  › mail.google.com  Inbox — opened, read · 2 actions · 400ms");
+  expect(transcript).toContain("    › mail.google.com  Inbox — opened, read · 2 actions · 400ms");
   expect(transcript.join("\n")).not.toContain("Context compacted");
   expect(transcript.join("\n")).not.toContain("thinking");
 
@@ -351,7 +351,7 @@ test("thinking between calls on one page stays inside the visit; routine compact
   think("Done here", "Found it.");
   complete("f2", "find", outcome('find "Bob"', GMAIL, "Inbox"));
   transcript = app.renderTranscript().map(stripAnsi);
-  expect(transcript).toContain("  ● Found it.");
+  expect(transcript).toContain("  Found it.");
   expect(transcript.filter((line) => line.includes("mail.google.com  Inbox"))).toHaveLength(1);
 });
 
@@ -408,9 +408,9 @@ test("read-only tools join the visit and name it; scripts and durations read pla
     result: result(outcome(`ran script ${id}`, WIKI, "Pune - Wikipedia"), false, "evaluate"),
   });
   expect(registry.activityGroup(read)).toBe(registry.activityGroup(navigate));
-  expect(
-    stripAnsi(registry.activitySummary("browse", [read, script("a"), script("b")], "none")),
-  ).toBe("en.wikipedia.org  Pune - Wikipedia — read, ran 2 scripts · 3 actions · 430ms");
+  expect(stripAnsi(registry.activitySummary([read, script("a"), script("b")], "none"))).toBe(
+    "en.wikipedia.org  Pune - Wikipedia — read, ran 2 scripts · 3 actions · 430ms",
+  );
   expect(formatDuration(179_600)).toBe("3m");
   expect(formatDuration(59_600)).toBe("1m");
   expect(formatDuration(9_960)).toBe("10s");

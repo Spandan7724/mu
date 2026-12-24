@@ -180,8 +180,8 @@ test("the App folds a server's calls into one row that expands to each call", ()
   complete("c3", call("get-library-docs", false, "context7"));
 
   const transcript = app.renderTranscript().map(stripAnsi);
-  expect(transcript).toContain("  › github — opened · search_issues ✓  add_labels ✗");
-  expect(transcript).toContain("  › context7 — opened · get-library-docs ✓");
+  expect(transcript).toContain("    › github — opened · search_issues ✓  add_labels ✗");
+  expect(transcript).toContain("    › context7 — opened · get-library-docs ✓");
   expect(transcript.join("\n")).not.toContain("github add_labels");
 
   const feed = (raw: string) => {

@@ -178,8 +178,8 @@ describe("fake-agent session", () => {
     const visible = app.renderTranscript().map(stripAnsi);
 
     expect(visible).toContain("   add retries");
-    expect(visible).toContain("  › read src/api/client.ts · 142 lines");
-    expect(visible.some((line) => line.startsWith("  ● Done"))).toBe(true);
+    expect(visible).toContain("    › read src/api/client.ts · 142 lines");
+    expect(visible.some((line) => line.startsWith("  Done"))).toBe(true);
 
     app.setWidth(100);
     const bottom = app.renderBottom().map(stripAnsi);
@@ -236,6 +236,7 @@ describe("fake-agent session", () => {
 
     const committed = app.handleEvent(end("c1", "bash", { exitCode: 0 }));
     expect(order(committed)).toEqual(["sleep 5", "notes.md", "make fail"]);
+    app.setAllExpanded(true);
     expect(order(app.renderTranscript())).toEqual(["sleep 5", "notes.md", "make fail"]);
     expect(named(app.renderBottom())).toEqual([]);
   });
@@ -360,8 +361,8 @@ describe("fake-agent session", () => {
       delta: { kind: "text_delta", contentIndex: 0, text: "response" },
     });
 
-    expect(app.renderTranscript().map(stripAnsi)).toEqual(["  › Explored 2 web searches"]);
-    expect(app.renderBottom().map(stripAnsi).slice(0, 2)).toEqual(["", "  ● response"]);
+    expect(app.renderTranscript().map(stripAnsi)).toEqual(["    › Made 2 web searches"]);
+    expect(app.renderBottom().map(stripAnsi).slice(0, 2)).toEqual(["", "  response"]);
   });
 
   test("the spinner and interrupt hint appear only while running", () => {
@@ -762,7 +763,7 @@ describe("fake-agent session", () => {
     app.handleEvent({ type: "task_output", taskId: "task_1", chunk: "one\ntwo\nseven" });
 
     expect(app.renderTranscript("main").map(stripAnsi)).toContain(
-      "    started bun test · background",
+      "      started bun test · background",
     );
     const live = app.renderBottom().map(stripAnsi).join("\n");
     expect(live).not.toContain("running bun test");
@@ -782,9 +783,9 @@ describe("fake-agent session", () => {
     });
 
     const rows = app.renderTranscript("main").map(stripAnsi);
-    const first = rows.indexOf("    started bun test · background");
+    const first = rows.indexOf("      started bun test · background");
     expect(first).toBeGreaterThanOrEqual(0);
-    expect(rows[first + 1]).toBe("    started bun dev · background");
+    expect(rows[first + 1]).toBe("      started bun dev · background");
     expect(app.renderBottom().map(stripAnsi).join("\n")).toContain("read README.md");
     expect(stripAnsi(app.renderBottom().at(-1) ?? "")).toContain("↓ 2 shells");
   });
@@ -848,7 +849,7 @@ describe("fake-agent session", () => {
       .map(stripAnsi)
       .filter((row) => row.trim());
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toBe("    started bun test · background");
+    expect(rows[0]).toBe("      started bun test · background");
   });
 
   test("a fast exit waits for the spawning tool result instead of losing the row", () => {
@@ -950,7 +951,7 @@ describe("fake-agent session", () => {
     });
 
     expect(app.renderTranscript("main").map(stripAnsi)).toContain(
-      "    started port the parser · background",
+      "      started port the parser · background",
     );
     const live = app.renderBottom().map(stripAnsi).join("\n");
     expect(live).not.toContain("reading");
@@ -1235,6 +1236,7 @@ describe("fake-agent session", () => {
 
   test("retained task output has an aggregate character ceiling with honest copy", () => {
     const { app } = harness();
+    app.setWidth(80);
     startTask(app);
     const wide = "x".repeat(10_000);
     app.handleEvent({
@@ -2729,13 +2731,13 @@ describe("renderer registry", () => {
         message,
         delta: { kind: "toolcall_delta", contentIndex: 0, argsFragment: "{" },
       } as AgentEvent);
-      expect(app.renderBottom().map(stripAnsi)).toContain("  › edit");
+      expect(app.renderBottom().map(stripAnsi)).toContain("    › edit");
 
       app.handleEvent({ type: "message_end", message: { ...message, stopReason } });
       app.handleEvent({ type: "agent_end", messages: [], reason: stopReason });
       app.handleEvent({ type: "agent_start" });
-      expect(app.renderBottom().map(stripAnsi)).not.toContain("  › edit");
-      expect(app.renderTranscript().map(stripAnsi)).not.toContain("  › edit");
+      expect(app.renderBottom().map(stripAnsi)).not.toContain("    › edit");
+      expect(app.renderTranscript().map(stripAnsi)).not.toContain("    › edit");
     });
   }
 
@@ -2759,9 +2761,8 @@ describe("renderer registry", () => {
         rows.findIndex((row) => row.startsWith("  ─")),
       );
     expect(above(app.renderScreen().map(stripAnsi))).toEqual([
-      "  ● Editing.",
-      "",
-      "  › edit a.ts · +2 −1",
+      "  Editing.",
+      "    › edit a.ts · +2 −1",
       "",
     ]);
 
@@ -2782,9 +2783,8 @@ describe("renderer registry", () => {
       },
     });
     expect(above(app.renderScreen().map(stripAnsi))).toEqual([
-      "  ● Editing.",
-      "",
-      "  › edited a.ts · 1 replacement +2 −1",
+      "  Editing.",
+      "    › edited a.ts · 1 replacement +2 −1",
       "",
     ]);
   });
@@ -2924,7 +2924,7 @@ describe("transcript spacing", () => {
     ran(app, "c3", "whoami", "");
 
     const screen = app.renderScreen().map(stripAnsi);
-    expect(screen).toContain("  › Ran 3 commands");
+    expect(screen).toContain("    › Ran 3 commands");
     expect(screen.some((line) => line.includes("270 pass"))).toBe(false);
   });
 
@@ -3026,7 +3026,7 @@ describe("activity disclosure", () => {
       exitCode: 0,
     });
 
-    expect(app.renderTranscript().map(stripAnsi)).toContain("  › Explored 2 files, 1 search");
+    expect(app.renderTranscript().map(stripAnsi)).toContain("    › Explored 2 files, 1 search");
 
     feed(app, "\u000f");
     expect(app.currentMode).toBe("activity");
@@ -3047,8 +3047,8 @@ describe("activity disclosure", () => {
     press(app, "down");
     press(app, "return");
     review = app.renderScreen().map(stripAnsi);
-    expect(review).toContain("      a4");
-    expect(review).toContain("    › read b.ts · 1 line");
+    expect(review).toContain("        a4");
+    expect(review).toContain("      › read b.ts · 1 line");
 
     feed(app, "\u000f");
     expect(app.currentMode).toBe("composing");
@@ -3061,7 +3061,7 @@ describe("activity disclosure", () => {
 
     feed(app, "/collapse\r");
     expect(app.areToolOutputsExpanded).toBe(false);
-    expect(app.renderTranscript().map(stripAnsi)).not.toContain("  › read a.ts · 6 lines");
+    expect(app.renderTranscript().map(stripAnsi)).not.toContain("    › read a.ts · 6 lines");
   });
 
   test("searches the transcript and temporarily reveals collapsed content", () => {
@@ -3129,7 +3129,7 @@ describe("activity disclosure", () => {
       exitCode: 0,
       changedFiles,
     });
-    expect(app.renderTranscript().map(stripAnsi)).toContain("  › Edited 4 files +9 −3");
+    expect(app.renderTranscript().map(stripAnsi)).toContain("    › Edited 4 files +9 −3");
     feed(app, "\u000f");
     press(app, "right");
     const expanded = app.renderScreen().map(stripAnsi).join("\n");
@@ -3145,7 +3145,7 @@ describe("activity disclosure", () => {
     press(app, "left");
     press(app, "escape");
     complete(app, "e1", "edit", { path: "a.ts", edits: [] }, "ok", { diff: changedFiles[0] });
-    expect(app.renderTranscript().map(stripAnsi)).toContain("  › Edited 4 files +10 −4");
+    expect(app.renderTranscript().map(stripAnsi)).toContain("    › Edited 4 files +10 −4");
   });
 
   test("edit groups show colored aggregate and per-file line totals", () => {
@@ -3189,21 +3189,22 @@ describe("activity disclosure", () => {
       exitCode: 0,
     });
 
+    app.handleEvent({ type: "message_end", message: assistant("Clean.") });
+
     feed(app, "\u000f");
-    press(app, "up");
     let rows = app.renderScreen().map(stripAnsi);
-    let searchIndex = rows.findIndex((line) => line.includes("ran rg -n TODO packages"));
-    expect(rows[searchIndex - 1]).toBe("  ❯ Ran 2 commands");
+    expect(rows[0]).toBe("    ❯ Made 1 search, ran 2 commands");
 
     press(app, "return");
     rows = app.renderScreen().map(stripAnsi);
-    const command = rows.find((line) => line.includes("ran git status --short"));
-    searchIndex = rows.findIndex((line) => line.includes("ran rg -n TODO packages"));
-    const search = rows[searchIndex];
-
-    expect(command).toStartWith("    › ran");
-    expect(search?.indexOf("ran")).toBe(4);
-    expect(rows[searchIndex - 1]).toBe("");
+    expect(rows.slice(0, 6)).toEqual([
+      "    ❯ Made 1 search, ran 2 commands",
+      "      › ran git status --short · ✓",
+      "      › ran git log -1 · ✓",
+      "      › ran rg -n TODO packages · ✓",
+      "",
+      "  Clean.",
+    ]);
   });
 
   test("an explicit user shell command stays standalone and starts expanded", () => {
@@ -3474,12 +3475,12 @@ describe("superseded plans", () => {
     record(app, "p3", plan(["completed", "completed", "in_progress"]));
 
     const screen = app.renderScreen().map(stripAnsi);
-    expect(screen).toContain("  › plan · 0/3 · task 1");
-    expect(screen).toContain("  › plan · 1/3 · task 2");
+    expect(screen).toContain("    › plan · 0/3 · task 1");
+    expect(screen).toContain("    › plan · 1/3 · task 2");
     // The disclosure marker replaces the bracket's opening glyph; its task rail still closes.
-    expect(screen).toContain("  › plan · 2/3 done");
-    expect(screen).toContain("    ✓ task 1");
-    expect(screen).toContain("    ❯ task 3");
+    expect(screen).toContain("    › plan · 2/3 done");
+    expect(screen).toContain("      ✓ task 1");
+    expect(screen).toContain("      ❯ task 3");
     // Three plans of three tasks would be twelve rows unfolded.
     expect(screen.filter((line) => line.includes("task 1"))).toHaveLength(2);
   });
@@ -3490,7 +3491,7 @@ describe("superseded plans", () => {
     record(app, "p1", plan(["completed", "completed"]));
     record(app, "p2", plan(["completed", "completed", "in_progress"]));
 
-    expect(app.renderScreen().map(stripAnsi)).toContain("  › plan · 2/2 done");
+    expect(app.renderScreen().map(stripAnsi)).toContain("    › plan · 2/2 done");
   });
 
   test("ctrl+o restores a superseded plan to its full list", () => {
@@ -3499,7 +3500,7 @@ describe("superseded plans", () => {
     record(app, "p1", plan(["in_progress", "pending"]));
     record(app, "p2", plan(["completed", "in_progress"]));
 
-    expect(app.renderScreen().map(stripAnsi)).toContain("  › plan · 0/2 · task 1");
+    expect(app.renderScreen().map(stripAnsi)).toContain("    › plan · 0/2 · task 1");
     feed(app, "\u000f");
     feed(app, "\u001b[A");
     press(app, "return");
@@ -3528,7 +3529,7 @@ describe("superseded plans", () => {
       });
     }
     const screen = app.renderScreen().map(stripAnsi);
-    expect(screen).toContain("  › Explored 2 files");
+    expect(screen).toContain("    › Explored 2 files");
   });
 });
 
@@ -5166,7 +5167,7 @@ describe("live streaming region", () => {
     expect(committed).toEqual([]);
     expect(live.some((line) => line.includes("word79"))).toBe(true);
     expect(final).toEqual([]);
-    expect(screen.filter((line) => line.startsWith("  ● "))).toHaveLength(1);
+    expect(screen.filter((line) => line.startsWith("  word0 "))).toHaveLength(1);
   });
 
   test("completed Markdown layout is deferred until a frame is requested", () => {
@@ -5315,7 +5316,7 @@ describe("live streaming region", () => {
 
     const bottom = app.renderBottom().map(stripAnsi);
     expect(bottom.length).toBeLessThanOrEqual(9);
-    expect(bottom[0]).toBe("  › bash command line 1 …");
+    expect(bottom[0]).toBe("    › bash command line 1 …");
     expect(bottom.join("\n")).not.toContain("command line 2");
   });
 
@@ -6018,7 +6019,7 @@ describe("moving running calls to the background", () => {
     app.handleEvent({ type: "subagent_progress", subagentId: "sa-abc123", details: step("b") });
 
     expect(app.renderTranscript("main").map(stripAnsi)).toContain(
-      "    moved port the parser to the background",
+      "      moved port the parser to the background",
     );
     press(app, "down");
     const panel = app.renderBottom().map(stripAnsi).join("\n");
@@ -6149,14 +6150,12 @@ describe("transcript spacing", () => {
     expect(above(app)).toEqual([
       "   fix it",
       "",
-      "  › Explored 1 file, 1 search, 1 web search",
+      "    › Explored 1 file, 1 search, 1 web search",
       "",
-      "  ● I'll run the tests.",
+      "  I'll run the tests.",
+      "    › Edited 1 file +1 −0, ran 2 commands",
       "",
-      "  › Ran 2 commands",
-      "  › created b.ts +1 −0",
-      "",
-      "  ● All set.",
+      "  All set.",
       "",
       "  Exported to notes.md",
       "",
@@ -6165,17 +6164,15 @@ describe("transcript spacing", () => {
     expect(above(app)).toEqual([
       "   fix it",
       "",
-      "    thinking · Reading the code",
-      "  › Explored 1 file, 1 search, 1 web search",
+      "      thinking · Reading the code",
+      "    › Explored 1 file, 1 search, 1 web search",
       "",
-      "    thinking · Planning",
-      "  ● I'll run the tests.",
+      "      thinking · Planning",
+      "  I'll run the tests.",
+      "    ❯ Edited 1 file +1 −0, ran 2 commands",
       "",
-      "  › Ran 2 commands",
-      "  ❯ created b.ts +1 −0",
-      "",
-      "    thinking · Done",
-      "  ● All set.",
+      "      thinking · Done",
+      "  All set.",
       "",
       "  Exported to notes.md",
       "",
@@ -6192,7 +6189,7 @@ describe("transcript spacing", () => {
       args: { path: "a.ts" },
     });
     const running = above(app);
-    expect(running).toEqual(["  ● Checking.", "", "  › read a.ts", ""]);
+    expect(running).toEqual(["  Checking.", "    › read a.ts", ""]);
 
     app.handleEvent({
       type: "tool_execution_end",
@@ -6207,7 +6204,7 @@ describe("transcript spacing", () => {
         timestamp: 1,
       },
     });
-    expect(above(app)).toEqual(["  ● Checking.", "", "  › read a.ts · 1 line", ""]);
+    expect(above(app)).toEqual(["  Checking.", "    › read a.ts · 1 line", ""]);
   });
 
   test("review opens a thinking block to its whole text and closes it again", () => {
@@ -6225,31 +6222,30 @@ describe("transcript spacing", () => {
     expect(above(app)).toEqual([
       "   why",
       "",
-      "  ❯ thinking",
-      "    Weighing it",
+      "    ❯ thinking",
+      "      Weighing it",
       "",
-      "    The cache is warm.",
+      "      The cache is warm.",
       "",
-      "  ● Because it is cached.",
+      "  Because it is cached.",
       "",
-      "    thinking · Done",
-      "  › read a.ts · 1 line",
+      "      thinking · Done",
+      "    › read a.ts · 1 line",
       "",
     ]);
     hit(app, "escape");
     expect(above(app)).toEqual([
       "   why",
       "",
-      "  ● Because it is cached.",
-      "",
-      "  › read a.ts · 1 line",
+      "  Because it is cached.",
+      "    › read a.ts · 1 line",
       "",
     ]);
     feed(app, "/collapse\r");
     hit(app, "o", true);
     expect(above(app).slice(2, 4)).toEqual([
-      "  › thinking · Weighing it",
-      "  ● Because it is cached.",
+      "    › thinking · Weighing it",
+      "  Because it is cached.",
     ]);
   });
 
@@ -6268,9 +6264,9 @@ describe("transcript spacing", () => {
     expect(above(app)).toEqual([
       "   fix it",
       "",
-      "  › read a.ts · 1 line",
+      "    › read a.ts · 1 line",
       "",
-      "  ● I'll run the tests.",
+      "  I'll run the tests.",
       "",
     ]);
     hit(app, "o", true);
@@ -6278,9 +6274,9 @@ describe("transcript spacing", () => {
     hit(app, "escape");
     app.setShowThinking(true);
     expect(above(app).join("\n")).not.toContain("Reading the code");
-    expect(above(app)).toContain("    thinking · Weighing");
+    expect(above(app)).toContain("      thinking · Weighing");
     hit(app, "o", true);
-    expect(above(app)).toContain("  › thinking · Reading the code");
+    expect(above(app)).toContain("    › thinking · Reading the code");
   });
 
   test("coding calls group across thinking-only turns; review shows it inside the group", () => {
@@ -6297,11 +6293,10 @@ describe("transcript spacing", () => {
     expect(above(app)).toEqual([
       "   check",
       "",
-      "  › Ran 2 commands",
+      "    › Ran 2 commands",
       "",
-      "  ● Checking the log.",
-      "",
-      "  › ran git log · ✓",
+      "  Checking the log.",
+      "    › ran git log · ✓",
       "",
     ]);
     hit(app, "o", true);
@@ -6311,9 +6306,9 @@ describe("transcript spacing", () => {
     const review = above(app);
     const group = review.findIndex((row) => row.includes("Ran 2 commands"));
     expect(review.slice(group + 1, group + 4)).toEqual([
-      "    › ran git status · ✓",
-      "      thinking · Now the diff.",
-      "    › ran git diff · ✓",
+      "      › ran git status · ✓",
+      "        thinking · Now the diff.",
+      "      › ran git diff · ✓",
     ]);
   });
 
@@ -6329,19 +6324,19 @@ describe("transcript spacing", () => {
         delta: { kind: "thinking_delta", contentIndex: 0, text },
       } as AgentEvent);
     stream("Weighing the cach");
-    expect(above(app).at(-2)).toBe("    thinking · Weighing the cach");
+    expect(above(app).at(-2)).toBe("      thinking · Weighing the cach");
     stream("Weighing the cache. It is war");
-    expect(above(app).at(-2)).toBe("  › thinking · Weighing the cache.");
+    expect(above(app).at(-2)).toBe("    › thinking · Weighing the cache.");
     stream("Weighing the cache. It is warm.\n\n**Checking the key**\n\nThe key");
-    expect(above(app).at(-2)).toBe("  › thinking · Checking the key");
+    expect(above(app).at(-2)).toBe("    › thinking · Checking the key");
     const message = thinking("Weighing the cache. It is warm.", "Because it is cached.");
     app.handleEvent({ type: "message_end", message });
     expect(above(app)).toEqual([
       "   why",
       "",
-      "  › read a.ts · 1 line",
+      "    › read a.ts · 1 line",
       "",
-      "  ● Because it is cached.",
+      "  Because it is cached.",
       "",
     ]);
   });
@@ -6373,9 +6368,9 @@ describe("transcript spacing", () => {
     expect(live).toEqual([
       "   why",
       "",
-      "  › read a.ts · 1 line",
+      "    › read a.ts · 1 line",
       "",
-      "  ● Because it is cached.",
+      "  Because it is cached.",
       "",
     ]);
     expect(written.length).toBe(before);
@@ -6389,19 +6384,11 @@ describe("transcript spacing", () => {
     expect(above(app)).toEqual(["  first notice", "", "  second notice", ""]);
   });
 
-  test("an expanded multi-row tool gets one blank after it, a one-row tool none", () => {
+  test("an expanded user command keeps one blank before the agent's calls", () => {
     const { app } = harness();
     run(app, "u1", "bash", { command: "ls", userShell: true }, "README.md", { exitCode: 0 });
     run(app, "b1", "bash", { command: "bun test" }, "ok", { exitCode: 0 });
-    run(app, "r1", "read", { path: "a.ts" }, "a", { lines: 1 });
-    expect(above(app)).toEqual([
-      "  ⌄ $ ls · ✓",
-      "    README.md",
-      "",
-      "  › ran bun test · ✓",
-      "  › read a.ts · 1 line",
-      "",
-    ]);
+    expect(above(app)).toEqual(["  ⌄ $ ls · ✓", "    README.md", "", "    › ran bun test · ✓", ""]);
   });
 });
 
@@ -6509,14 +6496,14 @@ describe("activity summaries count what happened", () => {
     call(app, "e3", "edit", { path: "./a.ts" }, diff("a.ts", 1, 0));
     call(app, "e4", "write", { path: "b.ts" }, { created: true, ...diff("b.ts", 4, 0) });
     call(app, "e5", "edit", { path: "c.ts" }, {}, true);
-    expect(rows(app)).toEqual(["  › Edited 2 files, 2 failed +8 −1"]);
+    expect(rows(app)).toEqual(["    › Edited 2 files +8 −1, 2 failed"]);
   });
 
   test("a group of only failed edits says so", () => {
     const { app } = harness();
     call(app, "e1", "edit", { path: "a.ts" }, {}, true);
     call(app, "e2", "edit", { path: "a.ts" }, {}, true);
-    expect(rows(app)).toEqual(["  › 2 edits failed"]);
+    expect(rows(app)).toEqual(["    › 2 calls failed"]);
   });
 
   test("exploration counts a file read twice once", () => {
@@ -6524,15 +6511,15 @@ describe("activity summaries count what happened", () => {
     call(app, "r1", "read", { path: "a.ts" }, { lines: 1 });
     call(app, "r2", "read", { path: "a.ts", offset: 5 }, { lines: 1 });
     call(app, "r3", "read", { path: "b.ts" }, { lines: 1 });
-    expect(rows(app)).toEqual(["  › Explored 2 files"]);
+    expect(rows(app)).toEqual(["    › Explored 2 files"]);
   });
 
   test("approximate counts are marked on the row, the group and the expanded diff", () => {
     const { app } = harness();
     call(app, "w1", "write", { path: "big.ts" }, diff("big.ts", 900, 880, true));
-    expect(rows(app)).toEqual(["  › updated big.ts ≈ +900 −880"]);
+    expect(rows(app)).toEqual(["    › updated big.ts ≈ +900 −880"]);
     call(app, "e1", "edit", { path: "c.ts" }, diff("c.ts", 1, 1));
-    expect(rows(app)).toEqual(["  › Edited 2 files ≈ +901 −881"]);
+    expect(rows(app)).toEqual(["    › Edited 2 files ≈ +901 −881"]);
 
     const registry = new RendererRegistry();
     registry.registerAll(codingRenderers);
@@ -6596,7 +6583,7 @@ describe("housekeeping rows", () => {
       exitCode: null,
       waitedMs: 10_000,
     });
-    expect(rows(app)).toEqual(["  › checked task_1 · still running after 10s"]);
+    expect(rows(app)).toEqual(["    › checked task_1 · still running after 10s"]);
   });
 
   test("a check that only read says running, and a cancelled wait says so", () => {
@@ -6607,7 +6594,7 @@ describe("housekeeping rows", () => {
       status: "running",
       exitCode: null,
     });
-    expect(rows(app)).toEqual(["  › checked task_1 · running"]);
+    expect(rows(app)).toEqual(["    › checked task_1 · running"]);
     const second = harness().app;
     startCall(second, "o1", "task_output", { taskId: "task_1" });
     end(second, "o1", "task_output", "(no new output)\n\n[still running; the wait was cancelled]", {
@@ -6616,7 +6603,7 @@ describe("housekeeping rows", () => {
       exitCode: null,
       waitCancelled: true,
     });
-    expect(rows(second)).toEqual(["  › checked task_1 · still running · wait cancelled"]);
+    expect(rows(second)).toEqual(["    › checked task_1 · still running · wait cancelled"]);
   });
 
   test("a check that finds a shell ended leaves no row once its exit row is shown", () => {
@@ -6664,10 +6651,10 @@ describe("housekeeping rows", () => {
     });
     startCall(app, "l1", "task_list", {});
     end(app, "l1", "task_list", "task_1 · exited (exit 0) · bun run ci");
-    expect(rows(app)).toEqual(["  › checked task_1 ×3 · exited 0, sa-c9d014 · done, tasks ·…"]);
+    expect(rows(app)).toEqual(["    › checked task_1 ×3 · exited 0, sa-c9d014 · done, tasks…"]);
     app.setWidth(120);
     expect(rows(app)).toEqual([
-      "  › checked task_1 ×3 · exited 0, sa-c9d014 · done, tasks · 1 task, 0 running",
+      "    › checked task_1 ×3 · exited 0, sa-c9d014 · done, tasks · 1 task, 0 running",
     ]);
 
     const app2 = harness().app;
@@ -6675,7 +6662,7 @@ describe("housekeeping rows", () => {
     end(app2, "k1", "task_kill", "Killed task_2.");
     startCall(app2, "o9", "task_output", { taskId: "task_9" });
     end(app2, "o9", "task_output", "No such task: task_9", undefined, true);
-    expect(rows(app2)).toEqual(["  › checked task_2 · stopped, task_9 · No such task: task_9"]);
+    expect(rows(app2)).toEqual(["    › checked task_2 · stopped, task_9 · No such task: task…"]);
   });
 
   test("a check whose arguments are still streaming does not guess its wait", () => {
@@ -6690,9 +6677,9 @@ describe("housekeeping rows", () => {
         delta: { kind, contentIndex: 0, ...(kind === "toolcall_end" ? { toolCallId: "o1" } : {}) },
       } as AgentEvent);
     streamed({ taskId: "task_1" }, "toolcall_delta");
-    expect(app.renderBottom().map(stripAnsi)).toContain("  › checking task_1");
+    expect(app.renderBottom().map(stripAnsi)).toContain("    › checking task_1");
     streamed({ taskId: "task_1", timeoutMs: 300_000 }, "toolcall_end");
-    expect(app.renderBottom().map(stripAnsi)).toContain("  › waiting on task_1 · up to 300s");
+    expect(app.renderBottom().map(stripAnsi)).toContain("    › waiting on task_1 · up to 300s");
   });
 
   test("a waiting check says what it waits on while it runs", () => {
@@ -6700,8 +6687,8 @@ describe("housekeeping rows", () => {
     startCall(app, "o1", "task_output", { taskId: "task_1", timeoutMs: 120_000 });
     startCall(app, "s1", "subagent_status", { subagentId: "sa-1" });
     const live = app.renderBottom().map(stripAnsi);
-    expect(live).toContain("  › waiting on task_1 · up to 120s");
-    expect(live).toContain("  › checking sa-1");
+    expect(live).toContain("    › waiting on task_1 · up to 120s");
+    expect(live).toContain("    › checking sa-1");
   });
 
   const RELEASE = "gh run watch 47415700277 --exit-status --interval 20 --compact";
@@ -6721,10 +6708,10 @@ describe("housekeeping rows", () => {
     shell(app, "task_2", RELEASE);
     startCall(app, "o1", "task_output", { taskId: "task_2", timeoutMs: 115_000 });
     expect(app.renderBottom().map(stripAnsi)).toContain(
-      "  › waiting on gh run watch 47415700277 … · up to 115s",
+      "    › waiting on gh run watch 47415700277 … · up to 115s",
     );
     end(app, "o1", "task_output", "x\n\n[still running]", { taskId: "task_2", status: "running" });
-    expect(rows(app)).toContain("  › checked gh run watch 47415700277 … · running");
+    expect(rows(app)).toContain("    › checked gh run watch 47415700277 … · running");
   });
 
   test("waits running at once share one block with a row per shell and no output", () => {
@@ -6746,11 +6733,11 @@ describe("housekeeping rows", () => {
       }
       now += 54_000;
       const live = app.renderBottom().map(stripAnsi);
-      const head = live.indexOf("  › waiting on 2 shells · up to 115s · 54s");
+      const head = live.indexOf("    › waiting on 2 shells · up to 115s · 54s");
       expect(head).toBeGreaterThan(-1);
       expect(live.slice(head + 1, head + 3)).toEqual([
-        "      $ gh run watch 47415700277 … · running 58s",
-        "      $ gh run watch 47415694461 … · running 58s",
+        "        $ gh run watch 47415700277 … · running 58s",
+        "        $ gh run watch 47415694461 … · running 58s",
       ]);
       expect(live.join("\n")).not.toContain("verify (ID");
     } finally {
@@ -6802,13 +6789,13 @@ describe("housekeeping rows", () => {
         .filter((row) => row.includes("sleep"));
 
     expect(shown()).toEqual([
-      "    started sleep 30 · background",
-      "    started sleep 40 · background",
+      "      started sleep 30 · background",
+      "      started sleep 40 · background",
     ]);
     feed(app, "\u000f");
     expect(shown()).toEqual([
-      "  › running sleep 30 · task_2 bg",
-      "  ❯ running sleep 40 · task_3 bg",
+      "    › running sleep 30 · task_2 bg",
+      "    ❯ running sleep 40 · task_3 bg",
     ]);
     const screen = app.renderScreen().map(stripAnsi);
     expect(screen.findIndex((row) => row.includes("sleep 30"))).toBeLessThan(
@@ -6820,15 +6807,15 @@ describe("housekeeping rows", () => {
     expect(app.renderScreen().map(stripAnsi).join("\n")).toContain("tests done");
 
     app.handleEvent({ type: "task_exited", taskId: "task_2", exitCode: 0, status: "exited" });
-    expect(shown()).toContain("    started sleep 30 · background");
+    expect(shown()).toContain("      started sleep 30 · background");
     press(app, "escape");
     expect(shown().slice(0, 2)).toEqual([
-      "    started sleep 30 · background",
-      "    started sleep 40 · background",
+      "      started sleep 30 · background",
+      "      started sleep 40 · background",
     ]);
   });
 
-  test("checks keep a blank row from the tool rows beside them", () => {
+  test("a check between commands stays inside their step", () => {
     const { app } = harness();
     for (const id of ["b1", "b2"]) {
       startCall(app, id, "bash", { command: `echo ${id}` });
@@ -6842,13 +6829,9 @@ describe("housekeeping rows", () => {
     });
     startCall(app, "b3", "bash", { command: "echo b3" });
     end(app, "b3", "bash", "b3", { exitCode: 0, durationMs: 5 });
-    expect(rows(app)).toEqual([
-      "  › Ran 2 commands",
-      "",
-      "  › checked task_1 · exited 0",
-      "",
-      "  › ran echo b3 · ✓ 5ms",
-    ]);
+    expect(rows(app)).toEqual(["    › Ran 3 commands"]);
+    app.setAllExpanded(true);
+    expect(rows(app).some((row) => row.includes("checked task_1 · exited 0"))).toBe(true);
   });
 
   test("shells whose short commands read alike are named in full", () => {
@@ -6897,7 +6880,7 @@ describe("housekeeping rows", () => {
         exitCode: 0,
       }),
     ] as AgentMessage[]);
-    expect(rows(app)).toContain("  › checked gh run watch 47415700277 … · exited 0");
+    expect(rows(app)).toContain("    › checked gh run watch 47415700277 … · exited 0");
   });
 
   test("a group summary of checks is not bold", () => {
@@ -6948,7 +6931,7 @@ describe("provider text and stalls", () => {
     const markup = "Mercury 3. \ue200cite\ue202turn0view0\ue202turn0view2\ue201 Next.";
     app.replaceTranscript([assistant(markup)]);
     const rows = app.renderTranscript().map(stripAnsi);
-    expect(rows).toContain("  ● Mercury 3. Next.");
+    expect(rows).toContain("  Mercury 3. Next.");
     expect(rows.join("\n")).not.toContain("\ue200");
 
     app.handleEvent({ type: "message_start", message: assistant("") });
@@ -6957,7 +6940,7 @@ describe("provider text and stalls", () => {
       message: assistant(markup),
       delta: { kind: "text_delta", contentIndex: 0, text: markup },
     } as AgentEvent);
-    expect(app.renderBottom().map(stripAnsi)).toContain("  ● Mercury 3. Next.");
+    expect(app.renderBottom().map(stripAnsi)).toContain("  Mercury 3. Next.");
   });
 
   test("the same code points elsewhere, such as font icons in output, are kept", () => {
