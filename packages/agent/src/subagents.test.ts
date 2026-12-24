@@ -1514,3 +1514,52 @@ test("missing roles, missing explicit consent and unavailable model pins never d
     await parent.shutdown();
   }
 });
+
+test("a background reviewer preserves its frozen identity after catalog removal", async () => {
+  const role = {
+    id: "team.reviewer",
+    description: "review",
+    scope: "project",
+    revision: "v1",
+    prompt: "review",
+    model: "inherit",
+    automatic: false,
+    files: [],
+    maxTurns: 2,
+  };
+  const roles = new Map([[role.id, role]]);
+  const provider = new FakeProvider([
+    {
+      content: [
+        {
+          type: "toolCall",
+          id: "bg",
+          name: "task",
+          arguments: {
+            description: "review",
+            prompt: "inspect",
+            role: role.id,
+            run_in_background: true,
+          },
+        },
+      ],
+    },
+    ...["Started", "Finding", "Noted"].map((text) => ({
+      content: [{ type: "text" as const, text }],
+    })),
+  ]);
+  const host = new ExtensionHost();
+  const parent = new Agent({ provider, model: fakeModel, extensions: host });
+  await host.register(subagentsExtension({ parent: () => parent, roles }));
+  await parent.run("@team.reviewer inspect");
+  roles.clear();
+  const end = Date.now() + 2000;
+  while (parent.backgroundWork.length && Date.now() < end) await Bun.sleep(10);
+  await parent.waitForIdle();
+  const messages = parent.session
+    .messagesAt()
+    .filter((m) => m.role === "custom" && m.customType === "background_subagent");
+  expect(messages).toHaveLength(1);
+  expect(JSON.stringify(messages)).toContain('"definition":{"id":"team.reviewer","revision":"v1"');
+  await parent.shutdown();
+});

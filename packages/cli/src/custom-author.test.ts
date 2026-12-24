@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { App, RendererRegistry } from "@mu/tui-app";
 import { ExtensionHost } from "@mu-agent/agent";
 import { Author } from "./custom-author.ts";
 import { Roles } from "./custom-roles.ts";
@@ -52,7 +53,39 @@ test("preview, review, move, reviewer panel, reopen, undo only the last source",
         await v.command("open findings/review");
         v.input("down");
         expect(v.render({ ...data, columns: 44 })["editor.above"]?.join()).toContain("parser.ts:5");
-        expect(v.input("escape")).toBe(true);
+        const app = new App({
+          width: 100,
+          height: 30,
+          widgets: v,
+          depth: "none",
+          model: "test",
+          cwd,
+          registry: new RendererRegistry(),
+          callbacks: { onSubmit() {}, onAbort() {}, onExit() {} },
+        });
+        app.editor.setText("draft");
+        app.clickWidget("sidebar.right", 1);
+        app.handleEvent({
+          type: "permission_asked",
+          request: {
+            id: "p1",
+            toolCallId: "c1",
+            toolName: "read",
+            permission: "read",
+            pattern: "parser.ts",
+            description: "read approved input",
+          },
+        });
+        expect(app.widgetRows(true)).toBeUndefined();
+        expect(app.renderBottom().join(" ")).toContain("allow once");
+        app.handleEvent({ type: "permission_resolved", requestId: "p1", outcome: "allow" });
+        app.setSize(44, 14);
+        app.handleInput({
+          type: "key",
+          key: { name: "escape", ctrl: false, alt: false, shift: false },
+        });
+        expect(app.editor.text).toBe("draft");
+        expect(v.input("down")).toBe(false);
         await new Author(c).run("undo");
       } else expect(v.render(data)["sidebar.right"]).toBeUndefined();
       await host.shutdown();
