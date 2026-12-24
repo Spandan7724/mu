@@ -40,7 +40,6 @@ import {
   CODING_SIDE_BOUNDARY,
   codingPrompt,
   documentationPrompt,
-  progressReminder,
 } from "./prompts.ts";
 import { FileState } from "./state.ts";
 import { bashTool } from "./tools/bash.ts";
@@ -353,7 +352,6 @@ export async function codingProfile(options: CodingProfileOptions = {}): Promise
       counselPrompt: CODING_COUNSEL_PROMPT,
       recallScope: { directory: root },
     },
-    betweenTurns: progressReminder,
     refreshContext: (messages, context) =>
       instructionLoader.refreshedMessages(messages, context.sessionId),
     diagnostics: [
@@ -449,7 +447,7 @@ export {
   localConfigPath,
   rememberAllow,
 } from "./permissions.ts";
-export { codingPrompt, progressReminder } from "./prompts.ts";
+export { codingPrompt } from "./prompts.ts";
 export { resolveRipgrepExecutable } from "./ripgrep.ts";
 export { shellCommand, terminateProcessTree, windowsTaskkillCommand } from "./shell.ts";
 export {
