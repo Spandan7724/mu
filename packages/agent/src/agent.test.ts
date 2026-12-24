@@ -289,6 +289,23 @@ describe("structured output", () => {
 });
 
 describe("budgets", () => {
+  test("a role cannot raise the parent's turn cap", async () => {
+    const provider = new FakeProvider([
+      { content: [{ type: "toolCall", id: "c1", name: "noop", arguments: {} }] },
+    ]);
+    const parent = agentWith(provider, { budget: { maxTurns: 1 } });
+    const child = parent.createChild({
+      systemPrompt: "review",
+      budget: { maxTurns: 4 },
+      tools: [
+        tool({ name: "noop", description: "noop", inputSchema: z.object({}), execute: () => "ok" }),
+      ],
+    });
+    expect((await child.run("review")).reason).toBe("maxTurns");
+    expect(provider.callCount).toBe(1);
+    await child.shutdown();
+    await parent.shutdown();
+  });
   test("maxTurns halts with a typed reason", async () => {
     const provider = new FakeProvider(
       Array.from({ length: 6 }, (_, i) => ({

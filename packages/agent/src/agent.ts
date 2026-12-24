@@ -629,6 +629,8 @@ export class Agent {
     const model = options.model ?? this.model;
     const parentBudget = this.options.budget;
     const childBudget: Budget = { ...options.budget };
+    if (childBudget.maxTurns !== undefined && parentBudget?.maxTurns !== undefined)
+      childBudget.maxTurns = Math.min(childBudget.maxTurns, parentBudget.maxTurns);
     if (parentBudget?.maxCostUsd !== undefined) {
       childBudget.maxCostUsd = Math.min(
         childBudget.maxCostUsd ?? Number.POSITIVE_INFINITY,
