@@ -32,6 +32,8 @@ export interface UserConfig {
   showThinking?: boolean | undefined;
   // Which surface draws the interactive app; --tui-mode overrides it.
   tuiMode?: TuiMode | undefined;
+  // False keeps every step of a finished turn on screen in fullscreen.
+  foldTurns?: boolean | undefined;
   // Plays the fullscreen welcome picture; unset, everywhere but over SSH.
   welcomeAnimation?: boolean | undefined;
   [key: string]: unknown;
@@ -79,6 +81,7 @@ const userConfigSchema = z
     skills: z.record(z.string().min(1), z.enum(["on", "manual", "off"])).optional(),
     showThinking: z.boolean().optional(),
     tuiMode: z.enum(TUI_MODES).optional(),
+    foldTurns: z.boolean().optional(),
     welcomeAnimation: z.boolean().optional(),
   })
   .loose();

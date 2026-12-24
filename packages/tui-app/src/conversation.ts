@@ -10,6 +10,7 @@ import type {
 } from "@mu-agent/core";
 import type { FooterData, QueuedInputKind } from "./components.ts";
 import type { ActivityKind, SubagentProgressState, ToolRenderInfo } from "./registry.ts";
+import type { StepWork } from "./step-work.ts";
 
 export interface LiveTask {
   taskId: string;
@@ -196,57 +197,82 @@ export interface ActivityTool {
   rendered?: { width: number; expanded: boolean; lines: string[] };
 }
 
+// The row a finished turn folds into, above its answer. The items it stands for keep
+// their places in the transcript and point back to it.
+export interface TurnItem {
+  kind: "turn";
+  id: string;
+  // Unknown for a turn of a resumed session.
+  durationMs?: number;
+  work: readonly StepWork[];
+  expanded: boolean;
+}
+
 export type TranscriptItem =
   // `tool` spaces the lines like a one-row tool, so consecutive ones sit together.
   // `owner` is the background call a `started` row stands for: in review, while it
   // runs, the row is that call's selectable row.
   // `lines` were drawn at the inline width; `render` draws them again at another width,
   // for a view that lays rows out itself. Absent for rows only the caller can draw.
-  | {
-      kind: "lines";
-      lines: string[];
-      render?: (width: number) => string[];
-      tool?: boolean;
-      owner?: string;
-      // What a startup notice says. It does not begin the conversation, so the fullscreen
-      // welcome screen stays and shows it there.
-      notices?: readonly string[];
-    }
-  | {
-      kind: "user";
-      text: string;
-      pending?: boolean;
-      steered?: boolean;
-      note?: string;
-      // Attached images, which a view that draws images shows under the words.
-      images?: { data: string; mimeType: string }[];
-    }
-  | {
-      kind: "assistant";
-      message: AssistantMessage;
-      // Content indexes of the thinking blocks opened in review.
-      openThinking?: Set<number> | undefined;
-      // Thinking blocks with more to show than their row, at this width.
-      expandable?: { width: number; indexes: Set<number> } | undefined;
-      rendered?: { width: number; lines: string[] } | undefined;
-      // Review lays out the thinking the main view leaves out.
-      reviewRendered?: { width: number; lines: string[] } | undefined;
-    }
-  | {
-      kind: "tool";
-      id: string;
-      info: ToolRenderInfo;
-      expanded: boolean;
-      rendered?: { width: number; expanded: boolean; superseded: boolean; lines: string[] };
-    }
-  | {
-      kind: "activity";
-      id: string;
-      activityKind: ActivityKind;
-      group?: string;
-      tools: ActivityTool[];
-      expanded: boolean;
-    };
+  (
+    | {
+        kind: "lines";
+        lines: string[];
+        render?: (width: number) => string[];
+        tool?: boolean;
+        owner?: string;
+        // What a startup notice says. It does not begin the conversation, so the fullscreen
+        // welcome screen stays and shows it there.
+        notices?: readonly string[];
+      }
+    | {
+        kind: "user";
+        text: string;
+        pending?: boolean;
+        steered?: boolean;
+        note?: string;
+        // Attached images, which a view that draws images shows under the words.
+        images?: { data: string; mimeType: string }[];
+      }
+    | {
+        kind: "assistant";
+        message: AssistantMessage;
+        // Content indexes of the thinking blocks opened in review.
+        openThinking?: Set<number> | undefined;
+        // Thinking blocks with more to show than their row, at this width.
+        expandable?: { width: number; indexes: Set<number> } | undefined;
+        rendered?: { width: number; lines: string[] } | undefined;
+        // Review lays out the thinking the main view leaves out.
+        reviewRendered?: { width: number; lines: string[] } | undefined;
+      }
+    | {
+        kind: "tool";
+        id: string;
+        info: ToolRenderInfo;
+        expanded: boolean;
+        rendered?: { width: number; expanded: boolean; superseded: boolean; lines: string[] };
+      }
+    | {
+        kind: "activity";
+        id: string;
+        activityKind: ActivityKind;
+        group?: string;
+        tools: ActivityTool[];
+        expanded: boolean;
+      }
+    | TurnItem
+  ) & {
+    // The folded turn this item is work of; it shows only while that is open.
+    turn?: TurnItem;
+  };
+
+// A run that ended with an answer and is not folded yet.
+export interface FinishedRun {
+  // The item before its first one; undefined when it began the transcript.
+  after: TranscriptItem | undefined;
+  end: TranscriptItem | undefined;
+  durationMs: number;
+}
 
 export const SUBAGENT_TOOL_NAMES = new Set(["task", "search", "recall", "counsel"]);
 
@@ -256,6 +282,16 @@ export function isSubagentTool(item: TranscriptItem | undefined): boolean {
 
 export function hasAssistantText(message: AssistantMessage): boolean {
   return message.content.some((block) => block.type === "text" && block.text.trim().length > 0);
+}
+
+// A message that ends a turn: words, and no calls to go on with.
+export function isAnswer(message: AssistantMessage): boolean {
+  return (
+    hasAssistantText(message) &&
+    message.stopReason !== "error" &&
+    message.stopReason !== "aborted" &&
+    !message.content.some((block) => block.type === "toolCall")
+  );
 }
 
 export function hasAssistantDisplay(message: AssistantMessage): boolean {
@@ -287,6 +323,9 @@ export interface ConversationState {
   pendingTools: Map<string, PendingTool>;
   pendingInputs: PendingInput[];
   transcript: TranscriptItem[];
+  // The newest item when the run in progress began, and the runs waiting to be folded.
+  runAfter: TranscriptItem | undefined;
+  finishedRuns: FinishedRun[];
   transcriptVersion: number;
   streaming: string | undefined;
   // Thinking of the message still streaming, shown as it will be once committed.
@@ -318,6 +357,8 @@ export function conversationState(
     pendingTools: new Map(),
     pendingInputs: [],
     transcript: [],
+    runAfter: undefined,
+    finishedRuns: [],
     transcriptVersion: 0,
     streaming: undefined,
     streamingThinking: [],

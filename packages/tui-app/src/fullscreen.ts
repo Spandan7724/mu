@@ -588,6 +588,10 @@ export class FullscreenSurface {
     const windowWidth = Math.max(30, Math.floor(width * (kind === "shell" ? 0.8 : 0.86)) - 4);
     const windowHeight = Math.max(8, Math.floor(height * (kind === "shell" ? 0.75 : 0.85)) - 2);
     const composerWidth = app.activeConversation === "side" ? this.sideWidth(width) : width;
+    // Folding takes rows from above the answer: only while the reader follows the newest
+    // one, and never from under a selection or a search.
+    if (this.view.atBottom && !this.view.selection && !this.dragging && !this.find)
+      app.foldFinishedTurns();
     const state = app.fullscreenFrame({
       composerWidth: Math.max(6, composerWidth - 6),
       floatWidth: Math.max(30, Math.min(width - 8, 96)),

@@ -40,6 +40,7 @@ import {
   thinkingCell,
   thinkingExpandable,
   toolOutputCell,
+  turnRow,
   userCell,
 } from "./cells.ts";
 import {
@@ -67,6 +68,7 @@ import {
   firstStringArg,
   hasAssistantDisplay,
   hasAssistantText,
+  isAnswer,
   isSubagentTool,
   LIVE_TOOL_OUTPUT_LINES,
   LIVE_TOOL_TAIL_LINES,
@@ -77,6 +79,7 @@ import {
   type PendingTool,
   SUBAGENT_TOOL_NAMES,
   type TranscriptItem,
+  type TurnItem,
 } from "./conversation.ts";
 import { inlineImageRows } from "./images.ts";
 import {
@@ -88,7 +91,7 @@ import {
   updateSubagentProgress,
   WEB_SEARCH_TOOL,
 } from "./registry.ts";
-import { diffLineCounts } from "./step-work.ts";
+import { describeWork, diffLineCounts } from "./step-work.ts";
 import { settledStreamingText } from "./streaming-text.ts";
 import {
   AGENT_LABEL,
@@ -304,6 +307,9 @@ export interface AppOptions {
   // carry it), and rows it lays out itself (tables, user turns) take their fullscreen form.
   fullscreen?: boolean;
   callbacks: AppCallbacks;
+  // Folds a finished turn into one row above its answer (fullscreen only: the inline view
+  // would have to rewrite scrollback). On unless false.
+  foldTurns?: boolean;
   registry?: RendererRegistry;
 }
 
@@ -1103,6 +1109,7 @@ export class App {
         this.running = true;
         this.view.lastTool = undefined;
         this.view.awaitingUser = undefined;
+        this.view.runAfter = this.transcript.at(-1);
         this.runStartedAt = Date.now();
         if (this.eventSource === "main") {
           this.mainStatus = "working";
@@ -1141,6 +1148,15 @@ export class App {
         if (event.reason !== "error") {
           const rows = this.drawn((ctx) => [runEndRow(ended, ctx), ""]);
           this.appendTranscript(rows.lines, this.activeSource, rows.render);
+          // A run that hands over to the user keeps the row that says what to do.
+          const folds = event.reason === "done" && this.view.awaitingUser === undefined;
+          if (folds && this.eventSource === "main" && this.foldsTurns) {
+            this.view.finishedRuns.push({
+              after: this.view.runAfter,
+              end: this.transcript.at(-1),
+              durationMs: ended.durationMs,
+            });
+          }
           return rows.lines;
         }
         // Show *why* it failed. "run ended with an error" tells the user
@@ -1677,6 +1693,7 @@ export class App {
         : [];
     this.transcriptVersion++;
     this.transcriptCache = undefined;
+    this.view.finishedRuns = [];
     this.pendingTools.clear();
     this.backgroundSubagents.clear();
     this.pendingInputs = [];
@@ -1690,6 +1707,9 @@ export class App {
 
     const calls = new Map<string, { toolName: string; args: unknown }>();
     const history: string[] = [];
+    // Where each stretch without a failed or interrupted reply starts; one that failed
+    // stays unfolded, as it did live.
+    const starts = [this.transcript.length];
     for (const message of messages) {
       if (message.role === "user") {
         const text = message.content
@@ -1709,6 +1729,9 @@ export class App {
           if (block.type === "toolCall") {
             calls.set(block.id, { toolName: block.name, args: block.arguments });
           }
+        }
+        if (message.stopReason === "error" || message.stopReason === "aborted") {
+          starts.push(this.transcript.length);
         }
         continue;
       }
@@ -1730,10 +1753,94 @@ export class App {
           runEndRow({ interrupted: true, ...(interruption ? { interruption } : {}) }, ctx),
         ]);
         this.pushTranscript({ kind: "lines", ...rows });
+        starts.push(this.transcript.length);
+      }
+    }
+    if (this.foldsTurns && this.view === this.main) {
+      for (const [at, start] of [...starts.entries()].reverse()) {
+        this.foldRange(start, starts[at + 1] ?? this.transcript.length);
       }
     }
     this.editor.replaceHistory(history);
   }
+
+  private get foldsTurns(): boolean {
+    return this.options.fullscreen === true && this.options.foldTurns !== false;
+  }
+
+  // Folds the runs that finished since the last call. The view decides when: rows go from
+  // above the answer, so only while the reader is at the newest one.
+  foldFinishedTurns(): void {
+    const previous = this.eventView;
+    this.eventView = this.main;
+    try {
+      for (const { after, end, durationMs } of this.view.finishedRuns.splice(0)) {
+        const from = after ? this.transcript.indexOf(after) + 1 : 0;
+        const to = end ? this.transcript.indexOf(end) : -1;
+        if ((after && from === 0) || to < from) continue;
+        const folded = this.foldRange(from, to);
+        // With one turn its row carries the time; several share the run's own row.
+        const [turn] = folded;
+        if (!turn || folded.length > 1) continue;
+        turn.durationMs = durationMs;
+        this.transcript.splice(this.transcript.indexOf(end as TranscriptItem), 1);
+      }
+    } finally {
+      this.eventView = previous;
+    }
+  }
+
+  // Folds the finished turns among the items from `from` up to `to`. A message sent while
+  // the agent worked is part of the turn it steered.
+  private foldRange(from: number, to: number): TurnItem[] {
+    const turns: { start: number; answer: number }[] = [];
+    let start = from;
+    let answer = -1;
+    for (let index = from; index < to; index++) {
+      const item = this.transcript[index] as TranscriptItem;
+      if (item.kind === "user" && answer >= 0) {
+        turns.push({ start, answer });
+        start = index;
+        answer = -1;
+      } else if (item.kind === "assistant") answer = isAnswer(item.message) ? index : -1;
+    }
+    if (answer >= 0) turns.push({ start, answer });
+
+    const folded: TurnItem[] = [];
+    for (const { start, answer } of turns.reverse()) {
+      const work = this.transcript
+        .slice(start, answer)
+        .filter((item) => item.kind === "assistant" || stepsIn(item, this.registry));
+      const infos = work.flatMap((item) =>
+        item.kind === "activity"
+          ? item.tools.map((tool) => tool.info)
+          : item.kind === "tool"
+            ? [item.info]
+            : [],
+      );
+      const first = work[0];
+      if (!first || infos.length === 0) continue;
+      const turn: TurnItem = {
+        kind: "turn",
+        id: `turn:${++this.nextTurnId}`,
+        work: this.registry.work(infos),
+        // Something opened in it is being read.
+        expanded: work.some(
+          (item) =>
+            ((item.kind === "activity" || item.kind === "tool") && item.expanded) ||
+            (item.kind === "assistant" && (item.openThinking?.size ?? 0) > 0),
+        ),
+      };
+      for (const item of work) item.turn = turn;
+      const at = this.transcript.indexOf(first);
+      this.transcript.splice(at, 0, turn);
+      this.transcriptChangedFrom(at);
+      folded.unshift(turn);
+    }
+    return folded;
+  }
+
+  private nextTurnId = 0;
 
   renderScreen(): string[] {
     const frame = this.renderFrame();
@@ -2158,8 +2265,10 @@ export class App {
     };
     const revealed = (i: number) => {
       const item = items[i];
-      if (!item || item.kind === "user" || item.kind === "lines") return "";
-      if (item.kind === "assistant" && !this.expandableThinking(item).size) return "";
+      if (!item || item.kind === "user" || item.kind === "turn") return "";
+      const folded = item.turn?.expanded === false;
+      if (item.kind === "lines" && !folded) return "";
+      if (item.kind === "assistant" && !folded && !this.expandableThinking(item).size) return "";
       const previous = this.eventView;
       this.eventView = this.main;
       try {
@@ -2177,7 +2286,7 @@ export class App {
   private nextItemId = 0;
 
   private itemId(item: TranscriptItem): string {
-    if (item.kind === "tool" || item.kind === "activity") return item.id;
+    if (item.kind === "tool" || item.kind === "activity" || item.kind === "turn") return item.id;
     let id = this.itemIds.get(item);
     if (!id) {
       id = `item:${this.nextItemId++}`;
@@ -2228,7 +2337,7 @@ export class App {
   }
 
   private toggleRow(item: TranscriptItem, local: number): boolean {
-    if (item.kind === "tool") {
+    if (item.kind === "tool" || item.kind === "turn") {
       item.expanded = !item.expanded;
       return true;
     }
@@ -2288,7 +2397,10 @@ export class App {
       this.eventView = before;
     };
     try {
-      let restore: () => void;
+      let restore = () => {};
+      const turn = item.turn;
+      const folded = turn?.expanded === false;
+      if (turn) turn.expanded = true;
       if (item.kind === "tool") {
         const was = item.expanded;
         item.expanded = true;
@@ -2306,7 +2418,7 @@ export class App {
         };
       } else if (item.kind === "assistant") {
         const open = this.expandableThinking(item);
-        if (open.size === 0) return undefined;
+        if (open.size === 0 && !folded) return undefined;
         const was = item.openThinking;
         item.openThinking = new Set(open);
         item.rendered = undefined;
@@ -2314,11 +2426,12 @@ export class App {
           item.openThinking = was;
           item.rendered = undefined;
         };
-      } else return undefined;
+      } else if (!folded) return undefined;
       this.transcriptChangedFrom(index);
       return () => {
         if (view.transcript[index] !== item) return;
         restore();
+        if (turn && folded) turn.expanded = false;
         changed();
       };
     } finally {
@@ -2335,7 +2448,7 @@ export class App {
     this.eventView = view;
     try {
       for (const item of view.transcript) {
-        if (item.kind === "tool") item.expanded = expanded;
+        if (item.kind === "tool" || item.kind === "turn") item.expanded = expanded;
         else if (item.kind === "activity") {
           item.expanded = expanded;
           for (const tool of item.tools) tool.expanded = expanded;
@@ -2555,6 +2668,7 @@ export class App {
     selectedId: string | undefined,
     revealAll: boolean,
   ): { lines: string[]; spacing: Spacing } | undefined {
+    if (item.turn?.expanded === false && !revealAll) return undefined;
     const steps = this.stepsOf(item);
     const block = this.narrowed(steps, () =>
       this.itemBlock(item, index, newest, selectedId, revealAll),
@@ -2563,7 +2677,7 @@ export class App {
   }
 
   private stepsOf(item: TranscriptItem): number {
-    return stepsIn(item, this.registry) ? 1 : 0;
+    return (stepsIn(item, this.registry) ? 1 : 0) + (item.turn ? 1 : 0);
   }
 
   private itemBlock(
@@ -2573,6 +2687,15 @@ export class App {
     selectedId: string | undefined,
     revealAll: boolean,
   ): { lines: string[]; spacing: Spacing } | undefined {
+    if (item.kind === "turn") {
+      const { durationMs, expanded } = item;
+      const did = describeWork(item.work, this.options.depth);
+      const row = turnRow(
+        { ...(durationMs === undefined ? {} : { durationMs }), did, expanded },
+        this.ctx,
+      );
+      return { lines: [row], spacing: { first: "status", last: "status", rows: 1 } };
+    }
     if (item.kind === "lines") {
       const blank = (line: string) => stripAnsi(line).trim() === "";
       const drawn = item.tool && item.render ? item.render(this.options.width) : item.lines;
@@ -5383,7 +5506,7 @@ export class App {
     if (command.trim() !== `/${COLLAPSE_COMMAND.label}`) return false;
     let changed = false;
     for (const item of this.transcript) {
-      if (item.kind === "tool") {
+      if (item.kind === "tool" || item.kind === "turn") {
         changed ||= item.expanded;
         item.expanded = false;
         continue;

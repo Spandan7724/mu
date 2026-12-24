@@ -560,6 +560,7 @@ export async function runInteractive(
     thinkingLevels: agent.thinkingLevels,
     showThinking: userConfig.showThinking !== false,
     ...(surface ? { fullscreen: true } : {}),
+    foldTurns: userConfig.foldTurns !== false,
     registry,
     callbacks: {
       onSubmit: (text, content) => {

@@ -20,6 +20,7 @@ import {
   mutateShimmer,
   type Style,
   styleText,
+  styleUncolored,
   userBand,
   userTextPlain,
 } from "./style.ts";
@@ -513,6 +514,19 @@ export function formatDuration(durationMs: number): string {
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
   return seconds % 60 === 0 ? `${minutes}m` : `${minutes}m ${seconds % 60}s`;
+}
+
+// A finished turn's work in one quiet row, above the answer it led to.
+export function turnRow(
+  turn: { durationMs?: number; did: string; expanded: boolean },
+  ctx: RenderContext,
+): string {
+  const worked =
+    turn.durationMs === undefined ? "" : `worked for ${formatDuration(turn.durationMs)}`;
+  const text = [worked, turn.did].filter(Boolean).join(` ${GLYPHS.separator} `) || "worked";
+  const room = Math.max(1, ctx.width - MARGIN.length - INDENT.length);
+  const row = styleUncolored(truncateToWidth(text, room), { dim: true }, ctx.depth);
+  return `${MARGIN}${dim(turn.expanded ? "⌄" : "›", ctx.depth)} ${row}`;
 }
 
 // Closes a run: how long it worked, or that it was cut off and by what, so an
