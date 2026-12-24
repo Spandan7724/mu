@@ -1423,13 +1423,19 @@ export class RendererRegistry {
     }
   }
 
+  private workOf = new WeakMap<ToolRenderInfo, StepWork[]>();
+
   work(infos: readonly ToolRenderInfo[]): StepWork[] {
     return infos.flatMap((info) => {
+      const known = this.workOf.get(info);
+      if (known) return known;
+      let work: StepWork[] = [];
       try {
-        return this.renderers.get(info.toolName)?.work?.(info, this) ?? [];
-      } catch {
-        return [];
-      }
+        work = this.renderers.get(info.toolName)?.work?.(info, this) ?? [];
+      } catch {}
+      // A step counts all its calls again for each one that joins it.
+      if (info.result) this.workOf.set(info, work);
+      return work;
     });
   }
 

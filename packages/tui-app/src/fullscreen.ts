@@ -406,6 +406,8 @@ export class FullscreenSurface {
   private review: DiffReview | undefined;
   private sideMax = 0;
   // What a drag is selecting: the pane, rows a float draws, or a composer's draft.
+  // The row a click just opened or closed, kept in view once its new rows are laid out.
+  private clicked: { id: string; row: number } | undefined;
   private dragging: "pane" | RowsSelection | DraftDrag | undefined;
   // The composers on screen, how far each has scrolled and what the caret was at then.
   private drafts: Draft[] = [];
@@ -729,6 +731,8 @@ export class FullscreenSurface {
       this.view.replaceTail(from, items);
     }
     if (this.find?.steps.length) this.findStep();
+    if (this.clicked) this.view.reveal(this.clicked.id, this.clicked.row);
+    this.clicked = undefined;
     const before = this.view.paintedRows;
     const beforeTop = this.view.paintedTop;
     const sameRect = sameRect_(this.lastPaneRect, this.paneRect);
@@ -2569,7 +2573,7 @@ export class FullscreenSurface {
         const index = s?.transcript.ids.indexOf(sel.anchor.id) ?? -1;
         if (index >= 0 && app.toggleItemAt(index, sel.anchor.row, "main")) {
           this.find?.restores.delete(index);
-          this.view.reveal(sel.anchor.id);
+          this.clicked = { id: sel.anchor.id, row: sel.anchor.row };
         }
       } else this.copySelection();
       this.requestRender();

@@ -1612,6 +1612,25 @@ describe("a finished turn", () => {
     ]);
   });
 
+  test("a click that opens more than fits keeps the clicked row in view", () => {
+    const kit = working({ height: 16 });
+    kit.ask("fix it");
+    kit.emit({ type: "agent_start" });
+    for (let i = 0; i < 12; i++) {
+      kit.say(`Step ${i}.`);
+      kit.ran(`make ${i}`);
+    }
+    kit.emit({ type: "message_end", message: says("All fixed.") });
+    kit.end();
+    const y = kit.show().findIndex((line) => line.includes("worked for"));
+    kit.mouse("press", 6, y);
+    kit.mouse("release", 6, y);
+    const opened = kit.pane();
+    expect(opened.some((line) => line.includes("worked for"))).toBe(true);
+    expect(opened.some((line) => line.includes("Step 0."))).toBe(true);
+    expect(opened.some((line) => line.includes("All fixed."))).toBe(false);
+  });
+
   test("nothing moves while the reader is scrolled up; it folds on the way back", () => {
     const kit = working({ height: 14 });
     turn(kit);

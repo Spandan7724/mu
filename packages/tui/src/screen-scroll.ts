@@ -228,14 +228,13 @@ export class ScrollView {
     this.following = true;
   }
 
-  // Brings an item's first row into view if it is not already showing.
-  reveal(id: string): void {
+  // Puts a row of an item at the top if it is not already showing.
+  reveal(id: string, row = 0): void {
     const index = this.indexById.get(id);
     if (index === undefined) return;
-    const visible = this.layout();
-    if (visible.some((row) => row.id === id)) return;
+    if (this.layout().some((line) => line.id === id && line.row === row)) return;
     this.following = false;
-    this.anchor = { id, index, offset: 0 };
+    this.anchor = { id, index, offset: Math.min(row, Math.max(0, this.rows(index).length - 1)) };
     this.layout();
   }
 
