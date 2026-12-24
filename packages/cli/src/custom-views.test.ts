@@ -50,6 +50,18 @@ test("reviewed meter survives layout changes, two new hosts and undo", async () 
       }
       await host.shutdown();
       expect(views.render(data)).toEqual({});
+      if (i === 1) {
+        const path = join(h, ".mu/extensions/meter.js");
+        const original = await Bun.file(path).text();
+        await rm(path);
+        const absent = new Views(await catalog.discover());
+        await absent.layouts.load();
+        const empty = new ExtensionHost();
+        await catalog.activate(empty, absent.wrap);
+        expect(absent.render(data)).toEqual({});
+        await empty.shutdown();
+        await Bun.write(path, original);
+      }
     }
   } finally {
     await rm(h, { recursive: true, force: true });
