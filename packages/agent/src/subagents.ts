@@ -135,6 +135,7 @@ interface SubagentExtensionBaseOptions {
   // A profile's per-child resources for task subagents (any profile, not only coding).
   taskSession?: ProfileSubagents["taskSession"];
   excludeTools?: readonly string[];
+  parentOnlyTools?: readonly string[];
   // Models a call's `model` argument may name. Defaults to the parent provider's catalog.
   modelChoices?: (parent: Agent) => ModelInfo[] | Promise<ModelInfo[]>;
   // Consulted on every subagent call and /subagents listing, so changes apply at once.
@@ -831,7 +832,11 @@ class SubagentManager {
   private toolsFor(kind: SubagentKind, parent: Agent): AnyTool[] {
     if (kind === "recall")
       return recallTools(parent.session, parent.sessionStore, this.options.coding?.recallScope);
-    const tools = parent.tools.filter((candidate) => !DELEGATION_TOOLS.has(candidate.name));
+    const tools = parent.tools.filter(
+      (candidate) =>
+        !DELEGATION_TOOLS.has(candidate.name) &&
+        !this.options.parentOnlyTools?.includes(candidate.name),
+    );
     if (kind === "task") return tools;
     const allowed = new Set(this.options.coding?.inspectionTools ?? []);
     return tools.filter((candidate) => allowed.has(candidate.name));

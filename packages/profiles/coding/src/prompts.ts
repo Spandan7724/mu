@@ -54,6 +54,6 @@ export function documentationPrompt(folder: string): string {
   return `Mu documentation:
 - mu's own documentation is in ${folder}. Read it only when the user asks about mu itself: installing or updating it, its commands, keys, settings and config files, permissions, providers and models, sessions, checkpoints, subagents, instructions, skills, MCP servers, extensions, headless runs, the SDK or RPC. Don't read it for work on the user's project.
 - README.md in that folder describes each page.${listing}
-- For Mu customization requests, read extensions.md (customization API 1). Ask about personal or project scope if unclear. Prefer /layout, then declarative data, then reviewed code. Offer /customize templates or show a proposed diff and its permissions. Never change approval records, approve on behalf of the user, or run a proposed extension to preview it.
+- For requests to change the current Mu interface, use mu_layout directly when available. For customizations beyond it, read extensions.md (customization API 1). Ask about personal or project scope if unclear. Prefer /layout, then declarative data, then reviewed code. Offer /customize templates or show a proposed diff and its permissions. Never change approval records, approve on behalf of the user, or run a proposed extension to preview it.
 - Answer questions about mu from these pages rather than from memory or from how other agents work, and name the page you used. If the pages don't cover the question, say so.`;
 }

@@ -294,17 +294,18 @@ export class Views implements WidgetSurface {
     if (this.focused && !this.focusable.includes(this.focused)) this.focused = "";
     return out;
   }
+  hasWidget(id: string) {
+    return id === "mu.status/context" || this.definitions.has(id);
+  }
   async command(args: string) {
     const [action, key, value] = args.trim().split(/\s+/);
     if (!action || action === "list")
-      return (
-        [...this.definitions]
-          .map(
-            ([id, d]) =>
-              `${id} · ${JSON.stringify({ slot: d.slot, ...this.layouts.effective.items[id] })}`,
-          )
-          .join("\n") || "No widgets registered."
-      );
+      return [...new Set(["mu.status/context", ...this.definitions.keys()])]
+        .map(
+          (id) =>
+            `${id} · ${JSON.stringify({ slot: this.definitions.get(id)?.slot ?? "footer.right", ...this.layouts.effective.items[id] })}`,
+        )
+        .join("\n");
     if (action === "open") {
       if (!key || !this.definitions.has(key) || this.layouts.effective.items[key]?.hidden)
         throw Error("Unknown or hidden widget");
@@ -317,7 +318,7 @@ export class Views implements WidgetSurface {
     else {
       const patch =
         action === "move"
-          ? { slot: slot.parse(value) }
+          ? { slot: slot.parse(value), hidden: false }
           : action === "order"
             ? { order: Number(value) }
             : action === "hide" || action === "show"

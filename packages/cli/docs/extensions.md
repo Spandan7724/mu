@@ -30,7 +30,9 @@ Safe mode supports the built-in coding and browser profiles in the standalone ap
 
 ## Customize the interface
 
-Start with `/layout` to see the widgets you already have. To move the built-in context indicator, run `/layout move mu.status/context editor.above`. Use `/layout undo` to undo the last layout change. `/layout reset` clears local overrides, not your extension files.
+In an interactive coding session, ask Mu to "Show a context progress bar above my input box." The `mu_layout` tool moves the built-in meter immediately and saves the change for this project. You don't need an extension or a restart. In plan mode, Mu can inspect the layout but can't change it.
+
+Run `/layout` to see your widgets. To move the meter yourself, run `/layout move mu.status/context editor.above`. Use `/layout undo` to undo the last layout change, including one Mu made. `/layout reset` clears local overrides, not your extension files.
 
 To add a personal meter with customization API 1:
 

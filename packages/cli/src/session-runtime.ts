@@ -26,6 +26,7 @@ import {
   savedThinkingRequest,
   thinkingCommandChoice,
 } from "./config.ts";
+import { layoutTool } from "./custom-layout-tool.ts";
 import { restrictRead } from "./custom-roles.ts";
 import { muDocsFolder } from "./docs.ts";
 import { loadBuiltInExtensions } from "./extensions.ts";
@@ -271,6 +272,18 @@ export async function createCliSessionRuntime(
         };
   for (const warning of loaded.warnings) options.onDiagnostic?.(warning);
 
+  const layout =
+    options.interactive && profile?.name === "coding" && "views" in loaded
+      ? layoutTool(loaded.views)
+      : undefined;
+  if (layout)
+    await loaded.host.register({
+      name: "mu.layout",
+      activate(api) {
+        api.registerTool(layout);
+      },
+    });
+
   const pending = new Map<
     string,
     { request: PermissionRequest; resolve: (reply: PermissionReply) => void }
@@ -337,6 +350,7 @@ export async function createCliSessionRuntime(
       ...(profile?.name === "coding" && profile.subagents ? { coding: profile.subagents } : {}),
       inspectionPermissions: rulesForPermissionMode(basePermissions, restrictiveMode),
       excludeTools: existingTools,
+      ...(layout ? { parentOnlyTools: [layout.name] } : {}),
       modelChoices: () => usableModels({ extensions: loaded.host }),
       ...(profile?.name === "coding"
         ? {
