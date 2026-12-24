@@ -40,6 +40,7 @@ export function startSideConversation(
     sessionId: _sessionId,
     initialMessages: _initialMessages,
     refreshContext: _refreshContext,
+    betweenTurns: _betweenTurns,
     runtime: _runtime,
     checkpointProvider: _checkpointProvider,
     ...shared

@@ -30,6 +30,7 @@ export async function optionsFromProfile(
     permissions: [...profile.permissionDefaults, ...(overrides.permissions ?? [])],
     ...(contextMessages.length > 0 ? { initialMessages: contextMessages } : {}),
     ...(profile.refreshContext ? { refreshContext: profile.refreshContext } : {}),
+    ...(profile.betweenTurns ? { betweenTurns: profile.betweenTurns } : {}),
     ...((overrides.contextLabel ?? profile.contextLabel)
       ? { contextLabel: overrides.contextLabel ?? profile.contextLabel }
       : {}),

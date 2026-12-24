@@ -1,5 +1,6 @@
 import { readdirSync } from "node:fs";
 import { inModelFamily, type ModelInfo, type PromptSection } from "@mu-agent/ai";
+import { type AgentMessage, customMessage } from "@mu-agent/core";
 
 // Kept small: the profile prompt is the static, cached prefix. Tools bring their own
 // rules (promptGuidelines). Everything domain-specific that varies per session goes in
@@ -16,6 +17,12 @@ Approach:
 Tools:
 - Independent read-only lookups can be issued together in one turn.
 
+While you work:
+- The user follows along through short messages you write next to your tool calls. They do not see your thinking, so what you leave there they never learn.
+- Say in one sentence what you are starting on, in the same message as your first tool calls.
+- After that, write one or two sentences whenever something worth knowing happens: you found what matters, a check passed or failed, you are changing direction, or you are moving from one kind of work to the next (reading, editing, testing). Say what you learned and what you are doing about it, with the specifics.
+- Do not announce individual calls or routine reads and searches, and do not repeat yourself. But do not work through a long stretch of calls in silence either.
+
 Communication:
 - Lead with the outcome, then the detail. Answer what was asked without padding.
 - Answer questions about how the code works now from the current code, not from memory or summaries of earlier work.
@@ -28,7 +35,7 @@ Communication:
 - If you cannot complete something, say so plainly and explain what is blocking you.`;
 
 const GPT_ADDENDUM = `
-Be explicit and literal in your tool use. State briefly what you are about to do before a batch of tool calls, then do it. Do not ask for confirmation for steps that follow directly from the request.`;
+Be explicit and literal in your tool use. Do not ask for confirmation for steps that follow directly from the request.`;
 
 const GEMINI_ADDENDUM = `
 Prefer a small number of well-chosen tool calls over many exploratory ones. When using edit, reproduce the exact surrounding text in oldString so the match is unambiguous.`;
@@ -36,6 +43,29 @@ Prefer a small number of well-chosen tool calls over many exploratory ones. When
 export const CODING_SIDE_BOUNDARY = `This is a read-only coding side conversation for answering questions about the session, the project and what the main agent is doing. You can read files, list directories, run read-only shell commands and read background task output; anything else is denied. When an answer needs a command that changes state or runs a build or tests, say so instead of attempting it.`;
 
 export const CODING_COUNSEL_PROMPT = `Inspect the current implementation and tests before judging. Cite exact workspace-relative paths and 1-based line ranges for the evidence behind the recommendation.`;
+
+const SILENT_CALLS = 10;
+const PROGRESS_REMINDER = "progress_reminder";
+
+// Models that keep their reasoning in thinking work through long stretches without a word,
+// and lose sight of the prompt's rule as the context grows.
+export function progressReminder(messages: readonly AgentMessage[]): AgentMessage[] {
+  let calls = 0;
+  for (const message of [...messages].reverse()) {
+    if (message.role === "user") break;
+    if (message.role === "custom" && message.customType === PROGRESS_REMINDER) break;
+    if (message.role !== "assistant") continue;
+    if (message.content.some((block) => block.type === "text" && block.text.trim())) break;
+    calls += message.content.filter((block) => block.type === "toolCall").length;
+  }
+  if (calls < SILENT_CALLS) return [];
+  return [
+    customMessage(
+      PROGRESS_REMINDER,
+      `You have made ${calls} tool calls since you last wrote to the user, who cannot see your thinking. In your next message, say in one or two sentences what you have learned and what you are doing next, and make your next tool calls in the same message. This is not a request to stop or to wrap up.`,
+    ),
+  ];
+}
 
 export function codingPrompt(_modelRef: string, model: ModelInfo): PromptSection[] {
   const sections: PromptSection[] = [{ text: BASE }];

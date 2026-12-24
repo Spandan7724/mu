@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ModelInfo } from "@mu-agent/ai";
-import { evaluate } from "@mu-agent/core";
+import { type AgentMessage, evaluate } from "@mu-agent/core";
 import { codingEnvironment, discoverContextFiles, environmentMessage } from "./context.ts";
 import { codingProfile } from "./index.ts";
 import {
@@ -14,7 +14,7 @@ import {
   loadProjectConfig,
   rememberAllow,
 } from "./permissions.ts";
-import { codingPrompt } from "./prompts.ts";
+import { codingPrompt, progressReminder } from "./prompts.ts";
 
 async function scratch(): Promise<string> {
   return mkdtemp(join(tmpdir(), "mu-profile-"));
@@ -574,6 +574,30 @@ describe("prompts", () => {
       expect(sections.length).toBe(2);
       expect(sections[1]?.text).toContain("explicit and literal");
     }
+  });
+
+  test("a long silent stretch earns one reminder, and speaking starts the count again", () => {
+    const step = (calls: number, text = "") =>
+      ({
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "hidden from the user" },
+          ...(text ? [{ type: "text", text }] : []),
+          ...Array.from({ length: calls }, (_, at) => ({ type: "toolCall", id: `${at}` })),
+        ],
+      }) as unknown as AgentMessage;
+    const user = { role: "user", content: [], timestamp: 0 } as AgentMessage;
+
+    expect(progressReminder([user, step(1, "Starting."), step(9)])).toEqual([]);
+    const silent = [user, step(1, "Starting."), step(4), step(6)];
+    const reminder = progressReminder(silent);
+    expect(reminder).toHaveLength(1);
+    expect(JSON.stringify(reminder)).toContain("10 tool calls");
+
+    expect(progressReminder([...silent, ...reminder, step(3)])).toEqual([]);
+    expect(progressReminder([...silent, ...reminder, step(10)])).toHaveLength(1);
+    expect(progressReminder([...silent, step(1, "Found it."), step(5)])).toEqual([]);
+    expect(progressReminder([step(12), user, step(2)])).toEqual([]);
   });
 
   test("the Gemini variant is for Gemini models only", () => {

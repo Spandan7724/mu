@@ -1263,6 +1263,61 @@ describe("session persistence", () => {
   });
 });
 
+describe("context between turns", () => {
+  const echo = tool({
+    name: "echo",
+    description: "echo",
+    inputSchema: z.object({}),
+    execute: () => "ok",
+  });
+  const call = (id: string) => ({
+    content: [{ type: "toolCall" as const, id, name: "echo", arguments: {} }],
+    stopReason: "toolUse" as const,
+  });
+
+  test("joins the run after tool results, and never restarts one that has answered", async () => {
+    const provider = new FakeProvider([
+      call("a"),
+      call("b"),
+      { content: [{ type: "text", text: "done" }] },
+    ]);
+    const seen: (string | undefined)[] = [];
+    const agent = agentWith(provider, {
+      tools: [echo],
+      permissions: [{ permission: "*", pattern: "*", action: "allow" }],
+      betweenTurns: (messages: readonly import("@mu-agent/core").AgentMessage[]) => {
+        seen.push(messages.at(-1)?.role);
+        return [customMessage("nudge", `after ${seen.length}`)];
+      },
+    });
+    await agent.run("go");
+    expect(seen).toEqual(["toolResult", "toolResult"]);
+    expect(provider.requests).toHaveLength(3);
+    expect(JSON.stringify(provider.requests[1]?.messages)).toContain("after 1");
+    expect(agent.session.messagesAt().filter((message) => message.role === "custom")).toHaveLength(
+      2,
+    );
+  });
+
+  test("is not inherited by a child agent", async () => {
+    const provider = new FakeProvider([call("a"), { content: [{ type: "text", text: "done" }] }]);
+    let asked = 0;
+    const parent = agentWith(provider, {
+      betweenTurns: () => {
+        asked++;
+        return [];
+      },
+    });
+    const child = parent.createChild({
+      tools: [echo as AnyTool],
+      systemPrompt: "child",
+      permissions: [{ permission: "*", pattern: "*", action: "allow" }],
+    } as never);
+    await child.run("go");
+    expect(asked).toBe(0);
+  });
+});
+
 describe("runtime model and thinking changes", () => {
   test("setModel switches the model used for the next turn", async () => {
     const provider = new FakeProvider([

@@ -115,6 +115,10 @@ export interface Profile {
     messages: AgentMessage[],
     context: { sessionId: string },
   ) => Promise<AgentMessage[]> | AgentMessage[];
+  // Looks at a run between two model calls, once every tool call has its result. What it
+  // returns joins the context before the next call. Subagents and side conversations go
+  // without it.
+  betweenTurns?: (messages: readonly AgentMessage[]) => AgentMessage[];
   // Actionable startup diagnostics from profile-owned resource discovery.
   diagnostics?: string[];
   // Compaction carryover: what this domain must not forget when summarizing.

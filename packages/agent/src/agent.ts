@@ -145,6 +145,9 @@ export interface AgentOptions {
     messages: AgentMessage[],
     context: { sessionId: string },
   ) => Promise<AgentMessage[]> | AgentMessage[];
+  // Context for a run already going, asked for after each batch of tool results
+  // (see Profile.betweenTurns).
+  betweenTurns?: (messages: readonly AgentMessage[]) => AgentMessage[];
   // Compaction (M7). Auto-compaction runs when the context crosses the
   // threshold; the profile supplies what its domain must not lose.
   carryoverExtractor?: (messages: AgentMessage[]) => unknown;
@@ -2459,7 +2462,16 @@ export class Agent {
         return pending;
       },
       // An aborted loop returns before delivering, so notices stay queued for later.
-      getNotices: () => (this.controller.signal.aborted ? [] : this.notices.splice(0)),
+      getNotices: () => {
+        if (this.controller.signal.aborted) return [];
+        const notices = this.notices.splice(0);
+        if (!this.options.betweenTurns) return notices;
+        // Only after tool results: a message here would restart a run that has answered.
+        const messages = this.tree.messagesAt();
+        if (messages.at(-1)?.role === "toolResult")
+          notices.push(...this.options.betweenTurns(messages));
+        return notices;
+      },
       getFollowUpMessages: () => {
         const next = this.followUps.shift();
         if (next) return [next];
