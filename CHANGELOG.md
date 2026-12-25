@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.5 — 2026-12-25
+
+### Highlights
+
+- **Browser agents work in background tabs.** Mu opens and controls tabs without selecting
+  them in Chrome, so it doesn't take desktop focus, and parallel sub-tasks each get their
+  own background tab.
+
+### Browser agent
+
+- `/background [on|off]` switches between background tabs and showing the work, with a
+  window per sub-task. Running sub-tasks keep their current mode, and the choice is saved
+  as `browser.background` in `~/.mu/config.json`.
+- Dialogs in an unselected tab can be answered, and closing an opener moves to its popup.
+
 ## 0.5.4 — 2026-12-25
 
 ### Highlights

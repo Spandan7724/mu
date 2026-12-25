@@ -6,8 +6,8 @@
     "start": "bun index.ts"
   },
   "dependencies": {
-    "@mu-agent/agent": "0.5.4",
-    "@mu-agent/tui": "0.5.4",
+    "@mu-agent/agent": "0.5.5",
+    "@mu-agent/tui": "0.5.5",
     "zod": "4.4.3"
   }
 }
