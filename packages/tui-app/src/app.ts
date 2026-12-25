@@ -135,6 +135,7 @@ export type AppMode =
   // The running subagents and shells panel, in the composer's place.
   | "tasks";
 export type ConversationSource = "main" | "side";
+export type TranscriptSource = ConversationSource | "subagent";
 
 // What the fullscreen view draws: the app's state in parts rather than rows, so it can
 // lay out the conversation, composer, status line and floating windows itself.
@@ -161,6 +162,9 @@ export interface FullscreenFrame {
     // Editor rows without the margin; the caret is the software cursor in them.
     rows: string[];
     title?: string;
+    // Colour of a subagent title: task follows the accent, recall violet, counsel gold.
+    titleTone?: "accent" | "recall" | "counsel";
+    titleMeta?: string;
     empty: boolean;
     focused: boolean;
   };
@@ -194,10 +198,12 @@ export interface FullscreenFrame {
   prompt?: { title: string; rows: string[] };
   approval?: { rows: string[] };
   tasks?: { rows: string[] };
-  // A subagent's or shell's window: its rows, how far it is scrolled up from the end,
-  // the message editor when the subagent takes messages, and its keys.
+  // A subagent's screen: the parts above describe it instead of the main conversation.
+  subagent?: { id: string; kind: SubagentProgressState["kind"] };
+  // A shell's floating window: its rows, how far it is scrolled up from the end, and
+  // its keys.
   window?: {
-    kind: "subagent" | "shell";
+    kind: "shell";
     title: string;
     state?: string;
     rows: string[];
@@ -1901,6 +1907,16 @@ export class App {
     const { depth } = this.ctx;
     this.settleTasks();
     const window = this.itemWindow;
+    // A subagent takes over the surface; a shell still floats over the conversation.
+    if (window?.kind === "subagent") {
+      this.syncSubagentWindow(window);
+      const previous = this.eventView;
+      try {
+        return this.fullscreenParts(sizes, depth, window);
+      } finally {
+        this.eventView = previous;
+      }
+    }
     let windowPart: FullscreenFrame["window"];
     if (window) {
       windowPart = this.atSize(sizes.windowWidth, sizes.windowHeight, () =>
@@ -1920,10 +1936,17 @@ export class App {
     }
   }
 
-  private fullscreenParts(sizes: FullscreenSizes, depth: ColorDepth): FullscreenFrame {
-    // The pane always shows the main conversation; a side one floats over it.
+  private fullscreenParts(
+    sizes: FullscreenSizes,
+    depth: ColorDepth,
+    subagentWindow?: ItemWindow,
+  ): FullscreenFrame {
+    const subagent = subagentWindow?.view ? subagentWindow : undefined;
+    const subagentKind: SubagentProgressState["kind"] = subagent?.progress?.kind ?? "task";
+    // The pane always shows the main conversation; a side one floats over it. A subagent's
+    // window replaces the conversation with its own.
     let side: FullscreenFrame["side"];
-    if (this.activeSource === "side" && this.side && this.mode !== "activity")
+    if (!subagent && this.activeSource === "side" && this.side && this.mode !== "activity")
       side = {
         rows: this.atSize(sizes.windowWidth, sizes.windowHeight, () => [
           ...this.transcriptRows(),
@@ -1931,9 +1954,11 @@ export class App {
         ]),
       };
     const active = this.eventView;
-    this.eventView = this.main;
-    const paneShown = this.mode !== "activity" || this.activeSource === "side";
-    const layout = paneShown ? this.fullscreenLayout() : undefined;
+    const paneView = subagent?.view ?? this.main;
+    this.eventView = paneView;
+    const paneShown =
+      subagent !== undefined || this.mode !== "activity" || this.activeSource === "side";
+    const layout = paneShown ? this.fullscreenLayout(paneView) : undefined;
     const transcript = layout?.transcript ?? {
       ids: [],
       users: [],
@@ -1945,6 +1970,7 @@ export class App {
     // not a startup notice.
     const notices: string[] = [];
     const welcome =
+      !subagent &&
       !this.running &&
       this.pendingInputs.length === 0 &&
       this.transcript.every((item) => {
@@ -1957,22 +1983,44 @@ export class App {
     const editorWidth =
       (sizes.composerWidth ?? composerContentWidth(this.options.width)) + MARGIN.length;
     const strip = (line: string) => (line.startsWith(MARGIN) ? line.slice(MARGIN.length) : line);
-    const composerRows = this.inputEditor.render(
-      editorWidth,
-      depth,
-      this.mode === "composing" || this.mode === "select" || this.mode === "mention",
-      this.isShellMode
-        ? {
-            marker: styleText("$", { toolExec: true, bold: true }, depth),
-            firstLineHiddenPrefix: 1,
-          }
-        : {},
-    );
-    const title = this.isShellMode
-      ? "shell"
-      : this.activeSource === "side"
-        ? "side conversation · not saved"
-        : undefined;
+    const composerFocused = subagent
+      ? !subagent.ended &&
+        this.options.callbacks.onMessageSubagent !== undefined &&
+        this.mode === "composing"
+      : !this.itemWindow && this.mode !== "approval" && this.mode !== "tasks";
+    const silent =
+      subagent !== undefined &&
+      (subagent.ended || this.options.callbacks.onMessageSubagent === undefined);
+    const composerRows = silent
+      ? [MARGIN + styleText("takes no messages", { dim: true }, depth)]
+      : this.inputEditor.render(
+          editorWidth,
+          depth,
+          subagent
+            ? composerFocused
+            : this.mode === "composing" || this.mode === "select" || this.mode === "mention",
+          !subagent && this.isShellMode
+            ? {
+                marker: styleText("$", { toolExec: true, bold: true }, depth),
+                firstLineHiddenPrefix: 1,
+              }
+            : {},
+        );
+    let title: string | undefined;
+    let titleTone: FullscreenFrame["composer"]["titleTone"];
+    let titleMeta: string | undefined;
+    if (subagent) {
+      const parts = this.windowTitleParts(subagent);
+      title = parts.description;
+      titleMeta = parts.meta || undefined;
+      titleTone = this.subagentTone(subagentKind);
+    } else {
+      title = this.isShellMode
+        ? "shell"
+        : this.activeSource === "side"
+          ? "side conversation · not saved"
+          : undefined;
+    }
 
     let menu: FullscreenFrame["menu"];
     if (this.mode === "select" || this.mode === "mention") {
@@ -2059,7 +2107,9 @@ export class App {
 
     const sep = ` ${GLYPHS.separator} `;
     let status = "";
-    if (this.mode === "activity") {
+    if (subagent) {
+      status = this.subagentStatusLine(subagent, subagentKind, depth);
+    } else if (this.mode === "activity") {
       status = styleText(this.activityHint(), { dim: true }, depth);
     } else if (this.running) {
       const elapsed = formatDuration(Date.now() - this.runStartedAt);
@@ -2073,40 +2123,55 @@ export class App {
       status = styleText(`enter run${sep}esc cancel`, { dim: true }, depth);
     }
     const held =
-      this.view.heldNotices > 0 && !this.running
+      !subagent && this.view.heldNotices > 0 && !this.running
         ? `${this.view.heldNotices === 1 ? "1 background result waits" : `${this.view.heldNotices} background results wait`} for your next message`
         : undefined;
     const footerData = this.footerData;
+    const facts: FullscreenFrame["facts"] = subagent
+      ? {
+          model: subagent.progress?.model ?? "subagent",
+          thinking: subagent.progress?.thinkingLevel ?? "",
+          cwd: this.main.footerData.cwd,
+          contextPercent: undefined,
+          contextWindow: 0,
+          costUsd: 0,
+          running: this.runningCounts(),
+          side: false,
+        }
+      : {
+          model: footerData.model,
+          thinking: this.thinkingLevel,
+          cwd: footerData.cwd,
+          branch: footerData.status,
+          changes: this.changes,
+          // Undefined until a request measures it: the window alone is known.
+          contextPercent:
+            (footerData.contextTokens ?? 0) > 0 ? (footerData.contextPercent ?? 0) : undefined,
+          contextWindow: footerData.contextWindow ?? 0,
+          costUsd: footerData.costUsd ?? 0,
+          running: this.runningCounts(),
+          permissionMode: this.view.permissionMode,
+          side: this.side !== undefined,
+        };
     return {
       mode: this.mode,
       source: this.activeSource,
-      welcome,
-      notices: welcome ? notices : [],
+      welcome: subagent ? false : welcome,
+      notices: subagent || !welcome ? [] : notices,
       ...(this.options.version ? { version: this.options.version } : {}),
       transcript,
       live,
       composer: {
         rows: composerRows.map(strip),
         ...(title ? { title } : {}),
+        ...(titleMeta ? { titleMeta } : {}),
+        ...(titleTone ? { titleTone } : {}),
         empty: this.editor.text.length === 0,
-        focused: !this.itemWindow && this.mode !== "approval" && this.mode !== "tasks",
+        focused: composerFocused,
       },
       status,
-      facts: {
-        model: footerData.model,
-        thinking: this.thinkingLevel,
-        cwd: footerData.cwd,
-        branch: footerData.status,
-        changes: this.changes,
-        // Undefined until a request measures it: the window alone is known.
-        contextPercent:
-          (footerData.contextTokens ?? 0) > 0 ? (footerData.contextPercent ?? 0) : undefined,
-        contextWindow: footerData.contextWindow ?? 0,
-        costUsd: footerData.costUsd ?? 0,
-        running: this.runningCounts(),
-        permissionMode: this.view.permissionMode,
-        side: this.side !== undefined,
-      },
+      facts,
+      ...(subagent ? { subagent: { id: subagent.id, kind: subagentKind } } : {}),
       ...(menu ? { menu } : {}),
       ...(prompt ? { prompt } : {}),
       ...(approval ? { approval } : {}),
@@ -2116,34 +2181,58 @@ export class App {
     };
   }
 
+  private subagentTone(kind: SubagentProgressState["kind"]): "accent" | "recall" | "counsel" {
+    return kind === "counsel" ? "counsel" : kind === "recall" ? "recall" : "accent";
+  }
+
+  // The status line of a subagent's screen: its kind badge, state and keys, with no main
+  // session numbers.
+  private subagentStatusLine(
+    window: ItemWindow,
+    kind: SubagentProgressState["kind"],
+    depth: ColorDepth,
+  ): string {
+    const sep = ` ${GLYPHS.separator} `;
+    const tone = this.subagentTone(kind);
+    const color =
+      tone === "counsel"
+        ? { counsel: true }
+        : tone === "recall"
+          ? { recall: true }
+          : { accent: true };
+    const parts = [
+      `${styleText("subagent", { ...color, bold: true }, depth)}${styleText(` ${GLYPHS.separator} ${kind}`, color, depth)}`,
+    ];
+    if (window.ended) {
+      const outcome = window.outcome ?? "done";
+      const mark = outcome === "done" ? "✓" : "■";
+      parts.push(
+        styleText(
+          `${mark} ${outcome}`,
+          { ...(outcome === "done" ? { green: true } : { red: true }), bold: true },
+          depth,
+        ),
+      );
+    } else {
+      const item = this.runningSubagents().find((candidate) => candidate.id === window.id);
+      const started = item?.startedAt ?? window.view?.runStartedAt ?? Date.now();
+      parts.push(
+        `${this.spinner.render(depth)}${styleText(` working ${formatDuration(Date.now() - started)}`, { dim: true }, depth)}`,
+      );
+    }
+    const editor = window.view?.editor;
+    parts.push(
+      styleText(editor && !editor.isEmpty ? "esc clear" : "esc back", { dim: true }, depth),
+    );
+    const others = this.runningSubagents().filter((candidate) => candidate.id !== window.id).length;
+    if (others > 0) parts.push(styleText("ctrl+←/→ other subagents", { dim: true }, depth));
+    return parts.join(styleText(sep, { dim: true }, depth));
+  }
+
   private fullscreenWindow(window: ItemWindow): NonNullable<FullscreenFrame["window"]> {
     const { depth, width } = this.ctx;
     const sep = ` ${GLYPHS.separator} `;
     const strip = (line: string) => (line.startsWith(MARGIN) ? line.slice(MARGIN.length) : line);
-    if (window.kind === "subagent") {
-      this.syncSubagentWindow(window);
-      const rows = [...this.transcriptRows(), ...this.liveRows()];
-      const editor = window.view?.editor;
-      const takes = !window.ended && this.options.callbacks.onMessageSubagent !== undefined;
-      const others = this.runningSubagents().filter((item) => item.id !== window.id).length;
-      const keys = [
-        ...(takes ? ["enter send"] : []),
-        ...(others > 0 ? ["ctrl+←/→ other subagents"] : []),
-        "pgup/pgdn scroll",
-        "ctrl+f find",
-        editor && !editor.isEmpty ? "esc clear" : "esc back",
-      ].join(sep);
-      return {
-        kind: "subagent",
-        title: this.windowTitle(window),
-        rows,
-        scroll: window.scroll,
-        ...(takes && editor
-          ? { editor: editor.render(width - 2, depth).map(strip) }
-          : { note: "takes no messages" }),
-        keys,
-      };
-    }
     const task = this.windowTask;
     const exit = task?.exit;
     const elapsed = formatDuration(Date.now() - (task?.startedAt ?? Date.now()));
@@ -2187,26 +2276,27 @@ export class App {
   }
 
   private itemIds = new WeakMap<TranscriptItem, string>();
-  private itemIndex:
-    | {
-        transcript: readonly TranscriptItem[];
-        version: number;
-        length: number;
-        ids: string[];
-        users: number[];
-        newest: Map<string, number>;
-      }
-    | undefined;
-  private paneLayout: PaneLayout | undefined;
+  private itemIndexes = new WeakMap<
+    ConversationView,
+    {
+      transcript: readonly TranscriptItem[];
+      version: number;
+      length: number;
+      ids: string[];
+      users: number[];
+      newest: Map<string, number>;
+    }
+  >();
+  private paneLayouts = new WeakMap<ConversationView, PaneLayout>();
 
   // The index is independent of width. Changing width discards only the measurements.
   // A block needs its nearest visible predecessor to decide whether to insert a gap.
-  private fullscreenLayout(): PaneLayout {
-    const items = this.main.transcript;
-    let index = this.itemIndex;
+  private fullscreenLayout(view: ConversationView = this.main): PaneLayout {
+    const items = view.transcript;
+    let index = this.itemIndexes.get(view);
     if (
       index?.transcript !== items ||
-      index.version !== this.transcriptVersion ||
+      index.version !== view.transcriptVersion ||
       index.length !== items.length
     ) {
       const newest = new Map<string, number>();
@@ -2220,18 +2310,18 @@ export class App {
       });
       index = {
         transcript: items,
-        version: this.transcriptVersion,
+        version: view.transcriptVersion,
         length: items.length,
         ids,
         users,
         newest,
       };
-      this.itemIndex = index;
+      this.itemIndexes.set(view, index);
     }
     const { ids, users, newest } = index;
     const width = this.options.width;
-    if (this.paneLayout?.width === width && this.paneLayout.transcript.ids === ids)
-      return this.paneLayout;
+    const cached = this.paneLayouts.get(view);
+    if (cached?.width === width && cached.transcript.ids === ids) return cached;
 
     const blocks = new Map<number, { lines: string[]; spacing: Spacing } | undefined>();
     const block = (i: number) => {
@@ -2240,7 +2330,7 @@ export class App {
         if (!item) return undefined;
         // Scroll and copy can ask for rows while a side conversation has focus.
         const previous = this.eventView;
-        this.eventView = this.main;
+        this.eventView = view;
         try {
           blocks.set(i, this.transcriptBlock(item, i, newest, undefined, false));
         } finally {
@@ -2270,7 +2360,7 @@ export class App {
       if (item.kind === "lines" && !folded) return "";
       if (item.kind === "assistant" && !folded && !this.expandableThinking(item).size) return "";
       const previous = this.eventView;
-      this.eventView = this.main;
+      this.eventView = view;
       try {
         const expanded = this.transcriptBlock(item, i, newest, undefined, true);
         return stripAnsi((expanded?.lines ?? []).join("\n")).toLowerCase();
@@ -2279,8 +2369,9 @@ export class App {
       }
     };
     const transcript = { ids, users, render, revealed };
-    this.paneLayout = { width, transcript, tail: () => tail(ids.length - 1) };
-    return this.paneLayout;
+    const layout = { width, transcript, tail: () => tail(ids.length - 1) };
+    this.paneLayouts.set(view, layout);
+    return layout;
   }
 
   private nextItemId = 0;
@@ -2295,20 +2386,22 @@ export class App {
     return id;
   }
 
+  private viewForSource(source: TranscriptSource): ConversationView | undefined {
+    if (source === "side") return this.side;
+    if (source === "subagent") return this.itemWindow?.view;
+    return this.main;
+  }
+
   // Expands or collapses the item at a transcript index (a click on its header).
-  toggleItem(index: number, source: ConversationSource = this.activeSource): boolean {
+  toggleItem(index: number, source: TranscriptSource = this.activeSource): boolean {
     return this.toggleItemAt(index, 0, source);
   }
 
   // Expands or collapses what a click on `row` of an item's drawn rows lands on: a tool;
   // a group's header (the group, as a list of its calls) or one of its calls; or a
   // thinking block. Returns false when nothing there opens.
-  toggleItemAt(
-    index: number,
-    row: number,
-    source: ConversationSource = this.activeSource,
-  ): boolean {
-    const view = source === "side" ? this.side : this.main;
+  toggleItemAt(index: number, row: number, source: TranscriptSource = this.activeSource): boolean {
+    const view = this.viewForSource(source);
     const item = view?.transcript[index];
     if (!view || !item) return false;
     const previous = this.eventView;
@@ -2325,10 +2418,10 @@ export class App {
   private toggleAt(item: TranscriptItem, index: number, row: number): boolean {
     // The item's rows open with the blank row that spaces it from the one above.
     const cache = this.transcriptCache;
-    const rows =
-      this.view === this.main && this.paneLayout
-        ? this.fullscreenLayout().transcript.render(index)
-        : cache?.rows.slice(cache.entries[index]?.start, cache.entries[index + 1]?.start);
+    const layout = this.paneLayouts.get(this.view);
+    const rows = layout
+      ? layout.transcript.render(index)
+      : cache?.rows.slice(cache.entries[index]?.start, cache.entries[index + 1]?.start);
     let lead = 0;
     while (rows && lead < rows.length && stripAnsi(rows[lead] ?? "").trim() === "") lead++;
     const local = row - lead;
@@ -2384,8 +2477,8 @@ export class App {
 
   // Opens one item fully: a call, a group with all its calls, or its thinking. Returns
   // what puts it back as it was (find closes what it opened).
-  expandItem(index: number, source: ConversationSource = "main"): (() => void) | undefined {
-    const view = source === "side" ? this.side : this.main;
+  expandItem(index: number, source: TranscriptSource = "main"): (() => void) | undefined {
+    const view = this.viewForSource(source);
     const item = view?.transcript[index];
     if (!view || !item) return undefined;
     const previous = this.eventView;
@@ -2441,8 +2534,8 @@ export class App {
 
   // Opens every call, group and thinking block, or closes them all again (ctrl+o in
   // the fullscreen view, which has no separate review screen).
-  setAllExpanded(expanded: boolean, source: ConversationSource = this.activeSource): void {
-    const view = source === "side" ? this.side : this.main;
+  setAllExpanded(expanded: boolean, source: TranscriptSource = this.activeSource): void {
+    const view = this.viewForSource(source);
     if (!view) return;
     const previous = this.eventView;
     this.eventView = view;
@@ -2478,6 +2571,16 @@ export class App {
   // The fullscreen view clamps a window's scroll to what its height can show.
   setWindowScroll(rows: number): void {
     if (this.itemWindow) this.itemWindow.scroll = Math.max(0, rows);
+  }
+
+  // Fullscreen's Esc leaves a subagent's screen for the conversation; the inline window
+  // returns to the panel instead.
+  closeSubagentWindow(): void {
+    if (this.itemWindow?.kind !== "subagent") return;
+    this.itemWindow = undefined;
+    this.windowTask = undefined;
+    this.stopArmedFor = undefined;
+    this.mode = this.approvals.length > 0 ? "approval" : "composing";
   }
 
   // The editor of the composer that takes typing: an open window's, or the conversation's.
@@ -3690,8 +3793,7 @@ export class App {
     }
   }
 
-  private windowTitle(window: ItemWindow): string {
-    const { depth } = this.ctx;
+  private windowTitleParts(window: ItemWindow): { description: string; meta: string } {
     const running = this.runningSubagents();
     const index = running.findIndex((item) => item.id === window.id);
     const position =
@@ -3699,7 +3801,13 @@ export class App {
     const background = running[index]?.background ? ` ${GLYPHS.separator} background` : "";
     const state = window.ended ? `${GLYPHS.separator} ${window.outcome ?? "done"}` : "";
     const meta = [position, background.trim(), state].filter(Boolean).join(" ");
-    return `${styleText(sanitizeUntrusted(window.description), { task: true }, depth)}${
+    return { description: sanitizeUntrusted(window.description), meta };
+  }
+
+  private windowTitle(window: ItemWindow): string {
+    const { depth } = this.ctx;
+    const { description, meta } = this.windowTitleParts(window);
+    return `${styleText(description, { task: true }, depth)}${
       meta ? styleText(` ${meta}`, { dim: true }, depth) : ""
     }`;
   }
@@ -4377,7 +4485,7 @@ export class App {
 
   private pushTranscript(item: TranscriptItem): void {
     const at = this.transcript.push(item) - 1;
-    const index = this.itemIndex;
+    const index = this.itemIndexes.get(this.view);
     // A plain append leaves measured rows and an in-progress find valid. A tool
     // that supersedes another one also changes an older row, so rebuild for it.
     if (

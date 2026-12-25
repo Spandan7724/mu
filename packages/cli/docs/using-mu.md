@@ -73,7 +73,7 @@ Type `!` at the start of an empty composer to switch to shell mode, then type a 
 
 ## Watch background work
 
-When Mu starts a long-running command in the background, such as a development server, or runs a subagent, the inline app shows it in a panel below the conversation. In fullscreen, with an empty composer, press `Down` or click the running count on the status line. Choose a subagent or shell to open its window. Mu can read the output of background commands and wait for them while it works.
+When Mu starts a long-running command in the background, such as a development server, or runs a subagent, the inline app shows it in a panel below the conversation. In fullscreen, with an empty composer, press `Down` or click the running count on the status line. Choose a subagent to switch the whole screen to its conversation (press `Esc` to return to the main conversation), or a shell to open its window. Mu can read the output of background commands and wait for them while it works.
 
 ## The footer
 

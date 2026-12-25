@@ -51,16 +51,17 @@ In [fullscreen](using-mu.md#fullscreen), you review output in the conversation.
 
 | Key or action | Effect |
 |---|---|
-| `Page Up`, `Page Down` | Scroll the conversation or a visible session preview |
+| `Page Up`, `Page Down` | Scroll the conversation, a subagent's screen or a visible session preview |
 | `Ctrl+Home`, `Ctrl+End` | Jump to the start or follow the latest output. While you're scrolled up, you can also click **jump to latest** |
 | `Ctrl+Up`, `Ctrl+Down` | Jump to the previous or next prompt |
-| `Ctrl+F` | Search the conversation or the open subagent or shell window. In a shell window, `/` also starts a search |
+| `Ctrl+F` | Search the conversation, a subagent's screen or the shell window. In the shell window, `/` also starts a search |
 | `Enter` or `Up` in search | Move to an older match |
 | `Down` in search | Move to a newer match |
 | `Ctrl+U`, `Esc` in search | Clear the query or close search |
-| `Down` with an empty composer | List running work. Press `Enter` to open a window |
-| `Enter` in a subagent window | Send a message if the subagent accepts input |
-| `Ctrl+Left`, `Ctrl+Right` in a subagent window | Switch between running subagents |
+| `Down` with an empty composer | List running work. Press `Enter` to open a subagent's screen or a shell window |
+| `Enter` in a subagent's screen | Send a message if the subagent accepts input |
+| `Ctrl+Left`, `Ctrl+Right` in a subagent's screen | Switch between running subagents |
+| `Esc` in a subagent's screen | Clear a draft, then return to the main conversation |
 | `x` twice in a shell window | Stop the running command |
 | `Left`, `Right` in `/model` | Choose a reasoning level. Press `Enter` to apply the model and level |
 | `Left`, `Right` in `/subagents` | Change the role's reasoning level immediately. Press `Enter` to choose a model |

@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { AgentEvent } from "@mu-agent/core";
-import { HeadlessTerminal, type InputEvent, setSoftWrapMarks, Terminal } from "@mu-agent/tui";
+import {
+  type ColorDepth,
+  HeadlessTerminal,
+  type InputEvent,
+  rgb,
+  setSoftWrapMarks,
+  Terminal,
+} from "@mu-agent/tui";
 import { App } from "./app.ts";
 import {
   type CopyResult,
@@ -29,7 +36,12 @@ function setup(
   hooks: SurfaceHooks = {},
   version?: string,
   foldTurns = true,
+  extra: {
+    depth?: ColorDepth;
+    onMessageSubagent?: (id: string, text: string) => boolean;
+  } = {},
 ) {
+  const depth = extra.depth ?? "none";
   const written: string[] = [];
   const io = {
     write: (d: string) => void written.push(d),
@@ -48,7 +60,7 @@ function setup(
   const app = new App({
     width,
     height,
-    depth: "none",
+    depth,
     model: "fake/fake-1",
     cwd: "~/code/mu",
     contextWindow: 272_000,
@@ -64,6 +76,7 @@ function setup(
       onApproval: (id: string, outcome: string) => void replies.push(`${id}:${outcome}`),
       onPermissionReply: (id: string, outcome: string, remember: unknown) =>
         void replies.push(`${id}:${outcome}:${remember}`),
+      ...(extra.onMessageSubagent ? { onMessageSubagent: extra.onMessageSubagent } : {}),
     } as never,
   });
   app.setCommands([
@@ -71,7 +84,7 @@ function setup(
     { label: "new", description: "Start a new chat" },
   ]);
   const ran: string[] = [];
-  const surface = new FullscreenSurface(terminal, () => app, "none", 0, {
+  const surface = new FullscreenSurface(terminal, () => app, depth, 0, {
     runCommand: (text) => void ran.push(text),
     ...(copy ? { copy } : {}),
     ...hooks,
@@ -154,6 +167,91 @@ const tool = (id: string): AgentEvent[] => [
     },
   } as AgentEvent,
 ];
+
+type TestSubagentKind = "task" | "counsel" | "recall";
+
+function startSubagent(
+  app: App,
+  kind: TestSubagentKind = "task",
+  description = "Split app.ts input handling",
+  prompt = "Move key handling into keys.ts.",
+  id = "task-1",
+): string {
+  app.handleEvent({ type: "agent_start" } as AgentEvent);
+  app.handleEvent({
+    type: "tool_execution_start",
+    toolCallId: id,
+    toolName: kind,
+    args: kind === "task" ? { description, prompt } : { query: prompt },
+  } as AgentEvent);
+  app.handleEvent({
+    type: "tool_execution_update",
+    toolCallId: id,
+    partial: [],
+    details: {
+      type: "subagent-progress",
+      kind,
+      description,
+      model: kind === "counsel" ? "openai-codex/gpt-6.2-sol" : "openai-codex/gpt-6-luna",
+      thinkingLevel: kind === "counsel" ? "xhigh" : "high",
+      event: { type: "assistant_start" },
+    },
+  } as AgentEvent);
+  return id;
+}
+
+function subagentMessage(
+  app: App,
+  event: unknown,
+  id = "task-1",
+  kind: TestSubagentKind = "task",
+  description = "Split app.ts input handling",
+): void {
+  app.handleEvent({
+    type: "tool_execution_update",
+    toolCallId: id,
+    partial: [],
+    details: {
+      type: "subagent-progress",
+      kind,
+      description,
+      model: "openai-codex/gpt-6-luna",
+      thinkingLevel: "high",
+      event,
+    },
+  } as AgentEvent);
+}
+
+function finishSubagent(
+  app: App,
+  id = "task-1",
+  kind: TestSubagentKind = "task",
+  description = "Split app.ts input handling",
+): void {
+  app.handleEvent({
+    type: "tool_execution_end",
+    toolCallId: id,
+    result: {
+      role: "toolResult",
+      toolCallId: id,
+      toolName: kind,
+      content: [{ type: "text", text: `Finished: ${description}` }],
+      details: {
+        type: "subagent",
+        kind,
+        description,
+        model: "openai-codex/gpt-6-luna",
+        thinkingLevel: "high",
+        durationMs: 1200,
+        messages: [],
+        usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        reason: "done",
+      },
+      isError: false,
+      timestamp: 3,
+    },
+  } as AgentEvent);
+}
 
 describe("fullscreen surface", () => {
   test("the welcome screen shows the mark, the composer box and the status line", () => {
@@ -1517,6 +1615,222 @@ describe("fullscreen surface", () => {
       expect(count()).toBe(2);
     } finally {
       setInlineImages(undefined);
+    }
+  });
+});
+
+describe("fullscreen subagent screen", () => {
+  test("a subagent replaces the conversation and Esc returns to main", () => {
+    const { app, show, key } = setup(100, 28);
+    startSubagent(
+      app,
+      "task",
+      "Split app.ts input handling",
+      "Move key handling into keys.ts.",
+      "task-1",
+    );
+    startSubagent(app, "task", "Move review mode", "Move review into review.ts.", "task-2");
+    key("down");
+    key("return");
+    const lines = show();
+    const text = lines.join("\n");
+    expect(text).toContain("brief from mu");
+    expect(text).toContain("Move key handling into keys.ts.");
+    expect(lines.at(-1)).toContain("subagent · task");
+    expect(lines.at(-1)).not.toContain("ctx");
+    expect(lines.at(-1)).not.toContain("$0.00");
+    const frame = app.fullscreenFrame({ floatWidth: 80, windowWidth: 80, windowHeight: 24 });
+    expect(frame.subagent).toEqual({ id: "task-1", kind: "task" });
+    expect(frame.window).toBeUndefined();
+    expect(frame.composer.title).toBe("Split app.ts input handling");
+    expect(frame.composer.titleMeta).toBe("· 1 of 2 running");
+    expect(frame.composer.titleTone).toBe("accent");
+    key("escape");
+    const back = show();
+    expect(app.openWindowKind).toBeUndefined();
+    expect(app.currentMode).toBe("composing");
+    expect(back.at(-1)).toContain("ctx – of 272k");
+    expect(back.join("\n")).toContain("Split app.ts input handling");
+  });
+
+  test("Esc clears a draft before returning to the conversation", () => {
+    const { app, show, key, type } = setup(100, 28, undefined, {}, undefined, true, {
+      onMessageSubagent: () => true,
+    });
+    startSubagent(app);
+    key("down");
+    key("return");
+    type("keep the old name");
+    key("escape");
+    expect(app.openWindowKind).toBe("subagent");
+    expect(app.editor.text).toBe("");
+    key("escape");
+    expect(app.openWindowKind).toBeUndefined();
+    expect(app.currentMode).toBe("composing");
+    expect(show().at(-1)).toContain("ctx – of 272k");
+  });
+
+  test("typing messages the subagent and a finished one takes no messages", () => {
+    const sent: { id: string; text: string }[] = [];
+    const { app, show, key, type } = setup(100, 28, undefined, {}, undefined, true, {
+      onMessageSubagent: (id, text) => {
+        sent.push({ id, text });
+        return true;
+      },
+    });
+    startSubagent(app);
+    key("down");
+    key("return");
+    type("keep the old name");
+    key("return");
+    expect(sent).toEqual([{ id: "task-1", text: "keep the old name" }]);
+    let text = show().join("\n");
+    expect(text).toContain("keep the old name");
+    expect(text).toContain("sending");
+    finishSubagent(app);
+    const finished = show();
+    text = finished.join("\n");
+    expect(text).toContain("✓ done");
+    expect(text).toContain("takes no messages");
+    expect(finished.at(-1)).toContain("subagent · task");
+    expect(finished.at(-1)).toContain("✓ done");
+  });
+
+  test("ctrl+f finds and opens a closed call inside the subagent", () => {
+    const { app, show, key, type, send } = setup(100, 28);
+    startSubagent(app, "task", "Investigate parser", "Find the parser owner.");
+    subagentMessage(
+      app,
+      {
+        type: "message",
+        message: {
+          role: "assistant",
+          model: "fake/fake-1",
+          timestamp: 1,
+          stopReason: "toolUse",
+          usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+          content: [
+            { type: "toolCall", id: "r1", name: "read", arguments: { path: "src/secret.ts" } },
+          ],
+        },
+      },
+      "task-1",
+      "task",
+      "Investigate parser",
+    );
+    subagentMessage(
+      app,
+      {
+        type: "message",
+        message: {
+          role: "toolResult",
+          toolCallId: "r1",
+          toolName: "read",
+          content: [{ type: "text", text: "1\tunique_treasure_42" }],
+          details: {},
+          isError: false,
+          timestamp: 2,
+        },
+      },
+      "task-1",
+      "task",
+      "Investigate parser",
+    );
+    key("down");
+    key("return");
+    let text = show().join("\n");
+    expect(text).toContain("Investigate parser");
+    expect(text).not.toContain("unique_treasure_42");
+    send({ type: "key", key: { name: "f", ctrl: true, alt: false, shift: false } });
+    type("unique_treasure_42");
+    text = show().join("\n");
+    expect(text).toContain("closed item");
+    send({ type: "key", key: { name: "return", ctrl: false, alt: false, shift: false } });
+    text = show().join("\n");
+    expect(text).toContain("unique_treasure_42");
+    key("escape");
+    show();
+    send({ type: "key", key: { name: "o", ctrl: true, alt: false, shift: false } });
+    expect(show().join("\n")).toContain("unique_treasure_42");
+    send({ type: "key", key: { name: "o", ctrl: true, alt: false, shift: false } });
+    expect(show().join("\n")).not.toContain("unique_treasure_42");
+    key("escape");
+    expect(app.openWindowKind).toBeUndefined();
+  });
+
+  test("an approval still answers over a subagent screen", () => {
+    const { app, show, key } = setup(100, 28, undefined, {}, undefined, true, {
+      onMessageSubagent: () => true,
+    });
+    startSubagent(app);
+    key("down");
+    key("return");
+    app.handleEvent({
+      type: "permission_asked",
+      request: {
+        id: "p1",
+        toolCallId: "c1",
+        toolName: "bash",
+        permission: "bash",
+        pattern: "rm -rf build",
+        description: "run bash",
+      },
+    } as AgentEvent);
+    let text = show().join("\n");
+    expect(text).toContain("run bash");
+    expect(text).toContain("allow once");
+    expect(text).toContain("subagent · task");
+    key("return");
+    app.handleEvent({
+      type: "permission_resolved",
+      requestId: "p1",
+      outcome: "allow",
+    } as AgentEvent);
+    text = show().join("\n");
+    expect(text).not.toContain("allow once");
+    expect(text).toContain("Split app.ts input handling");
+    expect(app.openWindowKind).toBe("subagent");
+  });
+
+  test("up and end scroll a long subagent answer", () => {
+    const { app, show, key } = setup(80, 20);
+    startSubagent(app, "task", "Long work", "Write the answer.");
+    const lines = Array.from({ length: 60 }, (_, i) => `answer line ${i}\n\n`).join("");
+    subagentMessage(app, { type: "text_delta", text: lines });
+    key("down");
+    key("return");
+    expect(show().join("\n")).toContain("answer line 59");
+    key("up");
+    expect(show().join("\n")).toContain("jump to latest ↓ · ctrl+end");
+    key("end");
+    const back = show();
+    expect(back.join("\n")).toContain("answer line 59");
+    expect(back.join("\n")).not.toContain("jump to latest");
+  });
+
+  test("task, recall and counsel colour the composer title and badge", () => {
+    const expected = {
+      task: rgb(67, 217, 190),
+      counsel: rgb(230, 195, 132),
+      recall: rgb(196, 172, 255),
+    };
+    for (const kind of ["task", "counsel", "recall"] as const) {
+      const { app, show, key, screen } = setup(100, 28, undefined, {}, undefined, true, {
+        depth: "truecolor",
+      });
+      const description = `Colour check ${kind}`;
+      startSubagent(app, kind, description, "Check the colour.");
+      key("down");
+      key("return");
+      const lines = show();
+      const titleY = lines.findIndex((line) => line.includes(description));
+      expect(titleY).toBeGreaterThanOrEqual(0);
+      const titleX = (lines[titleY] ?? "").indexOf(description);
+      expect(screen.styleAt(titleX, titleY).fg).toBe(expected[kind]);
+      const statusY = lines.length - 1;
+      const badgeX = (lines[statusY] ?? "").indexOf("subagent");
+      expect(badgeX).toBeGreaterThanOrEqual(0);
+      expect(screen.styleAt(badgeX, statusY).fg).toBe(expected[kind]);
     }
   });
 });

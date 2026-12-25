@@ -372,7 +372,9 @@ interface DraftDrag {
 export class FullscreenSurface {
   private screen: ScreenRenderer;
   private theme: Theme;
-  private view = new ScrollView({ rest: "bottom" });
+  private mainView = new ScrollView({ rest: "bottom" });
+  private subView = new ScrollView({ rest: "bottom" });
+  private view = this.mainView;
   private versions = new WeakMap<readonly string[], number>();
   private nextVersion = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -389,8 +391,7 @@ export class FullscreenSurface {
   private menuWidth: number | undefined;
   private sideScroll = 0;
   private live: readonly string[] = [];
-  private paneItems: readonly string[] | undefined;
-  private paneCount = 0;
+  private paneItems = new WeakMap<ScrollView, { ids: readonly string[]; count: number }>();
   private lastPaneRect: Rect | undefined;
   private info:
     | {
@@ -517,8 +518,10 @@ export class FullscreenSurface {
 
   clear(): void {
     this.cancel();
-    this.view = new ScrollView({ rest: "bottom" });
-    this.paneItems = undefined;
+    this.mainView = new ScrollView({ rest: "bottom" });
+    this.subView = new ScrollView({ rest: "bottom" });
+    this.view = this.mainView;
+    this.paneItems = new WeakMap();
     this.screen.invalidate();
   }
 
@@ -600,7 +603,16 @@ export class FullscreenSurface {
       windowWidth: kind ? windowWidth : Math.max(30, Math.floor(width * 0.75) - 4),
       windowHeight: kind ? windowHeight : Math.max(8, height - 8),
     });
+    const shownSubagent = state.subagent?.id;
+    const previousSubagent = this.state?.subagent?.id;
     this.state = state;
+    this.view = state.subagent ? this.subView : this.mainView;
+    if (shownSubagent !== previousSubagent) {
+      // Opened items and search belong to the screen they were opened on.
+      this.closeFind();
+      this.winFind = undefined;
+      this.lastPaneRect = undefined;
+    }
     if (this.find && this.prepareFind(state)) {
       // Opening matches changes the layout. Read it once more before drawing.
       this.paint();
@@ -707,8 +719,9 @@ export class FullscreenSurface {
     // The item list changes only with the transcript; the live rows are one item at the
     // end that reads them as they are now.
     this.live = s.live;
-    const from = this.paneItems === t.ids ? this.paneCount : 0;
-    if (this.paneItems !== t.ids || from !== t.ids.length) {
+    const tracked = this.paneItems.get(this.view);
+    const from = tracked?.ids === t.ids ? tracked.count : 0;
+    if (tracked?.ids !== t.ids || from !== t.ids.length) {
       const version = this.version(t.ids);
       const items: ScrollItem[] = [];
       for (let i = from; i < t.ids.length; i++) {
@@ -726,8 +739,7 @@ export class FullscreenSurface {
         },
         render: () => surface.live,
       });
-      this.paneItems = t.ids;
-      this.paneCount = t.ids.length;
+      this.paneItems.set(this.view, { ids: t.ids, count: t.ids.length });
       this.view.replaceTail(from, items);
     }
     if (this.find?.steps.length) this.findStep();
@@ -767,8 +779,9 @@ export class FullscreenSurface {
     find.current = Math.min(find.current, search.matches.length - 1);
     if (find.steps.length && !find.opened) {
       find.opened = true;
+      const source = s.subagent ? "subagent" : "main";
       for (const index of search.closed) {
-        const restore = this.app().expandItem(index);
+        const restore = this.app().expandItem(index, source);
         if (restore) find.restores.set(index, restore);
       }
       return find.restores.size > 0;
@@ -1173,12 +1186,24 @@ export class FullscreenSurface {
     const palette = s.menu?.kind === "commands";
     const focused =
       active && s.composer.focused && s.menu?.kind !== "picker" && !palette && !s.prompt;
+    const tone =
+      s.composer.titleTone === "recall"
+        ? { recall: true }
+        : s.composer.titleTone === "counsel"
+          ? { counsel: true }
+          : { accent: true };
     const title =
       active && s.composer.title
-        ? styleText(s.composer.title, { accent: true, bold: true }, depth)
+        ? `${styleText(s.composer.title, { ...tone, bold: true }, depth)}${
+            s.composer.titleMeta ? styleText(` ${s.composer.titleMeta}`, { dim: true }, depth) : ""
+          }`
         : undefined;
     this.editorBox(f, r, active && !palette ? s.composer.rows : [], focused, {
-      topRight: styleText(`${s.facts.model} · ${s.facts.thinking}`, { dim: !focused }, depth),
+      topRight: styleText(
+        `${s.facts.model}${s.facts.thinking ? ` · ${s.facts.thinking}` : ""}`,
+        { dim: !focused },
+        depth,
+      ),
       ...(title ? { topLeft: title } : {}),
       bottomLeft: styleText(s.facts.cwd, { dim: true }, depth),
       editor: this.app().editor,
@@ -1283,6 +1308,12 @@ export class FullscreenSurface {
 
   private drawStatus(f: Frame, s: FullscreenFrame, y: number): void {
     const b = f.buffer;
+    if (s.subagent) {
+      b.pushClip({ x: 2, y, width: Math.max(0, b.width - 4), height: 1 });
+      this.ansi(b, 2, y, s.status);
+      b.popClip();
+      return;
+    }
     const t = this.theme;
     const width = b.width;
     type Fact = { spans: { text: string; style: CellStyle }[]; region?: string };
@@ -1783,8 +1814,8 @@ export class FullscreenSurface {
   private drawWindow(f: Frame, win: NonNullable<FullscreenFrame["window"]>): void {
     const width = this.paneRect.width + 1;
     const height = f.buffer.height;
-    const w = Math.floor(width * (win.kind === "shell" ? 0.8 : 0.86));
-    const h = Math.floor(height * (win.kind === "shell" ? 0.75 : 0.85));
+    const w = Math.floor(width * 0.8);
+    const h = Math.floor(height * 0.75);
     const rect = this.place(w, h, "pane");
     f.float({
       rect,
@@ -2285,17 +2316,29 @@ export class FullscreenSurface {
     if (this.find && !s?.approval && !s?.prompt) return this.findKey(k);
     if (s?.window && !s.approval) {
       if (this.winFind) return this.windowFindKey(k);
-      // ctrl+f in either window; `/` too in a shell's, which takes no typing.
-      if (
-        (k.ctrl && k.name === "f") ||
-        (s.window.kind === "shell" && k.text === "/" && !k.ctrl && !k.alt)
-      ) {
+      // ctrl+f in the shell window; `/` too, since it takes no typing.
+      if ((k.ctrl && k.name === "f") || (k.text === "/" && !k.ctrl && !k.alt)) {
         this.winFind = { query: "", current: -1, rows: undefined, matches: [] };
         this.requestRender();
         return true;
       }
     } else this.winFind = undefined;
     if (s && !s.approval && !s.prompt && !s.menu && !s.tasks && this.draftKey(k)) return true;
+    // The surface can run before the next paint, so a subagent screen's keys read the
+    // app's window state rather than the last drawn frame.
+    if (app.openWindowKind === "subagent" && app.currentMode !== "approval" && !this.find) {
+      const empty = !app.draftEditor || app.draftEditor.isEmpty;
+      if (empty && !k.ctrl && !k.alt) {
+        if (k.name === "up") return this.scrollPane(-1);
+        if (k.name === "down") return this.scrollPane(1);
+        if (k.name === "end") return this.toLatest();
+      }
+      if (empty && k.name === "escape" && !k.ctrl && !k.alt && !k.shift) {
+        app.closeSubagentWindow();
+        this.requestRender();
+        return true;
+      }
+    }
     if (s && !s.approval && this.recentKey(k, s)) return true;
     const composing = s && s.mode === "composing" && !s.window && !s.side;
     const levels = s?.menu?.items[s.menu.selected]?.levels;
@@ -2336,7 +2379,7 @@ export class FullscreenSurface {
     }
     if (k.ctrl && k.name === "o" && s?.mode === "composing" && !s.window && !s.side) {
       this.allOpen = !this.allOpen;
-      app.setAllExpanded(this.allOpen, "main");
+      app.setAllExpanded(this.allOpen, s.subagent ? "subagent" : "main");
       this.notice = {
         text: this.allOpen ? "every call opened · ctrl+o closes" : "closed",
         until: Date.now() + 1_500,
@@ -2571,7 +2614,10 @@ export class FullscreenSurface {
         // A click: expand or collapse the item under it.
         this.view.selection = undefined;
         const index = s?.transcript.ids.indexOf(sel.anchor.id) ?? -1;
-        if (index >= 0 && app.toggleItemAt(index, sel.anchor.row, "main")) {
+        if (
+          index >= 0 &&
+          app.toggleItemAt(index, sel.anchor.row, s?.subagent ? "subagent" : "main")
+        ) {
           this.find?.restores.delete(index);
           this.clicked = { id: sel.anchor.id, row: sel.anchor.row };
         }

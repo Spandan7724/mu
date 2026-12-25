@@ -40,6 +40,7 @@ declare module "@mu-agent/tui" {
     toolExec?: boolean;
     task?: boolean;
     counsel?: boolean;
+    recall?: boolean;
     path?: boolean;
   }
 }
@@ -81,6 +82,12 @@ defineStyleRoles({
   counsel: {
     dark: { rgb: [230, 195, 132], ansi256: 180, ansi16: "93" },
     light: { rgb: [161, 98, 7], ansi256: 94, ansi16: "93" },
+  },
+  // Recall reads history rather than the workspace; violet keeps it apart from task
+  // and counsel in the subagent screen.
+  recall: {
+    dark: { rgb: [196, 172, 255], ansi256: 183, ansi16: "95" },
+    light: { rgb: [111, 87, 171], ansi256: 61, ansi16: "95" },
   },
   path: {
     dark: { rgb: [148, 163, 184], ansi256: 109 },
