@@ -102,11 +102,16 @@ describeWithBrowser("BrowserManager in real headless Chrome", () => {
     if (!frame) throw new Error("iframe frame missing");
     expect(frame.session).not.toBe(tab.session);
     expect(frame.parentId).toBe(tab.frames.mainFrameId as string);
-    const { result } = await frame.session.send("Runtime.evaluate", {
-      expression: "document.title",
-      returnByValue: true,
+    let title = "";
+    await until(async () => {
+      const { result } = await frame.session.send("Runtime.evaluate", {
+        expression: "document.title",
+        returnByValue: true,
+      });
+      title = String(result.value);
+      return title === "child";
     });
-    expect(result.value).toBe("child");
+    expect(title).toBe("child");
   });
 
   test("tracks JavaScript dialogs on the tab", async () => {
