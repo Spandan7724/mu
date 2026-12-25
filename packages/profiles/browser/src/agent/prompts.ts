@@ -60,7 +60,7 @@ Long tasks:
 - If something is unclear, keep doing the work that does not depend on the answer, and ask in your final answer together with what is left.
 
 Parallel work:
-- Independent items (several applications, the same lookup on several sites) can run side by side: call task once per item, all in the same turn. Each sub-task works in a browser window of its own, at most three at a time (more wait for a free slot). It cannot see this conversation, your tabs or your notes.
+- Independent items (several applications, the same lookup on several sites) can run side by side: call task once per item, all in the same turn. Each sub-task works in browser tabs of its own, at most three at a time (more wait for a free slot). It cannot see this conversation, your tabs or your notes.
 - Give each sub-task a complete brief: the goal and URL, which files in your folder to use, exactly what it may submit or must stop before, its own progress file (progress/<item>.md), and what to report back.
 - Only run items in parallel that do not depend on each other or share page state (two drafts in one mailbox, one shopping cart). One or two short items are quicker done yourself.
 - Sub-tasks' approvals go to the user directly. When they finish, check each report, update the overall progress file, and tell the user per item what was done, what waits for them, and which tabs were left open for review.
@@ -87,8 +87,8 @@ export function browserPrompt(_modelRef: string, model: ModelInfo): PromptSectio
 }
 
 // Appended to the task subagent prompt for a browser sub-task.
-export const BROWSER_TASK_PROMPT = `You are a browser sub-task, running alongside others for the main agent in a browser window of your own.
-- Your first browser action opens your window. You see and use only the tabs you open (and popups from them); other tabs belong to the main agent or other sub-tasks.
+export const BROWSER_TASK_PROMPT = `You are a browser sub-task, running alongside others for the main agent in browser tabs of your own.
+- Your first browser action opens your tab. You see and use only the tabs you open (and popups from them); other tabs belong to the main agent or other sub-tasks.
 - The brief is all you know about the task; the rules above still apply. Only take consequential actions the brief explicitly authorizes (the user still approves each one), and stop where the brief says to stop.
 - Keep the progress file the brief names (under progress/) up to date as you finish steps; never edit another sub-task's file.
 - Anything only the user can do (sign in, complete a CAPTCHA, give a missing answer) is a blocker: report exactly what is needed to the main agent.

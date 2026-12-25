@@ -205,6 +205,7 @@ const COMMAND_GROUPS: Record<string, string> = {
   browser: "project",
   tabs: "project",
   signin: "project",
+  background: "project",
   "show-thinking": "view",
   keybindings: "view",
   help: "mu",

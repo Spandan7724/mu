@@ -18,6 +18,7 @@ export function formatStatus(browser: BrowserManager, ledger: CommitLedger): str
         ]
       : []),
     `tabs: ${status.tabs}`,
+    `background tabs: ${status.background ? "on" : "off"} (/background to change)`,
     "",
     "consequential actions this session:",
     formatLedger(ledger.records()),
@@ -25,8 +26,40 @@ export function formatStatus(browser: BrowserManager, ledger: CommitLedger): str
   return lines.join("\n");
 }
 
-export function browserCommands(browser: BrowserManager, ledger: CommitLedger): Command[] {
+export function browserCommands(
+  browser: BrowserManager,
+  ledger: CommitLedger,
+  saveBackground: (background: boolean) => Promise<void>,
+): Command[] {
   return [
+    {
+      name: "background",
+      description:
+        "Work in background tabs, or show the work with a window per sub-task: /background [on|off]",
+      run: async (ctx) => {
+        const wanted = ctx.args.trim().toLowerCase();
+        if (wanted && wanted !== "on" && wanted !== "off")
+          return { handled: true, message: "Use /background on or /background off." };
+        const background = wanted ? wanted === "on" : !browser.background;
+        browser.setBackground(background);
+        const lines = [
+          background
+            ? "Background tabs on: the agent and its sub-tasks work in tabs Chrome does not show, without taking focus."
+            : "Background tabs off: Chrome shows the tab the agent works in, and each sub-task opens its own window.",
+          "Sub-tasks already running are not affected.",
+        ];
+        if (browser.status().headless)
+          lines.push("The browser is running headless, so there is no window to see either way.");
+        try {
+          await saveBackground(background);
+        } catch (error) {
+          lines.push(
+            `Not saved, so it lasts for this session only: ${error instanceof Error ? error.message : error}`,
+          );
+        }
+        return { handled: true, message: lines.join(" ") };
+      },
+    },
     {
       name: "browser",
       description: "Show browser status, the active tab, and consequential actions taken",

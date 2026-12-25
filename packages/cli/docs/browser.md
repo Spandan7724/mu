@@ -21,7 +21,7 @@ Sign in, then close the window. Later runs reuse the cookies.
 mu browser
 ```
 
-By default, Mu opens background tabs for both the main task and parallel sub-tasks. The active tab in `/browser` is the one Mu controls. Chrome can show a different tab. To watch Mu switch tabs as it works, set `"background": false` under `browser` in `~/.mu/config.json`.
+By default, Mu opens background tabs for both the main task and parallel sub-tasks. The active tab in `/browser` is the one Mu controls. Chrome can show a different tab. To watch the work, run `/background off`: Chrome then shows the tab Mu works in, and each sub-task opens its own window, which can take focus. `/background on` switches back. Sub-tasks that are already running don't change. Mu saves your choice as `background` under `browser` in `~/.mu/config.json`.
 
 Chrome can still take focus when it starts, when a site opens a popup, or when Mu clicks in the tab selected in Chrome. After a sign-in or handoff, select another tab in that window before continuing. For no visible window, run `mu browser close` after your session ends, then `mu browser --headless`. Otherwise Mu can reconnect to the previous window.
 
@@ -32,6 +32,7 @@ These commands are specific to the browser agent:
 | `/browser` | Show the browser's status, the active tab and the consequential actions taken so far |
 | `/tabs` | List the browser's open tabs |
 | `/signin [url]` | Open a site in the browser window so you can sign in |
+| `/background [on\|off]` | Work in background tabs, or show the work with a window per sub-task |
 
 For a single task without the app:
 

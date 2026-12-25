@@ -35,6 +35,7 @@ import {
   type BrowserProfileOptions,
   type ResolvedBrowserOptions,
   resolveBrowserOptions,
+  saveBackground,
 } from "./config.ts";
 import { visionEnabled } from "./page/screenshot.ts";
 import type { SecretRegistry } from "./page/secrets.ts";
@@ -297,7 +298,7 @@ export async function browserProfile(options: BrowserProfileOptions = {}): Promi
     environment,
     contextMessages: async () => [environmentMessage(await environment())],
     sideBoundary: () => BROWSER_SIDE_BOUNDARY,
-    // Each task subagent works in a lane of its own: its own window, tabs and notes,
+    // Each task subagent works in a lane of its own: its own tabs and notes,
     // with the session's ledger, secrets and data-flow record.
     subagents: {
       inspectionTools: [],
@@ -321,7 +322,9 @@ export async function browserProfile(options: BrowserProfileOptions = {}): Promi
         };
       },
     },
-    commands: browserCommands(browser, state.ledger),
+    commands: browserCommands(browser, state.ledger, (background) =>
+      saveBackground(config.home, background),
+    ),
     // What compaction must not lose: where the browser is, the plan, collected data, and
     // every consequential action already performed.
     carryoverExtractor: () => {

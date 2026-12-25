@@ -103,6 +103,89 @@ describeWithBrowser("background browser", () => {
     }
   }, 30_000);
 
+  test("switching modes moves the main agent and later sub-tasks, not running ones", async () => {
+    const site = startFixtureSite();
+    const headed = process.env.MU_TEST_HEADED === "1";
+    const manager = new BrowserManager({
+      connect: "managed",
+      profileName: "background-switch",
+      userDataDir: tempUserDataDir(),
+      executable: testBrowserPath,
+      headless: !headed,
+      background: true,
+      viewport: { width: 1024, height: 720 },
+      keepOpen: false,
+    });
+    const signal = AbortSignal.timeout(25_000);
+    const windowOf = async (tab: Tab) =>
+      (await manager.connection?.send("Browser.getWindowForTarget", { targetId: tab.targetId }))
+        ?.windowId;
+    const state = async (tab: Tab) =>
+      (
+        await tab.session.send("Runtime.evaluate", {
+          expression: "[document.hidden, document.hasFocus()]",
+          returnByValue: true,
+        })
+      ).result.value;
+    const usable = async (browser: BrowserManager, tab: Tab) => {
+      await navigateTo(tab, site.url("background"), signal);
+      await browser.ensureRendering(tab, signal);
+      for (const type of ["mouseMoved", "mousePressed", "mouseReleased"] as const)
+        await tab.session.send(
+          "Input.dispatchMouseEvent",
+          { type, x: 30, y: 30, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 },
+          { signal },
+        );
+      await tab.session.send("Input.insertText", { text: "test" }, { signal });
+      expect((await captureScreenshot(tab, { signal })).data.length).toBeGreaterThan(500);
+      const { result } = await tab.session.send("Runtime.evaluate", {
+        expression: "document.querySelector('input').value",
+      });
+      expect(result.value).toBe("test");
+    };
+    try {
+      const main = await manager.activeTab(signal);
+      await usable(manager, main);
+      const running = await manager.openLane("running", signal);
+      const runningTab = await running.activeTab(signal);
+      const shared = await windowOf(main);
+      expect(await windowOf(runningTab)).toBe(shared);
+
+      manager.setBackground(false);
+      expect(running.background).toBe(true);
+      const send = spyOn(manager.connection as NonNullable<typeof manager.connection>, "send");
+      await usable(manager, await manager.activeTab(signal));
+      const stopped = send.mock.calls
+        .filter(([method]) => method === "Page.stopScreencast")
+        .map(([, , options]) => options?.sessionId);
+      expect(stopped).toEqual([main.session.sessionId]);
+      expect(send.mock.calls.map(([method]) => method)).not.toContain("Page.startScreencast");
+      send.mockRestore();
+      expect((await state(main))[0]).toBe(false);
+      const later = await manager.openLane("later", signal);
+      const laterTab = await later.activeTab(signal);
+      expect(await windowOf(laterTab)).not.toBe(shared);
+      await usable(later, laterTab);
+      const more = await running.openTab(undefined, signal);
+      // Chrome picks which of its windows gets the tab; it must not open another.
+      expect([shared, await windowOf(laterTab)]).toContain(await windowOf(more));
+      await usable(running, more);
+
+      manager.setBackground(true);
+      expect(later.background).toBe(false);
+      await usable(manager, await manager.activeTab(signal));
+      expect(await state(main)).toEqual([false, true]);
+      const last = await manager.openLane("last", signal);
+      const lastTab = await last.activeTab(signal);
+      expect([shared, await windowOf(laterTab)]).toContain(await windowOf(lastTab));
+      await usable(last, lastTab);
+      await Promise.all([running.release(), later.release(), last.release()]);
+    } finally {
+      await manager.shutdown({ close: true });
+      site.stop();
+    }
+  }, 30_000);
+
   describe("dialogs and popups", () => {
     const headed = process.env.MU_TEST_HEADED === "1";
     let site: FixtureSite;

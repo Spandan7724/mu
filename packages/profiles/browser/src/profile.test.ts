@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Agent, optionsFromProfile } from "@mu-agent/agent";
@@ -39,6 +39,58 @@ function recordingLauncher() {
   };
   return { calls, launcher };
 }
+
+describe("/background", () => {
+  const run = async (profile: Awaited<ReturnType<typeof browserProfile>>, args: string) =>
+    (
+      (await profile.commands
+        ?.find((command) => command.name === "background")
+        ?.run({ args } as never)) as { message: string }
+    ).message;
+  const saved = (home: string) =>
+    JSON.parse(readFileSync(join(home, ".mu", "config.json"), "utf8")) as unknown;
+
+  test("switches, saves next to the other settings, and is read by the next session", async () => {
+    const home = tempHome({ model: "x/y", browser: { browserProfile: "work" } });
+    const profile = await browserProfile({ home });
+    expect(profile.browser.background).toBe(true);
+
+    expect(await run(profile, "")).toContain("Background tabs off");
+    expect(profile.browser.background).toBe(false);
+    expect(saved(home)).toEqual({
+      model: "x/y",
+      browser: { browserProfile: "work", background: false },
+    });
+    expect((await browserProfile({ home })).browser.background).toBe(false);
+
+    expect(await run(profile, " ON ")).toContain("Background tabs on");
+    expect(await run(profile, "on")).toContain("Background tabs on");
+    expect(await run(profile, "maybe")).toBe("Use /background on or /background off.");
+    expect(profile.browser.background).toBe(true);
+    expect((await browserProfile({ home })).browser.background).toBe(true);
+  });
+
+  test("works without a config file, and says so when there is no window to see", async () => {
+    const home = tempHome();
+    const profile = await browserProfile({ home, headless: true });
+    expect(profile.browser.background).toBe(false);
+    expect(await run(profile, "on")).toContain("running headless");
+    expect(saved(home)).toEqual({ browser: { background: true } });
+  });
+
+  test.each([
+    "{ not json",
+    "[]",
+    '{"browser": 3}',
+  ])("still switches when the config file cannot be changed: %s", async (text) => {
+    const home = tempHome({});
+    writeFileSync(join(home, ".mu", "config.json"), text);
+    const profile = await browserProfile({ home });
+    expect(await run(profile, "off")).toContain("Not saved, so it lasts for this session only");
+    expect(profile.browser.background).toBe(false);
+    expect(readFileSync(join(home, ".mu", "config.json"), "utf8")).toBe(text);
+  });
+});
 
 describe("browser profile options", () => {
   test("config file supplies defaults that explicit options override", () => {

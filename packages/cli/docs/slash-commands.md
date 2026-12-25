@@ -48,6 +48,7 @@ Press `Ctrl+P` to open the command menu while keeping your draft. In an empty co
 | `/browser` | Show the browser's status, the active tab and the consequential actions taken. |
 | `/tabs` | List the browser's open tabs. |
 | `/signin [url]` | Open a site in the browser window so you can sign in. |
+| `/background [on\|off]` | Turn background tabs on or off and save the choice. With no argument, switch to the other setting. |
 
 ## Your own commands
 

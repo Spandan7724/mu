@@ -49,6 +49,7 @@ export interface BrowserStatus {
   version?: string;
   executable?: string;
   headless: boolean;
+  background: boolean;
   tabs: number;
   activeTab?: TabInfo;
 }
@@ -122,9 +123,22 @@ export class BrowserManager {
   // The sub-task this lane runs, shown in approvals; undefined for the main agent.
   readonly label: string | undefined;
   private emulated: Tab | undefined;
+  // Undefined until the user chooses: on for a visible browser, off for a headless one.
+  private backgroundChoice: boolean | undefined;
 
-  private get background(): boolean {
-    return this.options.background ?? this.shared.headedBrowser;
+  // Whether this lane works in tabs Chrome does not show, or in the shown tab with a
+  // window per sub-task.
+  get background(): boolean {
+    return (
+      this.backgroundChoice ??
+      (this.shared.product ? this.shared.headedBrowser : !this.options.headless)
+    );
+  }
+
+  // Applies from the main agent's next action. Running sub-tasks keep the mode they
+  // started with: their tabs are already placed.
+  setBackground(background: boolean): void {
+    this.backgroundChoice = background;
   }
 
   private activeTargetId: string | undefined;
@@ -141,11 +155,12 @@ export class BrowserManager {
   constructor(
     readonly options: BrowserManagerOptions,
     shared?: SharedBrowser,
-    lane?: { id: string; label: string },
+    lane?: { id: string; label: string; background: boolean | undefined },
   ) {
     this.shared = shared ?? new SharedBrowser(options.downloadsDir);
     this.laneId = lane?.id ?? MAIN;
     this.label = lane?.label;
+    this.backgroundChoice = lane ? lane.background : options.background;
     this.shared.lanes.add(this);
   }
 
@@ -545,7 +560,7 @@ export class BrowserManager {
 
   private async select(targetId: string, signal?: AbortSignal): Promise<Tab> {
     const tab = await this.attach(targetId, signal);
-    if (this.background) await this.emulate(tab, signal);
+    await this.emulate(this.background ? tab : undefined, signal);
     this.activeTargetId = targetId;
     this.touch(targetId);
     return tab;
@@ -771,6 +786,7 @@ export class BrowserManager {
     return new BrowserManager(this.options, this.shared, {
       id: `lane-${this.shared.nextLane++}`,
       label,
+      background: this.backgroundChoice,
     });
   }
 
@@ -834,6 +850,7 @@ export class BrowserManager {
       ...(endpoint?.pid ? { pid: endpoint.pid } : {}),
       ...(this.shared.product ?? {}),
       headless: this.options.headless,
+      background: this.background,
       tabs: this.tabs().length,
       ...(active ? { activeTab: active } : {}),
     };

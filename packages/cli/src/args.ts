@@ -347,6 +347,8 @@ Browser agent (mu browser, or --profile browser)
     /browser         browser status, active tab and consequential actions taken
     /tabs            list the browser's open tabs
     /signin [url]    open a site in the browser window so you can sign in yourself
+    /background [on|off]
+                     work in background tabs, or show the work with a window per sub-task
 
 Options for both agents:
   -p, --print <prompt>       headless one-shot mode; prints the final answer

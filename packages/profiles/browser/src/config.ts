@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { updateFile } from "@mu-agent/agent/internal";
 import { z } from "zod";
 import type { BrowserLauncher } from "./browser/connect.ts";
 import type { Size } from "./browser/launch.ts";
@@ -108,6 +109,22 @@ export function readBrowserConfig(
     return {};
   }
   return result.data;
+}
+
+export async function saveBackground(home: string, background: boolean): Promise<void> {
+  const path = join(home, ".mu", "config.json");
+  await updateFile(
+    path,
+    (raw) => {
+      const config: unknown = raw === undefined ? {} : JSON.parse(raw);
+      const { browser = {} } = config as { browser?: unknown };
+      for (const value of [config, browser])
+        if (!value || typeof value !== "object" || Array.isArray(value))
+          throw new Error(`Invalid user config at ${path}`);
+      return `${JSON.stringify({ ...(config as object), browser: { ...(browser as object), background } }, null, 2)}\n`;
+    },
+    { mode: 0o600 },
+  );
 }
 
 function defined<T extends object>(value: T): Partial<T> {
