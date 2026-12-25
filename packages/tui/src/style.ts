@@ -42,7 +42,8 @@ export type SyntaxRole =
   | "variable"
   | "string"
   | "number"
-  | "type";
+  | "type"
+  | "property";
 
 export interface Palette {
   // The identity colour. Headings alias it rather than having a hue of their own.
@@ -60,10 +61,8 @@ export interface Palette {
   // The spinner rises from near the background through the accent toward the foreground.
   eaterFade: RGB;
   eaterPeak: RGB;
-  // Hues are spread so no two roles land within 20° of each other, and so none
-  // collides with the roles a fenced block shares its message with (link, heading,
-  // fence label). Comment and variable are deliberately desaturated: one has to
-  // recede, and the other is on nearly every token.
+  // Hues are spread so no two roles read alike. Comment and variable are deliberately
+  // desaturated: one has to recede, and the other is on nearly every token.
   syntax: Record<SyntaxRole, Color>;
 }
 
@@ -76,13 +75,14 @@ const DARK_PALETTE: Palette = {
   eaterFade: [22, 48, 45],
   eaterPeak: [207, 250, 244],
   syntax: {
-    comment: { rgb: [133, 139, 153], ansi256: 245 },
-    keyword: { rgb: [216, 164, 234], ansi256: 182 },
-    function: { rgb: [216, 227, 160], ansi256: 187 },
-    variable: { rgb: [201, 209, 217], ansi256: 252 },
-    string: { rgb: [167, 221, 157], ansi256: 151 },
-    number: { rgb: [232, 187, 156], ansi256: 181 },
-    type: { rgb: [148, 224, 224], ansi256: 116 },
+    comment: { rgb: [161, 171, 192], ansi256: 248 },
+    keyword: { rgb: [192, 153, 255], ansi256: 141 },
+    function: { rgb: [117, 181, 255], ansi256: 75 },
+    variable: { rgb: [211, 217, 226], ansi256: 253 },
+    string: { rgb: [154, 219, 139], ansi256: 114 },
+    number: { rgb: [255, 159, 107], ansi256: 209 },
+    type: { rgb: [242, 205, 126], ansi256: 222 },
+    property: { rgb: [115, 211, 216], ansi256: 80 },
   },
 };
 
@@ -99,12 +99,13 @@ const LIGHT_PALETTE: Palette = {
   eaterPeak: [4, 47, 46],
   syntax: {
     comment: { rgb: [94, 102, 112], ansi256: 242 },
-    keyword: { rgb: [130, 80, 223], ansi256: 97 },
-    function: { rgb: [107, 107, 0], ansi256: 58 },
+    keyword: { rgb: [128, 56, 220], ansi256: 92 },
+    function: { rgb: [27, 95, 208], ansi256: 26 },
     variable: { rgb: [36, 41, 47], ansi256: 235 },
-    string: { rgb: [17, 99, 41], ansi256: 22 },
-    number: { rgb: [149, 56, 0], ansi256: 94 },
-    type: { rgb: [14, 116, 144], ansi256: 24 },
+    string: { rgb: [27, 112, 50], ansi256: 22 },
+    number: { rgb: [184, 64, 10], ansi256: 94 },
+    type: { rgb: [133, 96, 10], ansi256: 58 },
+    property: { rgb: [11, 111, 128], ansi256: 24 },
   },
 };
 
@@ -113,10 +114,11 @@ const LIGHT_PALETTE: Palette = {
 const SYNTAX_16: Partial<Record<SyntaxRole, number>> = {
   comment: 2,
   keyword: 95,
-  function: 93,
+  function: 94,
   string: 92,
   number: 91,
-  type: 96,
+  type: 93,
+  property: 96,
 };
 
 // A colour an application adds to `Style` (declare it on the `Style` interface too).

@@ -26,6 +26,7 @@ Press `Ctrl+P` to open the command menu while keeping your draft. In an empty co
 | `/skills` | List skills and turn each one on, to manual or off. |
 | `/mcp` | List MCP servers. `/mcp approve`, `enable`, `disable` and `reconnect` take a server name. |
 | `/keybindings` | List every key binding. |
+| `/reload-extensions` | [Reload extensions](extensions.md#reload-extensions) and reopen the current session in the same terminal. |
 
 ## Coding agent
 
@@ -33,7 +34,7 @@ Press `Ctrl+P` to open the command menu while keeping your draft. In an empty co
 |---|---|
 | `/undo [n]` | Revert the last `n` prompts: files and conversation together. |
 | `/redo` | Re-apply the most recent undo. |
-| `/diff` | Show everything this session changed in the workspace. |
+| `/diff` | Show everything this session changed in the workspace. In fullscreen, you can also [send Mu messages about the changes](checkpoints.md#send-mu-a-message-about-a-change). |
 | `/track [path]` | Include an ignored or large file or folder in checkpoints, or list the paths you added. |
 | `/untrack <path>` | Stop including a path added with `/track`. |
 | `/instructions [reload]` | Show the loaded instruction files, or reload them. |

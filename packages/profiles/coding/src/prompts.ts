@@ -31,7 +31,7 @@ const GPT_ADDENDUM = `
 Be explicit and literal in your tool use. State briefly what you are about to do before a batch of tool calls, then do it. Do not ask for confirmation for steps that follow directly from the request.`;
 
 const GEMINI_ADDENDUM = `
-Prefer a small number of well-chosen tool calls over many exploratory ones. When editing, reproduce the exact surrounding text in oldString so the match is unambiguous.`;
+Prefer a small number of well-chosen tool calls over many exploratory ones. When using edit, reproduce the exact surrounding text in oldString so the match is unambiguous.`;
 
 export const CODING_SIDE_BOUNDARY = `This is a read-only coding side conversation for answering questions about the session, the project and what the main agent is doing. You can read files, list directories, run read-only shell commands and read background task output; anything else is denied. When an answer needs a command that changes state or runs a build or tests, say so instead of attempting it.`;
 

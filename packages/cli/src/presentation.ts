@@ -1,4 +1,4 @@
-import { editPreviewProbe } from "@mu/profile-coding";
+import { commandReads, editPreviewProbe } from "@mu/profile-coding";
 import {
   browserRenderers,
   codingRenderers,
@@ -46,6 +46,7 @@ export function createRendererRegistry(
   registry.registerAll(mcpRenderers);
   if (profile?.name === "coding") {
     registry.registerAll(codingRenderers);
+    registry.setCommandReader(commandReads);
     if (root) registry.setFileProbe(editPreviewProbe(root));
   }
   if (profile?.name === "browser") registry.registerAll(browserRenderers);

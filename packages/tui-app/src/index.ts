@@ -87,6 +87,7 @@ export {
   SelectList,
   Spinner,
 } from "./components.ts";
+export type { ReviewScope, ReviewSource } from "./diff-review.ts";
 export {
   type CopyResult,
   FullscreenSurface,

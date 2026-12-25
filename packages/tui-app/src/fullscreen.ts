@@ -3,6 +3,7 @@
 // state machine and key binding; this view lays the parts out (conversation pane,
 // composer box, status line, floating menus and windows) and adds the mouse.
 
+import type { CheckpointDiffFile } from "@mu-agent/core";
 import {
   BLOCK_CURSOR_ON,
   type CellStyle,
@@ -37,6 +38,7 @@ import {
 } from "@mu-agent/tui";
 import type { App, FullscreenFrame } from "./app.ts";
 import { APPROVAL_OPTIONS } from "./components.ts";
+import { DiffReview, type ReviewSource } from "./diff-review.ts";
 import { IMAGE_CELL, KittyImages, kittyPlaceholdersSupported, setInlineImages } from "./images.ts";
 import {
   type ColorDepth,
@@ -374,6 +376,7 @@ export class FullscreenSurface {
   private versions = new WeakMap<readonly string[], number>();
   private nextVersion = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private finished = false;
   private started = false;
   private state: FullscreenFrame | undefined;
   private paneRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
@@ -399,8 +402,12 @@ export class FullscreenSurface {
         scroll: number;
       }
     | undefined;
+  // The /diff window; hidden, it keeps the messages not sent yet and its place.
+  private review: DiffReview | undefined;
   private sideMax = 0;
   // What a drag is selecting: the pane, rows a float draws, or a composer's draft.
+  // The row a click just opened or closed, kept in view once its new rows are laid out.
+  private clicked: { id: string; row: number } | undefined;
   private dragging: "pane" | RowsSelection | DraftDrag | undefined;
   // The composers on screen, how far each has scrolled and what the caret was at then.
   private drafts: Draft[] = [];
@@ -543,6 +550,7 @@ export class FullscreenSurface {
   // Leaves the alternate screen; `after` (the resume hint) lands on the main screen.
   finish(after = ""): void {
     this.cancel();
+    this.finished = true;
     this.settleWelcome();
     if (this.images) {
       if (this.started) this.terminal.write(this.images.release());
@@ -572,6 +580,8 @@ export class FullscreenSurface {
     const height = this.terminal.rows;
     // The pane leaves the last column to the scrollbar.
     app.setSize(Math.max(20, width - 1), height);
+    // A notice's timer can fire after the exit; painting would take the terminal back.
+    if (this.finished) return;
     if (!this.started) {
       this.started = true;
       this.screen.start();
@@ -579,7 +589,13 @@ export class FullscreenSurface {
     const kind = app.openWindowKind;
     const windowWidth = Math.max(30, Math.floor(width * (kind === "shell" ? 0.8 : 0.86)) - 4);
     const windowHeight = Math.max(8, Math.floor(height * (kind === "shell" ? 0.75 : 0.85)) - 2);
+    const composerWidth = app.activeConversation === "side" ? this.sideWidth(width) : width;
+    // Folding takes rows from above the answer: only while the reader follows the newest
+    // one, and never from under a selection or a search.
+    if (this.view.atBottom && !this.view.selection && !this.dragging && !this.find)
+      app.foldFinishedTurns();
     const state = app.fullscreenFrame({
+      composerWidth: Math.max(6, composerWidth - 6),
       floatWidth: Math.max(30, Math.min(width - 8, 96)),
       windowWidth: kind ? windowWidth : Math.max(30, Math.floor(width * 0.75) - 4),
       windowHeight: kind ? windowHeight : Math.max(8, height - 8),
@@ -670,8 +686,10 @@ export class FullscreenSurface {
     if (s.prompt) this.drawPrompt(f, s.prompt);
     if (s.tasks) this.drawTasks(f, s.tasks.rows);
     if (s.window) this.drawWindow(f, s.window);
+    if (this.review?.visible) this.review.draw(f, { x: 0, y: 0, width, height: height - 1 });
     if (this.info) this.drawInfo(f, this.info);
     if (s.approval) this.drawApproval(f, s.approval.rows);
+    this.drawJump(f, s);
     this.drawBadge(f);
   }
 
@@ -713,6 +731,8 @@ export class FullscreenSurface {
       this.view.replaceTail(from, items);
     }
     if (this.find?.steps.length) this.findStep();
+    if (this.clicked) this.view.reveal(this.clicked.id, this.clicked.row);
+    this.clicked = undefined;
     const before = this.view.paintedRows;
     const beforeTop = this.view.paintedTop;
     const sameRect = sameRect_(this.lastPaneRect, this.paneRect);
@@ -882,6 +902,8 @@ export class FullscreenSurface {
       this.resetFind();
     } else if (k.ctrl && k.name === "f") {
       this.closeFind();
+    } else if (k.ctrl && k.name === "end") {
+      return this.toLatest();
     }
     this.requestRender();
     return true;
@@ -1139,6 +1161,10 @@ export class FullscreenSurface {
       const text = ` ${truncateToWidth(labels.bottomLeft, room)} `;
       this.ansi(b, r.x + 2, bottom, text);
     }
+  }
+
+  private sideWidth(width: number): number {
+    return Math.min(width, Math.max(40, Math.floor(width * 0.75)));
   }
 
   private drawComposer(f: Frame, s: FullscreenFrame, r: Rect, active: boolean): void {
@@ -1935,11 +1961,11 @@ export class FullscreenSurface {
     const side = s.side;
     if (!side) return;
     const width = this.paneRect.width + 1;
-    const w = Math.max(40, Math.floor(width * 0.75));
+    const w = this.sideWidth(width);
     const rect = {
       x: Math.max(0, width - w - 1),
       y: 0,
-      width: Math.min(w, width),
+      width: w,
       height: Math.max(10, f.buffer.height - 1),
     };
     f.float({
@@ -1991,6 +2017,59 @@ export class FullscreenSurface {
         f.region(r, "side");
       },
     });
+  }
+
+  openReview(
+    source: ReviewSource,
+    files: readonly CheckpointDiffFile[],
+    lastTurnFiles?: readonly CheckpointDiffFile[],
+  ): void {
+    const send = (text: string) => {
+      const sent = source.send(text);
+      // The message and what mu does about it are at the end.
+      if (sent) this.view.scrollToBottom();
+      return sent;
+    };
+    if (this.review?.session !== source.session)
+      this.review = new DiffReview(
+        { ...source, send },
+        {
+          theme: () => this.theme,
+          style: (style) => this.screen.style(style),
+          ansi: (b, x, y, line, base) => this.ansi(b, x, y, line, base),
+          frame: (b, r, style, labels) => this.frame(b, r, style, labels),
+          draft: (editor, rows, top, rect) => {
+            const draft = { editor, rows, top, rect, hidden: 0 };
+            this.drafts.push(draft);
+          },
+          copy: (text) => this.copyText(text),
+          render: () => this.requestRender(),
+        },
+      );
+    // A word about messages not sent is answered by the window itself.
+    this.notice = undefined;
+    this.review.open(files, lastTurnFiles);
+  }
+
+  // The session's changes were read again; an open /diff window shows them.
+  refreshReview(files: readonly CheckpointDiffFile[]): void {
+    this.review?.refresh(files);
+  }
+
+  private closeReview(): void {
+    const review = this.review;
+    if (!review || review.visible) return;
+    if (review.unsent > 0)
+      this.flash(
+        `${review.unsent} message${review.unsent === 1 ? "" : "s"} not sent · /diff`,
+        4_000,
+      );
+  }
+
+  private flash(text: string, ms: number): void {
+    this.notice = { text, until: Date.now() + ms };
+    setTimeout(() => this.requestRender(), ms + 50);
+    this.requestRender();
   }
 
   // A read-only float of rows (for /context); esc closes it, `onKey` may act on a key.
@@ -2095,16 +2174,39 @@ export class FullscreenSurface {
     });
   }
 
-  private drawBadge(f: Frame): void {
-    const notice = this.notice && this.notice.until > Date.now() ? this.notice.text : undefined;
-    const s = this.state;
+  // The way back to the latest output, on screen while the conversation is scrolled up.
+  private drawJump(f: Frame, s: FullscreenFrame): void {
     // Measuring more history or rewrapping old text is not new output.
-    const items = s?.transcript.ids.length ?? 0;
-    const live = s?.live.length ?? 0;
-    if (s?.welcome || this.view.atBottom) this.leftAt = undefined;
-    else this.leftAt ??= { items, live };
-    const fresh = this.leftAt && (items > this.leftAt.items || live > this.leftAt.live);
-    const text = notice ?? (fresh ? "new output ↓ · ctrl+end" : undefined);
+    const items = s.transcript.ids.length;
+    const live = s.live.length;
+    if (s.welcome || this.view.atBottom) {
+      this.leftAt = undefined;
+      return;
+    }
+    this.leftAt ??= { items, live };
+    const covered = s.side || s.menu || s.prompt || s.tasks || s.window || s.approval || this.info;
+    if (covered || this.review?.visible || this.paneRect.height < 2) return;
+    const fresh = items > this.leftAt.items || live > this.leftAt.live;
+    const label = ` ${fresh ? "new output" : "jump to latest"} ↓ · ctrl+end `;
+    const width = Math.min(stringWidth(label), this.paneRect.width);
+    const rect = {
+      x: Math.floor((this.paneRect.width - width) / 2),
+      y: this.paneRect.height - 1,
+      width,
+      height: 1,
+    };
+    f.float({
+      rect,
+      z: 0,
+      paint: (b, r) => {
+        f.region(r, "latest");
+        b.text(r.x, r.y, label, this.screen.style(this.theme.badge));
+      },
+    });
+  }
+
+  private drawBadge(f: Frame): void {
+    const text = this.notice && this.notice.until > Date.now() ? this.notice.text : undefined;
     if (!text || this.paneRect.height < 2) return;
     const badge = ` ${text} `;
     const w = stringWidth(badge);
@@ -2141,6 +2243,10 @@ export class FullscreenSurface {
     if (event.type === "scroll")
       return this.wheel(event.direction, event.column - 1, event.row - 1);
     if (event.type === "mouse") return this.mouse(event);
+    if (event.type === "paste" && this.review?.visible && !s?.approval) {
+      this.review.paste(event.text);
+      return true;
+    }
     if (event.type !== "key") return false;
     const k = event.key;
     if (this.openedAt !== undefined) {
@@ -2167,6 +2273,13 @@ export class FullscreenSurface {
         info.scroll += k.name === "down" ? 1 : 10;
       else if (info.onKey?.(k.text ?? k.name)) this.info = undefined;
       this.requestRender();
+      return true;
+    }
+    const review = this.review;
+    if (review?.visible && !s?.approval) {
+      if (this.draftKey(k)) return true;
+      review.key(k);
+      this.closeReview();
       return true;
     }
     if (this.find && !s?.approval && !s?.prompt) return this.findKey(k);
@@ -2200,11 +2313,7 @@ export class FullscreenSurface {
     }
     if (k.name === "pageup" && composing) return this.scrollPane(-(this.paneRect.height - 2));
     if (k.name === "pagedown" && composing) return this.scrollPane(this.paneRect.height - 2);
-    if (k.ctrl && k.name === "end" && composing) {
-      this.view.scrollToBottom();
-      this.requestRender();
-      return true;
-    }
+    if (k.ctrl && k.name === "end" && composing) return this.toLatest();
     if (k.ctrl && k.name === "home" && composing) {
       this.view.scrollToTop();
       this.requestRender();
@@ -2263,6 +2372,12 @@ export class FullscreenSurface {
     return true;
   }
 
+  private toLatest(): boolean {
+    this.view.scrollToBottom();
+    this.requestRender();
+    return true;
+  }
+
   private key(name: string): void {
     this.app().handleInput({ type: "key", key: { name, ctrl: false, alt: false, shift: false } });
   }
@@ -2273,6 +2388,10 @@ export class FullscreenSurface {
       const step = wheelRows(this.paneRect.height);
       this.info.scroll = Math.max(0, this.info.scroll + (direction === "up" ? -step : step));
       this.requestRender();
+      return true;
+    }
+    if (this.review?.visible && !s?.approval) {
+      this.review.wheel(direction, x, y, wheelRows(this.paneRect.height));
       return true;
     }
     const inMenu = this.menuRect && contains(this.menuRect, x, y);
@@ -2326,6 +2445,17 @@ export class FullscreenSurface {
         this.closeInfo();
         this.requestRender();
         return true;
+      }
+      if (hit === "review") {
+        const draft = this.draftAt(x, y);
+        if (draft) this.pressDraft(draft, x, y, count);
+        else this.review?.mouse(event, x, y);
+        return true;
+      }
+      if (hit === "latest") {
+        // A second press here is on the conversation now, not a double-click.
+        this.pressedAt = undefined;
+        return this.toLatest();
       }
       if ((event.ctrl || event.alt) && this.openLinkAt(hit, x, y)) return true;
       const session = hit
@@ -2408,6 +2538,10 @@ export class FullscreenSurface {
       this.dragDraft(drag, x, y, event.action === "release");
       return true;
     }
+    if (this.review?.visible && !this.dragging && !s?.approval) {
+      this.review.mouse(event, x, y);
+      return true;
+    }
     const rows = this.dragging instanceof RowsSelection ? this.dragging : undefined;
     if (rows?.selection && (event.action === "drag" || event.action === "release")) {
       const point = rows.pointAt(x, y);
@@ -2439,7 +2573,7 @@ export class FullscreenSurface {
         const index = s?.transcript.ids.indexOf(sel.anchor.id) ?? -1;
         if (index >= 0 && app.toggleItemAt(index, sel.anchor.row, "main")) {
           this.find?.restores.delete(index);
-          this.view.reveal(sel.anchor.id);
+          this.clicked = { id: sel.anchor.id, row: sel.anchor.row };
         }
       } else this.copySelection();
       this.requestRender();
@@ -2662,7 +2796,8 @@ export class FullscreenSurface {
 
   // Selection keys in the composer that takes typing. True when one was handled.
   private draftKey(k: Key): boolean {
-    const editor = this.app().draftEditor;
+    const review = this.review;
+    const editor = review?.visible ? review.draft : this.app().draftEditor;
     if (!editor || editor.isEmpty || !this.drafts.some((d) => d.editor === editor)) return false;
     if (k.shift) {
       const name = k.name;

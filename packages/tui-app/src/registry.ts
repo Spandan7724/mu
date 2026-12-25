@@ -25,6 +25,7 @@ import {
   toolOutputCell,
 } from "./cells.ts";
 import { subagentCheckRenderers, taskCheckRenderers } from "./check-renderers.ts";
+import { describeWork, diffLineCounts, type StepWork } from "./step-work.ts";
 import {
   type ColorDepth,
   GLYPHS,
@@ -61,8 +62,13 @@ export interface ToolRenderInfo {
   task?: { command: string; startedAt?: number; exitShown?: true };
 }
 
-// The coding classes plus whatever a profile declares; the TUI only compares them.
-export type ActivityKind = "explore" | "edit" | "command" | (string & {});
+// Calls of the "step" kind between two agent messages are one row, whatever each did.
+// A profile may declare other kinds; the TUI only compares them.
+export type ActivityKind = "step" | (string & {});
+
+// The files a shell command reads and whether it searches; undefined when it is
+// neither, and counts as a command.
+export type CommandReader = (command: string) => { files: string[]; search: boolean } | undefined;
 
 export interface ToolRendererFn {
   (info: ToolRenderInfo, ctx: RenderContext, registry?: RendererRegistry): string[];
@@ -83,12 +89,13 @@ export interface ToolRendererFn {
   // Thinking-only turns between calls do not close this renderer's groups; the
   // thinking moves inside the group, shown when it is expanded.
   groupsAcrossThinking?: boolean;
-  // Housekeeping rows: the group summary stays dim instead of bold.
-  quiet?: boolean;
+  // What this call adds to the summary of its step, and of its finished turn.
+  work?: (info: ToolRenderInfo, registry: RendererRegistry) => StepWork[];
   // A finished call whose row would only repeat another row commits nothing.
   omitted?: (info: ToolRenderInfo) => boolean;
   // The collapsed header for a group of this renderer's calls, in at most
-  // `width` columns. Without it the coding classes are summarised.
+  // `width` columns. Used when every call in the group has one; otherwise the
+  // group reads as the work its calls declare.
   summarizeActivity?: (
     infos: readonly ToolRenderInfo[],
     depth: ColorDepth,
@@ -235,7 +242,7 @@ const EXTENSION_LANGUAGES: Record<string, string> = {
   zsh: "bash",
 };
 
-function languageForPath(path: string): string | undefined {
+export function languageForPath(path: string): string | undefined {
   const name = path.split(/[\\/]/).at(-1)?.toLowerCase() ?? "";
   if (name === "dockerfile") return "dockerfile";
   if (name === "makefile") return "makefile";
@@ -632,21 +639,6 @@ function liveFileRow(
   return [fitted + suffix];
 }
 
-// Calls naming the same path are one file; a call with no path is its own.
-function distinctPaths(paths: readonly string[]): number {
-  return new Set(paths.map((path, index) => path || `\u0000${index}`)).size;
-}
-
-// `≈` marks counts that cover one changed region rather than a minimal line diff.
-export function diffLineCounts(
-  diff: { added: number; removed: number; approximate?: boolean | undefined },
-  depth: ColorDepth,
-): string {
-  const added = styleText(`+${diff.added}`, { green: true }, depth);
-  const removed = styleText(`−${diff.removed}`, { red: true }, depth);
-  return `${diff.approximate ? styleText("≈ ", { dim: true }, depth) : ""}${added} ${removed}`;
-}
-
 interface CommandChange extends CheckpointDiffFile {
   hunksOmitted?: boolean;
 }
@@ -658,11 +650,33 @@ function commandChanges(info: ToolRenderInfo): CommandChange[] {
   return Array.isArray(files) ? (files as CommandChange[]) : [];
 }
 
+function resultDiff(info: ToolRenderInfo): CheckpointDiffFile | undefined {
+  return (info.result?.details as { diff?: CheckpointDiffFile } | undefined)?.diff;
+}
+
+// Without a command reader, only a plain ripgrep call is known to be a search.
+const searchOnly: CommandReader = (command) =>
+  /^(?:rg|ripgrep)(?:\s|$)/.test(command) ? { files: [], search: true } : undefined;
+
 function changeTotals(files: readonly CommandChange[]): { added: number; removed: number } {
   return {
     added: files.reduce((sum, file) => sum + file.added, 0),
     removed: files.reduce((sum, file) => sum + file.removed, 0),
   };
+}
+
+function editSummary(
+  files: number,
+  diffs: readonly CheckpointDiffFile[],
+  failed: number,
+  depth: ColorDepth,
+): string {
+  const failure = styleText(`${failed} failed`, { red: true }, depth);
+  const counts = diffLineCounts(
+    { ...changeTotals(diffs), approximate: diffs.some((diff) => diff.approximate) },
+    depth,
+  );
+  return `Edited ${fileCount(files)} ${counts}${failed > 0 ? `, ${failure}` : ""}`;
 }
 
 function fileCount(count: number): string {
@@ -1057,7 +1071,6 @@ function boundedSubagentRows(lines: string[], ctx: RenderContext): string[] {
 
 function renderSubagentTool(
   call: SubagentToolCall,
-  activityKind: ActivityKind | undefined,
   contentIndent: string,
   contentWidth: number,
   ctx: RenderContext,
@@ -1070,12 +1083,8 @@ function renderSubagentTool(
   const [header] = registry.render({ ...call.info, expanded: false }, nestedContext);
   if (!header) return [];
   let rendered = header;
-  if (activityKind === "edit") {
-    const diff = (call.info.result?.details as { diff?: CheckpointDiffFile } | undefined)?.diff;
-    if (diff) {
-      rendered += ` ${diffLineCounts(diff, ctx.depth)}`;
-    }
-  }
+  const diff = resultDiff(call.info);
+  if (diff) rendered += ` ${diffLineCounts(diff, ctx.depth)}`;
   const body = rendered.startsWith(MARGIN) ? rendered.slice(MARGIN.length) : rendered;
   return wrapLine(body, contentWidth, "  ").map((line) => `${contentIndent}${line}`);
 }
@@ -1102,7 +1111,6 @@ function renderSubagentActivity(
       lines.push(
         `${contentIndent}${styleText(
           registry.activitySummary(
-            group.kind,
             group.calls.map((call) => call.info),
             ctx.depth,
             Math.max(1, contentWidth),
@@ -1113,9 +1121,7 @@ function renderSubagentActivity(
       );
     }
     for (const call of group.calls) {
-      lines.push(
-        ...renderSubagentTool(call, group.kind, contentIndent, contentWidth, ctx, registry),
-      );
+      lines.push(...renderSubagentTool(call, contentIndent, contentWidth, ctx, registry));
     }
     return lines;
   });
@@ -1289,6 +1295,7 @@ function makeSubagentRenderer(kind: RenderedSubagentKind): ToolRendererFn {
   };
   renderer.ownsExpansion = true;
   renderer.supportsLiveExpansion = true;
+  renderer.work = () => [{ did: "ran", what: "subagent" }];
   return renderer;
 }
 
@@ -1312,12 +1319,20 @@ const webSearchRenderer: ToolRendererFn = (info, ctx) => {
   );
   return [MARGIN + INDENT + styleText(text, { dim: true }, ctx.depth)];
 };
-webSearchRenderer.activityKind = "explore";
+webSearchRenderer.activityKind = "step";
 webSearchRenderer.groupsAcrossThinking = true;
+webSearchRenderer.work = () => [
+  { did: "explored", alone: "made", what: "web search", plural: "web searches" },
+];
 
 export class RendererRegistry {
   private renderers = new Map<string, ToolRendererFn>([[WEB_SEARCH_TOOL, webSearchRenderer]]);
   fileProbe: FileProbe | undefined;
+  commandReader: CommandReader | undefined;
+
+  setCommandReader(reader: CommandReader | undefined): void {
+    this.commandReader = reader;
+  }
 
   setFileProbe(probe: FileProbe | undefined): void {
     this.fileProbe = probe;
@@ -1408,8 +1423,20 @@ export class RendererRegistry {
     }
   }
 
-  quiet(info: ToolRenderInfo): boolean {
-    return this.renderers.get(info.toolName)?.quiet === true;
+  private workOf = new WeakMap<ToolRenderInfo, StepWork[]>();
+
+  work(infos: readonly ToolRenderInfo[]): StepWork[] {
+    return infos.flatMap((info) => {
+      const known = this.workOf.get(info);
+      if (known) return known;
+      let work: StepWork[] = [];
+      try {
+        work = this.renderers.get(info.toolName)?.work?.(info, this) ?? [];
+      } catch {}
+      // A step counts all its calls again for each one that joins it.
+      if (info.result) this.workOf.set(info, work);
+      return work;
+    });
   }
 
   omitted(info: ToolRenderInfo): boolean {
@@ -1424,63 +1451,17 @@ export class RendererRegistry {
     return this.renderers.get(info.toolName)?.activityGroup?.(info);
   }
 
-  activitySummary(
-    activityKind: ActivityKind,
-    infos: readonly ToolRenderInfo[],
-    depth: ColorDepth,
-    width?: number,
-  ): string {
-    const summarize = infos[0] && this.renderers.get(infos[0].toolName)?.summarizeActivity;
-    if (summarize) return summarize(infos, depth, width);
-    if (activityKind === "explore") {
-      const searches = infos.filter((info) => info.toolName === "bash").length;
-      const web = infos.filter((info) => info.toolName === WEB_SEARCH_TOOL).length;
-      const files = distinctPaths(
-        infos
-          .filter((info) => info.toolName !== "bash" && info.toolName !== WEB_SEARCH_TOOL)
-          .map((info) => stringArg(info.args, "path")),
-      );
-      const parts = [
-        files > 0 ? `${files} file${files === 1 ? "" : "s"}` : "",
-        searches > 0 ? `${searches} search${searches === 1 ? "" : "es"}` : "",
-        web > 0 ? `${web} web search${web === 1 ? "" : "es"}` : "",
-      ].filter(Boolean);
-      return `Explored ${parts.join(", ")}`;
-    }
-    if (activityKind === "command") {
-      const failed = infos.filter((info) => info.result?.isError).length;
-      const failure = failed > 0 ? `, ${styleText(`${failed} failed`, { red: true }, depth)}` : "";
-      // A failed command's changes happened too, so they count.
-      const changes = infos.flatMap(commandChanges);
-      const files = new Set(changes.map((file) => file.path)).size;
-      const changed =
-        files > 0
-          ? `, changed ${fileCount(files)} ${diffLineCounts(changeTotals(changes), depth)}`
-          : "";
-      return `Ran ${infos.length} command${infos.length === 1 ? "" : "s"}${failure}${changed}`;
-    }
-    // A file edited by several calls is one file, and a failed call changed nothing.
-    const done = infos.filter((info) => info.result && !info.result.isError);
+  activitySummary(infos: readonly ToolRenderInfo[], depth: ColorDepth, width?: number): string {
+    const summarizers = infos.map((info) => this.renderers.get(info.toolName)?.summarizeActivity);
+    if (summarizers[0] && summarizers.every(Boolean)) return summarizers[0](infos, depth, width);
+    const did = describeWork(this.work(infos), depth);
     const failed = infos.filter((info) => info.result?.isError).length;
-    const diffs = done.map(
-      (info) => (info.result?.details as { diff?: CheckpointDiffFile } | undefined)?.diff,
-    );
-    const files = distinctPaths(
-      done.map((info, index) => diffs[index]?.path ?? stringArg(info.args, "path")),
-    );
-    const failure = styleText(`${failed} failed`, { red: true }, depth);
-    if (files === 0 && failed > 0) {
-      return styleText(`${failed} edit${failed === 1 ? "" : "s"} failed`, { red: true }, depth);
-    }
-    const counts = diffLineCounts(
-      {
-        added: diffs.reduce((sum, diff) => sum + (diff?.added ?? 0), 0),
-        removed: diffs.reduce((sum, diff) => sum + (diff?.removed ?? 0), 0),
-        approximate: diffs.some((diff) => diff?.approximate),
-      },
-      depth,
-    );
-    return `Edited ${files} file${files === 1 ? "" : "s"}${failed > 0 ? `, ${failure}` : ""} ${counts}`;
+    const failure = did ? `${failed} failed` : `${failed} call${failed === 1 ? "" : "s"} failed`;
+    const summary = [did, failed > 0 ? styleText(failure, { red: true }, depth) : ""]
+      .filter(Boolean)
+      .join(", ");
+    const text = summary || `${infos.length} calls`;
+    return truncateToWidth(text.charAt(0).toUpperCase() + text.slice(1), width ?? 80);
   }
 
   render(info: ToolRenderInfo, ctx: RenderContext): string[] {
@@ -1681,9 +1662,15 @@ export const codingRenderers: Record<string, ToolRendererFn> = {
     const [firstLine = "", ...moreLines] = command?.split("\n") ?? [];
     const shownCommand = info.expanded || moreLines.length === 0 ? command : `${firstLine} …`;
     const changes = commandChanges(info);
+    const rows: string[] = [];
+    if (!userShell && changes.length > 0) {
+      const summary = editSummary(changes.length, changes, info.result?.isError ? 1 : 0, ctx.depth);
+      rows.push(`${MARGIN}${INDENT}${styleText(summary, { bold: true }, ctx.depth)}`);
+      if (!info.expanded) return rows;
+    }
     // The counts are reserved before the command is fitted, so they never wrap.
     const changed =
-      changes.length > 0
+      userShell && changes.length > 0
         ? `${styleText(` ${GLYPHS.separator} `, { dim: true }, ctx.depth)}${fileCount(changes.length)} ${diffLineCounts(changeTotals(changes), ctx.depth)}`
         : "";
     const shown = withoutModelNotes(info);
@@ -1704,6 +1691,7 @@ export const codingRenderers: Record<string, ToolRendererFn> = {
       changed ? { ...ctx, width: ctx.width - stringWidth(stripAnsi(changed)) } : ctx,
     );
     return [
+      ...rows,
       header + changed,
       ...cell,
       ...(info.expanded && info.result
@@ -1727,34 +1715,59 @@ export const codingRenderers: Record<string, ToolRendererFn> = {
   ],
 };
 
-for (const name of ["read", "ls"]) {
-  const renderer = codingRenderers[name];
-  if (renderer) {
-    renderer.activityKind = "explore";
-    if (name === "read") renderer.ownsExpansion = true;
-  }
+const { read, ls, write, edit, bash } = codingRenderers;
+if (read) {
+  read.ownsExpansion = true;
+  read.work = (info) => [{ did: "explored", what: "file", names: [stringArg(info.args, "path")] }];
 }
-for (const name of ["write", "edit"]) {
-  const renderer = codingRenderers[name];
-  if (renderer) {
-    renderer.activityKind = "edit";
-    renderer.ownsExpansion = true;
-    renderer.liveBody = name === "write" ? liveWriteBody : liveEditBody;
-  }
+if (ls) {
+  ls.work = (info) => [{ did: "explored", what: "folder", names: [stringArg(info.args, "path")] }];
 }
-const bashRenderer = codingRenderers.bash;
-if (bashRenderer) {
-  bashRenderer.ownsExpansion = true;
-  bashRenderer.activityKind = (info) => {
-    if (booleanArg(info.args, "userShell")) return undefined;
-    const command = firstString(info.args, ["command"])?.trim() ?? "";
-    return /^(?:rg|ripgrep)(?:\s|$)/.test(command) ? "explore" : "command";
+for (const renderer of [write, edit]) {
+  if (!renderer) continue;
+  renderer.ownsExpansion = true;
+  renderer.liveBody = renderer === write ? liveWriteBody : liveEditBody;
+  // A failed edit changed nothing: its arguments are only a proposal.
+  renderer.work = (info) => {
+    if (!info.result || info.result.isError) return [];
+    const diff = resultDiff(info);
+    const names = [diff?.path ?? stringArg(info.args, "path")];
+    return [{ did: "edited", what: "file", names, ...(diff ? { lines: diff } : {}) }];
   };
-  bashRenderer.expandedByDefault = (info) => booleanArg(info.args, "userShell");
 }
-// The thinking between two calls of a group stays inside it (shown when it is open),
-// so a model that thinks before every call still reads as one group.
-for (const name of ["read", "ls", "write", "edit", "bash"]) {
-  const renderer = codingRenderers[name];
-  if (renderer) renderer.groupsAcrossThinking = true;
+if (bash) {
+  bash.ownsExpansion = true;
+  bash.expandedByDefault = (info) => booleanArg(info.args, "userShell");
+  // Work handed to the background is a row of its own, so how it ended is not lost in
+  // the count of the step it happens to end in.
+  bash.activityGroup = (info) => {
+    const details = info.result?.details as { background?: unknown; taskId?: unknown } | undefined;
+    return details?.background === true ? String(details.taskId) : undefined;
+  };
+  bash.work = (info, registry) => {
+    // A failed command can still leave changes.
+    const changes = commandChanges(info);
+    if (changes.length > 0) {
+      const names = changes.map((file) => file.path);
+      const approximate = changes.some((file) => file.approximate);
+      const lines = { ...changeTotals(changes), approximate };
+      return [{ did: "edited", what: "file", names, lines }];
+    }
+    const command = firstString(info.args, ["command"])?.trim() ?? "";
+    const reads = (registry.commandReader ?? searchOnly)(command);
+    if (!reads) return [{ did: "ran", what: "command" }];
+    return [
+      ...(reads.files.length > 0 ? [{ did: "explored", what: "file", names: reads.files }] : []),
+      ...(reads.search
+        ? [{ did: "explored", alone: "made", what: "search", plural: "searches" }]
+        : []),
+    ];
+  };
+}
+// The thinking between two calls of a step stays inside it (shown when it is open),
+// so a model that thinks before every call still reads as one step.
+for (const renderer of [read, ls, write, edit, bash]) {
+  if (!renderer) continue;
+  renderer.activityKind = (info) => (booleanArg(info.args, "userShell") ? undefined : "step");
+  renderer.groupsAcrossThinking = true;
 }

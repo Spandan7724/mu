@@ -452,6 +452,7 @@ export { resolveRipgrepExecutable } from "./ripgrep.ts";
 export { shellCommand, terminateProcessTree, windowsTaskkillCommand } from "./shell.ts";
 export {
   classifyShellCommand,
+  commandReads,
   isInspectionShellCommand,
   parseInspectionCommands,
   type ShellCommandClassification,

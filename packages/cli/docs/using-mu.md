@@ -8,7 +8,9 @@ The composer stays in place while you scroll the conversation. Mu uses the termi
 
 The welcome screen lists the last three sessions used in this folder. Press `Tab`, choose one with the arrow keys and press `Enter` to resume it, or click it. Any key finishes the opening animation. To turn it off, set [`"welcomeAnimation": false`](configuration.md).
 
-Scroll with the wheel or `Page Up`. Your place stays fixed as new output arrives. Press `Ctrl+End` to follow it again. Click a group to list its calls, then click a call to see its output. `Ctrl+O` opens or closes all calls and thinking blocks.
+Scroll with the wheel or `Page Up`. Your place stays fixed as new output arrives. To follow it again, press `Ctrl+End` or click **jump to latest** at the bottom of the conversation. Click a row of tool calls to list them, then click a call to see its output. `Ctrl+O` opens or closes everything.
+
+When Mu finishes, the steps of that turn fold into one row above the answer, such as `worked for 6m 52s · edited 3 files +61 −12, ran 9 commands`. Click it to see the steps. If you've scrolled up, or opened something in the turn, Mu leaves the steps where they are. To always keep them on screen, set [`"foldTurns": false`](configuration.md).
 
 Press `Ctrl+F` and type a search term. Press `Enter` to reveal matches inside closed calls. When you change the query or press `Esc`, Mu closes calls it opened for the search. Calls you opened or closed yourself stay as you left them.
 
@@ -53,9 +55,9 @@ A message sent into a running task adjusts the task. It doesn't cancel tool call
 
 ## Review what Mu did
 
-Tool calls appear as one-line summaries, such as the file an edit changed and how many lines it added and removed. With `/show-thinking` on, one row shows the latest sentence while the model thinks.
+The calls Mu makes after a message are one row under it, such as `Edited 2 files +24 −11, ran 3 commands`. A call on its own shows what it did, such as the file it changed and how many lines it added and removed. With `/show-thinking` on, one row shows the latest sentence while the model thinks.
 
-In fullscreen, click a call to see its output, or press `Ctrl+O` to open all of them. In the inline app, press `Ctrl+O` to open review mode. Use the arrow keys to select a row and `Enter` to expand it to the full command output, diff or thinking text. Type `/` in review mode to search the transcript.
+In fullscreen, click a row to open it, or press `Ctrl+O` to open all of them. In the inline app, press `Ctrl+O` to open review mode. Use the arrow keys to select a row and `Enter` to expand it to the full command output, diff or thinking text. Type `/` in review mode to search the transcript.
 
 Press `Alt+T` to collapse everything you expanded.
 

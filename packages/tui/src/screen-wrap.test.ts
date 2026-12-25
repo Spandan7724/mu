@@ -51,6 +51,21 @@ describe("soft-wrap marks", () => {
     ]);
   });
 
+  test("a copy keeps a coloured space the line broke at", () => {
+    setSoftWrapMarks(true);
+    const line = 'load("a fairly long argument", "and another one")';
+    for (const color of ["\u001b[32m", "\u001b[38;2;1;2;3m"])
+      for (let width = 8; width <= 40; width++) {
+        const rows = wrapLine(`${color}${line}\u001b[0m`, width);
+        const scroll = view(rows, width);
+        scroll.selection = {
+          anchor: { id: "a", row: 0, col: 0 },
+          head: { id: "a", row: rows.length - 1, col: width },
+        };
+        expect(scroll.selectedText()).toBe(line);
+      }
+  });
+
   test("a triple click takes the whole wrapped line without its indent", () => {
     setSoftWrapMarks(true);
     const rows = ["  heading", ...wrapLine("    alpha beta gamma delta epsilon", 14, "    ")];

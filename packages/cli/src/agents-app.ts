@@ -946,9 +946,9 @@ export async function runAgentView(
       }
       if (data?.kind === "checkpoint") {
         if (data.action === "undo" && data.prompt !== undefined) {
-          active.app.editor.setText(data.prompt);
+          active.app.restorePrompt(data.prompt);
         } else if (data.action === "redo") {
-          active.app.editor.setText("");
+          active.app.dropRestoredPrompt();
         }
         active.app.appendTranscript(renderCheckpointCommand(data, terminal.columns, depth));
       } else if (data?.kind === "undo-points") {

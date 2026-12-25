@@ -78,6 +78,7 @@ import {
   usageDelta,
 } from "@mu-agent/agent/internal";
 import cliPackage from "../package.json";
+import { currentExecutableCommand } from "./agent-supervisor.ts";
 import { SessionBusyError } from "./agent-view-store.ts";
 import type { ParsedArgs } from "./args.ts";
 import { copyToClipboard, runWithInput } from "./clipboard.ts";
@@ -138,6 +139,7 @@ import { openLink } from "./open-link.ts";
 import { nextPermissionMode } from "./permissions.ts";
 import { createRendererRegistry, profileTagline } from "./presentation.ts";
 import { browserFlags, folderSessionStores } from "./profiles.ts";
+import { reloadArgs } from "./reload.ts";
 import { SessionLeases, type SessionOwnerState, sessionOwnerState } from "./session-lease.ts";
 import {
   allFolderResumeItems,
@@ -199,6 +201,7 @@ const COMMAND_GROUPS: Record<string, string> = {
   folders: "project",
   instructions: "project",
   reload: "project",
+  "reload-extensions": "project",
   browser: "project",
   tabs: "project",
   signin: "project",
@@ -438,6 +441,8 @@ export async function runInteractive(
     return 2;
   }
 
+  const userConfig = await loadUserConfig(undefined, () => {});
+  const fullscreen = resolveTuiMode(args.tuiMode, userConfig) === "fullscreen";
   const leases = new SessionLeases("tui");
   let runtime: Awaited<ReturnType<typeof createCliSessionRuntime>>;
   try {
@@ -449,6 +454,7 @@ export async function runInteractive(
       permissionMode: args.permissionMode,
       allowAll: args.allowAll,
       savedPermissionMode: true,
+      reviewLastTurn: fullscreen,
       noInstructions: args.noInstructions,
       noCheckpoints: args.noCheckpoints,
       addDirs: args.addDirs,
@@ -477,8 +483,6 @@ export async function runInteractive(
   const registry = createRendererRegistry(profile, extensions.renderers, process.cwd());
   const depth = muColorDepth();
   let app: App;
-  const userConfig = await loadUserConfig(undefined, () => {});
-  const fullscreen = resolveTuiMode(args.tuiMode, userConfig) === "fullscreen";
   const remote = Boolean(process.env.SSH_TTY || process.env.SSH_CONNECTION);
   // Fullscreen draws from the app itself, so it ignores the inline frames passed to it.
   const surface = fullscreen
@@ -513,6 +517,7 @@ export async function runInteractive(
   const renderNow = () => (surface ? surface.renderNow() : renderer.renderNow(app.renderFrame()));
   let stopGitBranch = () => {};
   let exiting = false;
+  let reloadRequested = false;
   let activeRun: Promise<void> | undefined;
   let sideRun: Promise<void> | undefined;
   let sideConversation: SideConversation | undefined;
@@ -555,6 +560,7 @@ export async function runInteractive(
     thinkingLevels: agent.thinkingLevels,
     showThinking: userConfig.showThinking !== false,
     ...(surface ? { fullscreen: true } : {}),
+    foldTurns: userConfig.foldTurns !== false,
     registry,
     callbacks: {
       onSubmit: (text, content) => {
@@ -1112,6 +1118,38 @@ export async function runInteractive(
     },
   });
   commands.register({
+    name: "reload-extensions",
+    description: "Reload extensions and reopen this session",
+    run: () => {
+      if (!process.execve || process.platform === "win32") {
+        return { handled: true, message: "Restart Mu to reload extensions on this platform." };
+      }
+      if (
+        activeRun ||
+        agent.isRunning ||
+        activeShell ||
+        loginController ||
+        agent.backgroundWork.length
+      ) {
+        return {
+          handled: true,
+          message: "Wait for active work to finish before reloading extensions.",
+        };
+      }
+      if (sideConversation || sideRun || closingSide) {
+        return {
+          handled: true,
+          message: "Close the side conversation before reloading extensions.",
+        };
+      }
+      if (!app.editor.isEmpty) {
+        return { handled: true, message: "Save or clear your draft before reloading extensions." };
+      }
+      reloadRequested = true;
+      return { handled: true };
+    },
+  });
+  commands.register({
     name: "resume",
     description: "Resume an earlier session",
     run: async () => {
@@ -1386,6 +1424,7 @@ export async function runInteractive(
       .sessionDiff()
       .then((files) => {
         app.setChangedFiles(files);
+        surface.refreshReview(files);
         paint();
       })
       .catch(() => {});
@@ -2114,7 +2153,7 @@ export async function runInteractive(
       showSessionInFooter(agent, app);
       app.replaceTranscript(tree.messagesAt(), app.banner(), (width) => app.banner(width));
       commitLines([`  ${forkedNotice(data)}`, ""]);
-      if (data.prompt !== undefined) app.editor.setText(data.prompt);
+      if (data.prompt !== undefined) app.restorePrompt(data.prompt);
     } catch (error) {
       commitLines([
         `  Could not open fork ${data.sessionId}: ${
@@ -2233,9 +2272,9 @@ export async function runInteractive(
       | undefined;
     if (data?.kind === "checkpoint") {
       if (data.action === "undo" && data.prompt !== undefined) {
-        app.editor.setText(data.prompt);
+        app.restorePrompt(data.prompt);
       } else if (data.action === "redo") {
-        app.editor.setText("");
+        app.dropRestoredPrompt();
       }
       // Fullscreen draws the conversation as the session now has it: an undone
       // exchange leaves the view, a redone one comes back.
@@ -2258,47 +2297,27 @@ export async function runInteractive(
         onBack: () => app.openCommandMenu(),
       });
     } else if (data?.kind === "diff" && surface) {
-      // Fullscreen lists the changed files; choosing one shows its diff.
-      const added = data.files.reduce((sum, file) => sum + file.added, 0);
-      const removed = data.files.reduce((sum, file) => sum + file.removed, 0);
+      // Fullscreen reviews the changes in a window, and sends messages about them.
       app.setChangedFiles(data.files);
-      app.openPicker({
-        title: `changes · ${data.files.length} file${data.files.length === 1 ? "" : "s"} +${added} −${removed}`,
-        items: data.files.map((file) => ({
-          label: file.path,
-          description: `+${file.added} −${file.removed}`,
-          value: file.path,
-        })),
-        filterable: data.files.length > 8,
-        // Del twice puts that file back as it was before this session.
-        deleteLabel: "revert file",
-        onDelete: (path) => {
-          void (async () => {
-            const problem = await agent
-              .revertFile(path)
-              .catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
-            commitLines(
-              [problem ? `  could not revert ${path}: ${problem}` : `  reverted ${path}`],
-              source,
-            );
+      surface.openReview(
+        {
+          session: agent.sessionId,
+          files: (scope) => (scope === "session" ? agent.sessionDiff() : agent.lastTurnDiff()),
+          whole: (path, scope) => agent.changedFile(path, scope),
+          lastPrompt: () => agent.forkPoints()[0]?.prompt,
+          revert: async (path) => {
+            const problem = await agent.revertFile(path);
+            if (problem) return problem;
+            commitLines([`  reverted ${path}`], "main");
             refreshChanges();
-            if (!problem && data.files.length > 1) await runCommand("/diff");
-            paint();
-          })();
+            return undefined;
+          },
+          send: (text) => app.sendMessage(text),
+          busy: () => agent.isRunning,
         },
-        onChoose: (path) => {
-          const file = data.files.find((candidate) => candidate.path === path);
-          if (!file) return;
-          const one: DiffCommandData = { kind: "diff", files: [file] };
-          // The diff reads in a window; esc goes back to the list.
-          surface.openInfo({
-            title: `${file.path}  +${file.added} −${file.removed}`,
-            render: (width) => renderDiffCommand(one, width, depth),
-            keys: "↑↓ pgup pgdn scroll · esc back",
-            onClose: () => void runCommand("/diff"),
-          });
-        },
-      });
+        data.files,
+        data.lastTurnFiles,
+      );
     } else if (data?.kind === "diff") {
       const render = (width: number) => renderDiffCommand(data, width, depth);
       commitLines(render(terminal.columns), source, render);
@@ -2423,7 +2442,7 @@ export async function runInteractive(
   const decoder = new InputDecoder({ mouse: fullscreen });
   // The fullscreen surface takes the wheel, drags and focus changes; the rest is the app's.
   const handleInput = (event: InputEvent) => {
-    if (surface?.handleInput(event)) return;
+    if (reloadRequested || surface?.handleInput(event)) return;
     app.handleInput(event);
   };
   process.stdin.setEncoding("utf8");
@@ -2457,6 +2476,16 @@ export async function runInteractive(
   try {
     for await (const chunk of process.stdin) {
       for (const event of decoder.push(String(chunk))) handleInput(event);
+      if (reloadRequested) {
+        try {
+          await agent.sessionStore.save(agent.sessionId, agent.session);
+          sessionResumable = true;
+          break;
+        } catch (error) {
+          reloadRequested = false;
+          commitLines([`  Could not save session for reload: ${String(error)}`]);
+        }
+      }
       if (decoder.pending.length > 0) scheduleEscapeFlush();
       if (app.ctrlCPending) scheduleCtrlCHintClear();
       paintInput();
@@ -2483,20 +2512,40 @@ export async function runInteractive(
     stopResize();
     if (surface) {
       // Fullscreen leaves the conversation on the alternate screen: only the hint stays.
-      surface.finish(sessionResumable ? `${formatResumeHint(agent.sessionId, depth)}\n` : "");
+      surface.finish(
+        sessionResumable && !reloadRequested ? `${formatResumeHint(agent.sessionId, depth)}\n` : "",
+      );
     } else {
       const transcript = app.renderTranscript("main");
       const finalFrame: RenderFrame = {
         transcript,
-        managed: sessionResumable
-          ? terminalRows(["", formatResumeHint(agent.sessionId, depth), ""], terminal.columns)
-          : [],
+        managed:
+          sessionResumable && !reloadRequested
+            ? terminalRows(["", formatResumeHint(agent.sessionId, depth), ""], terminal.columns)
+            : [],
         dirtyFrom: transcript.length,
       };
       renderer.renderNow(finalFrame);
       renderer.stop();
     }
     terminal.restore();
+  }
+  if (reloadRequested && process.execve) {
+    const argv = reloadArgs(args, {
+      sessionId: agent.sessionId,
+      model: agent.modelRef,
+      thinking: agent.thinkingLevels.length > 1 ? agent.thinking : undefined,
+      permissionMode: activePermissionMode?.id,
+      tuiMode: fullscreen ? "fullscreen" : "inline",
+    });
+    try {
+      process.execve(process.execPath, currentExecutableCommand(argv), process.env);
+    } catch (error) {
+      process.stderr.write(
+        `mu: reload failed: ${String(error)}\n${formatResumeHint(agent.sessionId, depth)}\n`,
+      );
+      return 1;
+    }
   }
   return 0;
 }

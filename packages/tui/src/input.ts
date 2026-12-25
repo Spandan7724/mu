@@ -268,7 +268,17 @@ export class InputDecoder {
         return { type: "key", key: { name: "tab", ctrl: false, alt: false, shift: true } };
       }
       const name = CSI_FINAL[final];
-      return name ? { type: "key", key: { name, ...modifiers } } : { type: "unknown", raw };
+      if (!name) return { type: "unknown", raw };
+      // iTerm2 reports Option with an arrow as Meta alone (modifier 9).
+      if (parts[1] === "9") modifiers.alt = true;
+      return { type: "key", key: { name, ...modifiers } };
+    }
+
+    // ESC before an arrow's own sequence is how other terminals send Alt with it.
+    const arrow = buffer[1] === "\u001b" ? /^[[O]([A-DFH])/.exec(buffer.slice(2)) : null;
+    if (arrow) {
+      this.buffer = buffer.slice(2 + arrow[0].length);
+      return { type: "key", key: { ...plainKey(CSI_FINAL[arrow[1] ?? ""] ?? ""), alt: true } };
     }
 
     if (buffer[1] === "O") {

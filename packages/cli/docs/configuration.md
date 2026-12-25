@@ -37,6 +37,7 @@ Mu reports a file it can't parse, or a key with the wrong type, when it starts, 
 | `permissions` | array | You | [Permission rules](permissions.md#write-rules) for every project. |
 | `showThinking` | boolean | `/show-thinking` | Whether Mu shows the model's thinking as it runs and lets you expand it later. |
 | `tuiMode` | string | You | How the interactive app uses the terminal: [`"fullscreen"`](using-mu.md#fullscreen) (the default) or [`"inline"`](using-mu.md#inline). `--tui-mode` overrides this setting for one run. |
+| `foldTurns` | boolean | You | Whether [fullscreen](using-mu.md#fullscreen) folds a finished turn's steps into one row above the answer (the default). Click the row, or press `Ctrl+O`, to see the steps. `false` keeps them on screen. |
 | `welcomeAnimation` | boolean | You | Play the picture on the [fullscreen](using-mu.md#fullscreen) welcome screen when Mu starts. Without this setting it plays everywhere except over SSH. `false` always shows the finished picture, and `true` plays it over SSH too. |
 | `skills` | object | `/skills` | `"on"`, `"manual"` or `"off"` for each [skill](skills.md), keyed by skill name. A skill not listed is on, or manual if its frontmatter sets `disable-model-invocation: true`. |
 | `subagents` | object | `/subagents` | The model and level for each [subagent](subagents.md#choose-a-model-for-a-subagent), keyed by profile and then `task`, `counsel` or `recall`. Each entry takes `model`, `thinking` or both. |

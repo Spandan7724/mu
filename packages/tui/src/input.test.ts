@@ -52,6 +52,18 @@ describe("InputDecoder", () => {
     expect(keys(events)).toEqual(["a"]);
   });
 
+  test("alt with an arrow reads the same in every way terminals send it", () => {
+    for (const up of [`${ESC}[1;3A`, `${ESC}[1;9A`, `${ESC}${ESC}[A`, `${ESC}${ESC}OA`])
+      expect(new InputDecoder().push(up)).toEqual([
+        { type: "key", key: { name: "up", ctrl: false, alt: true, shift: false } },
+      ]);
+  });
+
+  test("escape right before another key is still escape", () => {
+    expect(keys(new InputDecoder().push(`${ESC}${ESC}`))).toEqual(["escape"]);
+    expect(keys(new InputDecoder().push(`${ESC}${ESC}x`))[0]).toBe("escape");
+  });
+
   test("decodes printable characters with their text", () => {
     const events = new InputDecoder().push("hi");
     expect(keys(events)).toEqual(["h", "i"]);

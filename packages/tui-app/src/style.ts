@@ -147,6 +147,30 @@ export function userBand(row: string, fill: number, depth: ColorDepth): string {
   return `${open}${row.replaceAll(RESET, RESET + open)}${erase}${RESET}`;
 }
 
+const SGR = new RegExp(`(${ESC.replace("[", "\\[")}[0-9;]*m)`);
+
+// Styles only what has no colour of its own, so counts and failures inside a quiet row
+// keep theirs; bold alone is dropped.
+export function styleUncolored(row: string, style: Style, depth: ColorDepth): string {
+  let own = false;
+  return row
+    .split(SGR)
+    .map((part) => {
+      if (!part.startsWith(ESC)) {
+        // Leading spaces stay bare: rows are measured and re-indented by them.
+        const text = part.trimStart();
+        if (own || !text) return part;
+        return part.slice(0, part.length - text.length) + styleText(text, style, depth);
+      }
+      if (part === `${ESC}1m`) return "";
+      const reset = part === RESET || part === `${ESC}m`;
+      const drop = reset && !own;
+      own = !reset;
+      return drop ? "" : part;
+    })
+    .join("");
+}
+
 export type ShimmerPart = { text: string; glow: true } | { text: string; style: Style };
 
 // One soft highlight sweeping left to right through the glowing parts of a span,
@@ -185,6 +209,5 @@ export function mutateShimmer(
     .join("");
 }
 
+// The agent's name, where it is named (the welcome row, the cost breakdown).
 export const AGENT_LABEL = "mu";
-// "mu" + two spaces, so continuation lines hang under the text.
-export const AGENT_INDENT = " ".repeat(AGENT_LABEL.length + 2);

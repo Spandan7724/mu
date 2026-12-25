@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { stringWidth, terminalRows } from "@mu-agent/tui";
+import { setRichMarkdown, stringWidth, terminalRows } from "@mu-agent/tui";
 import {
   agentCell,
   type CompactionProgressState,
@@ -34,6 +34,7 @@ import {
 import {
   type ColorDepth,
   eaterSpinner,
+  type Style,
   setTerminalBackground,
   stripAnsi,
   styleText,
@@ -95,13 +96,15 @@ describe("transcript cells (golden lines)", () => {
         eaterSpinner(47, depth),
       ].join("");
     const dark = sample("truecolor");
+    expect(styleText("x", { syntax: "comment" }, "truecolor")).toContain("38;2;161;171;192");
+    expect(styleText("x", { syntax: "comment" }, "ansi256")).toContain("38;5;248");
     expect(dark).toContain("\u001b[38;2;45;212;191m");
     expect(dark).toContain("\u001b[38;2;212;212;212m");
     setTerminalBackground([250, 250, 250]);
     const light = sample("truecolor");
     expect(light).toContain("\u001b[38;2;15;118;110m");
     expect(light).toContain("\u001b[38;2;64;64;64m");
-    expect(light).toContain("\u001b[38;2;130;80;223m");
+    expect(light).toContain("\u001b[38;2;128;56;220m");
     expect(light).toContain("\u001b[38;2;180;83;9m");
     expect(sample("ansi256")).toContain("\u001b[38;5;23m");
     // Rendered markdown is cached; the light palette must not reuse dark rows.
@@ -151,15 +154,15 @@ describe("transcript cells (golden lines)", () => {
     ).toEqual(["   fix the jitter and add a", "   regression test", "   don't touch the api"]);
   });
 
-  test("agent turn hangs continuation lines under the label", () => {
+  test("agent text starts at the margin with no mark", () => {
     const lines = visible(
       agentCell("I'll add exponential backoff to the fetch wrapper now.", {
         width: 40,
         depth: "none",
       }),
     );
-    expect(lines[0]).toBe("  mu  I'll add exponential backoff to");
-    expect(lines[1]).toBe("      the fetch wrapper now.");
+    expect(lines[0]).toBe("  I'll add exponential backoff to the");
+    expect(lines[1]).toBe("  fetch wrapper now.");
   });
 
   test("tool cell collapses to a one-line summary", () => {
@@ -685,7 +688,7 @@ describe("diff rendering", () => {
         "+extra",
       ]),
     ).toEqual([
-      { kind: "context", lineNumber: 4, text: "same" },
+      { kind: "context", lineNumber: 4, oldLineNumber: 4, text: "same" },
       { kind: "del", lineNumber: 5, text: "old" },
       { kind: "add", lineNumber: 5, text: "new" },
       { kind: "add", lineNumber: 6, text: "extra" },
@@ -1112,7 +1115,7 @@ describe("components", () => {
     expect(stripAnsi(rendered)).toContain("const value = 1;");
 
     const agent = agentCell("## Result\n\n- **done**", colored);
-    expect(visible(agent)).toEqual(["  mu  Result", "", "      • done"]);
+    expect(visible(agent)).toEqual(["  Result", "", "  • done"]);
     expect(agent.join("\n")).toContain("\u001b[1m");
   });
 
@@ -1151,6 +1154,32 @@ describe("components", () => {
     expect(opensStyle(rendered[2] ?? "", "second */")).toBe(true);
   });
 
+  test("a fence still being written looks the same as the finished one", () => {
+    const body = (n: number) => `  const value${n} = load("item", ${n}); // note`;
+    const source = [
+      "export function first() {",
+      ...Array.from({ length: 70 }, (_, n) => body(n)),
+      "}",
+      "/* a comment longer than the part that is checked",
+      ...Array.from({ length: 70 }, (_, n) => body(n)),
+      "*/",
+      ...Array.from({ length: 70 }, (_, n) => body(n)),
+    ];
+    for (const rich of [false, true]) {
+      setRichMarkdown(rich);
+      try {
+        for (let end = 1; end <= source.length; end++) {
+          const text = `\`\`\`ts\n${source.slice(0, end).join("\n")}`;
+          const growing = renderMarkdown(text, 80, "truecolor");
+          if (end % 20 === 0 || end === source.length)
+            expect(growing).toEqual(renderMarkdown(`${text}\n\`\`\``, 80, "truecolor"));
+        }
+      } finally {
+        setRichMarkdown(false);
+      }
+    }
+  });
+
   test("unknown and language-less fences stay plain instead of being auto-detected", () => {
     const unknown = renderMarkdown("```not-a-language\nconst value = 1;\n```", 80, "truecolor");
     const languageLess = renderMarkdown("```\nconst value = 1;\n```", 80, "truecolor");
@@ -1174,6 +1203,56 @@ describe("components", () => {
     expect(ansi16).not.toBe(stripAnsi(ansi16));
     expect(noColor.join("\n")).not.toContain("\u001b");
     expect(noColor).toEqual(["html", '  <div title="a&b">text</div>']);
+  });
+
+  test("tokens take the color of what they are, not of the scope around them", () => {
+    const roleOf = (language: string, code: string, token: string) => {
+      const row = renderMarkdown(`\`\`\`${language}\n${code}\n\`\`\``, 80, "truecolor").join("\n");
+      const open = row.lastIndexOf("\u001b[", row.indexOf(token));
+      const style = row.slice(open, row.indexOf("m", open) + 1);
+      const roles: [string, Style][] = [
+        ["base", { syntax: "variable" }],
+        ...(
+          ["keyword", "function", "string", "number", "type", "property", "comment"] as const
+        ).map((syntax): [string, Style] => [syntax, { syntax }]),
+        ["green", { green: true }],
+        ["red", { red: true }],
+      ];
+      return roles.find(([, look]) => styleText("x", look, "truecolor").startsWith(style))?.[0];
+    };
+    const cases: [language: string, code: string, token: string, role: string][] = [
+      ["ts", "class Foo extends Bar {}", "Foo", "type"],
+      ["ts", "class Foo extends Bar {}", "Bar", "type"],
+      ["ts", "new Foo(a)", "Foo", "type"],
+      ["ts", "a.load(b)", "load", "function"],
+      ["ts", "let n: string = x", "string", "type"],
+      ["ts", "interface A { key: B }", "key", "property"],
+      ["ts", "a.items.b", "items", "base"],
+      ["ts", `f(\`id-\${name}\`)`, "id-", "string"],
+      ["ts", `f(\`id-\${name}\`)`, "name", "base"],
+      ["ts", "a.map((i) => i)", "=", "base"],
+      ["csharp", "class Foo { void Go(int x) {} }", "Foo", "type"],
+      ["csharp", "class Foo { void Go(int x) {} }", "Go", "function"],
+      ["php", "<?php class Foo {}", "Foo", "type"],
+      ["go", "func main() {}", "main", "function"],
+      ["python", "print(len(a))", "print", "function"],
+      ["python", "print  (x)", "print", "function"],
+      ["python", "len\t(args)", "len", "function"],
+      ["python", "n: int = 3", "int", "type"],
+      ["python", "@dataclass", "@dataclass", "function"],
+      ["json", '{"key": true}', '"key"', "property"],
+      ["json", '{"key": true}', "true", "number"],
+      ["c", "#include <stdio.h>", "include", "function"],
+      ["bash", "cd /x", "cd", "function"],
+      ["shell", "$ cd /x", "$", "comment"],
+      ["shell", "$ cd /x", "cd", "function"],
+      ["css", ".box { color: red; }", ".box", "type"],
+      ["css", ".box { color: red; }", "color", "property"],
+      ["diff", "-old\n+new", "-old", "red"],
+      ["diff", "-old\n+new", "+new", "green"],
+    ];
+    for (const [language, code, token, role] of cases)
+      expect([language, token, roleOf(language, code, token)]).toEqual([language, token, role]);
   });
 
   test("highlighted fences strip model-authored terminal controls", () => {

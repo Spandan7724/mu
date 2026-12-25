@@ -52,7 +52,7 @@ In [fullscreen](using-mu.md#fullscreen), you review output in the conversation.
 | Key or action | Effect |
 |---|---|
 | `Page Up`, `Page Down` | Scroll the conversation or a visible session preview |
-| `Ctrl+Home`, `Ctrl+End` | Jump to the start or follow the latest output |
+| `Ctrl+Home`, `Ctrl+End` | Jump to the start or follow the latest output. While you're scrolled up, you can also click **jump to latest** |
 | `Ctrl+Up`, `Ctrl+Down` | Jump to the previous or next prompt |
 | `Ctrl+F` | Search the conversation or the open subagent or shell window. In a shell window, `/` also starts a search |
 | `Enter` or `Up` in search | Move to an older match |
@@ -66,7 +66,6 @@ In [fullscreen](using-mu.md#fullscreen), you review output in the conversation.
 | `Left`, `Right` in `/subagents` | Change the role's reasoning level immediately. Press `Enter` to choose a model |
 | `Tab` on the welcome screen | Choose a recent session; `Enter` resumes it, `Esc` goes back |
 | `Tab` in `/resume` | Switch between this folder and every folder for the current profile |
-| `Delete` twice in `/diff` | Restore the selected file to its state before the session. This deletes a file the session created |
 | Mouse wheel | Scroll the pane, menu, preview or long draft under the pointer |
 | Click | Expand or collapse a group, call or thinking block, place the caret in the composer or choose a menu item |
 | Click an approval option | Answer the request. Click **Deny** once to enter an optional reason and again to confirm |
@@ -74,3 +73,24 @@ In [fullscreen](using-mu.md#fullscreen), you review output in the conversation.
 | Drag, double-click, triple-click in the composer | Select draft text, a word or a line. `Ctrl+C` copies it, `Ctrl+X` cuts it, and typing or pasting replaces it |
 | `Shift` with an arrow key, `Home` or `End` | Select draft text. Add `Ctrl` to `Left` or `Right` to select by word |
 | `Ctrl+click`, `Alt+click` | Open an HTTP, HTTPS or file link. Over SSH, Mu copies the address |
+
+### The `/diff` window
+
+In fullscreen, [`/diff`](checkpoints.md#see-what-a-session-changed) opens a window with these keys:
+
+| Key or action | Effect |
+|---|---|
+| `Ctrl+F` | Filter files by path. Use `↑` and `↓` to choose a match, `Enter` to apply, and `Esc` to clear |
+| Any text | Write a message to Mu about the marked lines |
+| `Enter` | Send the message and every message you kept, then close the window. While Mu is running, queue them |
+| `Tab` while writing | Keep the message and go to the next change |
+| `Tab` | Switch between the whole session and the last prompt |
+| `Backspace` on lines with a kept message | Edit that message |
+| `Ctrl+Up`, `Ctrl+Down`, `Alt+Up`, `Alt+Down` | Go to the previous or next change |
+| `Left`, `Right` | Go to the previous or next file |
+| `Up`, `Down`, `Page Up`, `Page Down`, `Home`, `End` | Move through the file |
+| `Shift+Up`, `Shift+Down`, or drag | Select lines. `Ctrl+C` copies them |
+| `Space`, or click the file name | Select or unselect the whole file |
+| `Ctrl+L` | Show the file before and after side by side in terminals at least 110 columns wide |
+| `Delete` twice in **whole session** | Restore the file to its state before the session. This deletes a file the session created |
+| `Esc` | Discard the message, clear the selection or close the window |

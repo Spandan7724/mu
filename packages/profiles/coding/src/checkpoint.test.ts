@@ -1,6 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { access, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import { Agent } from "@mu-agent/agent";
@@ -34,6 +43,32 @@ function provider(root: string): ShadowCheckpointProvider {
     root,
     shadowDir: join(tmpdir(), `mu-shadow-${process.pid}-${shadowRun}-${shadowCounter++}`),
   });
+}
+
+// A provider that notes the git commands it runs.
+function recording(root: string): { calls: string[][]; p: ShadowCheckpointProvider } {
+  const calls: string[][] = [];
+  const p = new ShadowCheckpointProvider({
+    root,
+    shadowDir: join(tmpdir(), `mu-shadow-${process.pid}-${shadowRun}-${shadowCounter++}`),
+    run: async (args, env, cwd, options) => {
+      calls.push([...args]);
+      const proc = Bun.spawn(["git", ...args], {
+        cwd,
+        env: { ...process.env, ...env },
+        stdin: options?.stdin === undefined ? "ignore" : Buffer.from(options.stdin),
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const [stdout, stderr, exitCode] = await Promise.all([
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+        proc.exited,
+      ]);
+      return { stdout, stderr, exitCode };
+    },
+  });
+  return { calls, p };
 }
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
@@ -402,6 +437,72 @@ describe("shadow checkpoints", () => {
     expect(files[0]?.added).toBe(1);
     expect(files[0]?.removed).toBe(0);
     expect(files[0]?.hunks.join("\n")).toContain("+three");
+  });
+
+  test("diff gives each of many files its own patch, as one git call", async () => {
+    const root = await workspace();
+    await writeFile(join(root, "a.txt"), "one\n");
+    await writeFile(join(root, "gone.txt"), "bye\n");
+    const { calls, p } = recording(root);
+    const first = (await p.snapshot()) as string;
+    await writeFile(join(root, "a.txt"), "one\ndiff --git a/x b/x\n");
+    await rm(join(root, "gone.txt"));
+    await writeFile(join(root, "empty.txt"), "");
+    await writeFile(join(root, "logo.bin"), Buffer.from([0, 1, 2, 0]));
+    calls.length = 0;
+
+    const files = await p.diff(first);
+    const hunks = Object.fromEntries(files.map((file) => [file.path, file.hunks.join("\n")]));
+    expect(Object.keys(hunks).sort()).toEqual(["a.txt", "empty.txt", "gone.txt", "logo.bin"]);
+    expect(hunks["a.txt"]).toContain("+diff --git a/x b/x");
+    expect(hunks["a.txt"]).not.toContain("bye");
+    expect(hunks["gone.txt"]).toContain("deleted file mode");
+    expect(hunks["empty.txt"]).toContain("new file mode");
+    expect(hunks["logo.bin"]).toContain("Binary files");
+    expect(calls.filter((args) => args.includes("diff"))).toHaveLength(2);
+  });
+
+  test("a file that became a link still gets its own patch", async () => {
+    const root = await workspace();
+    await writeFile(join(root, "a.txt"), "one\n");
+    await writeFile(join(root, "b.txt"), "one\n");
+    const p = provider(root);
+    const first = (await p.snapshot()) as string;
+    await rm(join(root, "a.txt"));
+    await symlink("b.txt", join(root, "a.txt"));
+    await writeFile(join(root, "b.txt"), "two\n");
+
+    const files = await p.diff(first);
+    expect(files.map((file) => file.path)).toEqual(["a.txt", "b.txt"]);
+    expect(files[1]?.hunks.join("\n")).toContain("+two");
+    expect(files[1]?.hunks.join("\n")).not.toContain("a.txt");
+  });
+
+  test("diff of named files keeps the asked lines and never walks the workspace", async () => {
+    const root = await workspace();
+    const lines = Array.from({ length: 50 }, (_, i) => `line ${i + 1}`);
+    await writeFile(join(root, "a.txt"), lines.join("\n"));
+    await writeFile(join(root, "*.txt"), "star\n");
+    const { calls, p } = recording(root);
+    const first = (await p.snapshot()) as string;
+    await writeFile(join(root, "a.txt"), lines.join("\n").replace("line 25", "changed"));
+    await writeFile(join(root, "*.txt"), "star 2\n");
+    calls.length = 0;
+
+    const [file, ...rest] = await p.diff(first, undefined, {
+      resources: ["a.txt"],
+      context: 1_000_000_000,
+    });
+    expect(rest).toEqual([]);
+    expect(file?.hunks).toContain(" line 1");
+    expect(file?.hunks).toContain(" line 50");
+    expect(calls.some((args) => args.includes("add"))).toBe(false);
+    // A name is a name, not a pattern.
+    const star = await p.diff(first, undefined, { resources: ["*.txt"] });
+    expect(star.map((item) => item.path)).toEqual(["*.txt"]);
+    expect(await p.diff(first, undefined, { resources: [] })).toEqual([]);
+    // The ordinary snapshot still sees everything afterwards.
+    expect((await p.diff(first)).map((item) => item.path).sort()).toEqual(["*.txt", "a.txt"]);
   });
 
   test("an aborted snapshot kills its Git process and leaves the store usable", async () => {
@@ -1589,4 +1690,40 @@ describe("reverting one file", () => {
     expect(await agent.revertFile("other.txt")).toContain("no changes");
     expect(revertedNote(agent)).toBe(false);
   });
+});
+
+describe("reading a change whole", () => {
+  for (const coverage of ["full", "declared"] as const)
+    test(`the last prompt's changes and one whole file, ${coverage} coverage`, async () => {
+      const root = coverage === "full" ? await workspace() : await scratch();
+      const long = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join("\n");
+      await writeFile(join(root, "a.txt"), `a0\n${long}\n`);
+      await writeFile(join(root, "b.txt"), "b0\n");
+      const agent = await agentFor(
+        root,
+        scripted(
+          [read("a.txt"), edit("a.txt", "a0", "a1")],
+          [read("b.txt"), edit("b.txt", "b0", "b1"), read("a.txt"), edit("a.txt", "a1", "a2")],
+        ),
+        new ShadowCheckpointProvider({
+          root,
+          shadowDir: join(tmpdir(), `mu-shadow-${process.pid}-${shadowRun}-${shadowCounter++}`),
+          coverage,
+        }),
+      );
+      expect(await agent.lastTurnDiff()).toEqual([]);
+      expect(await agent.changedFile("a.txt")).toBeUndefined();
+      await agent.run("one");
+      await agent.run("two");
+
+      const last = await agent.lastTurnDiff();
+      expect(last.map((file) => file.path)).toEqual(["a.txt", "b.txt"]);
+      expect(last[0]?.hunks).toContain("-a1");
+      const whole = await agent.changedFile("a.txt");
+      expect(whole?.hunks).toContain("-a0");
+      expect(whole?.hunks).toContain("+a2");
+      expect(whole?.hunks).toContain(" line 40");
+      expect((await agent.changedFile("a.txt", "last-turn"))?.hunks).toContain("-a1");
+      expect(await agent.changedFile("other.txt")).toBeUndefined();
+    });
 });

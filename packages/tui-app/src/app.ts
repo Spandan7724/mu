@@ -40,6 +40,7 @@ import {
   thinkingCell,
   thinkingExpandable,
   toolOutputCell,
+  turnRow,
   userCell,
 } from "./cells.ts";
 import {
@@ -67,6 +68,7 @@ import {
   firstStringArg,
   hasAssistantDisplay,
   hasAssistantText,
+  isAnswer,
   isSubagentTool,
   LIVE_TOOL_OUTPUT_LINES,
   LIVE_TOOL_TAIL_LINES,
@@ -77,11 +79,10 @@ import {
   type PendingTool,
   SUBAGENT_TOOL_NAMES,
   type TranscriptItem,
+  type TurnItem,
 } from "./conversation.ts";
 import { inlineImageRows } from "./images.ts";
 import {
-  type ActivityKind,
-  diffLineCounts,
   EXPANDED_OUTPUT_LINES,
   newestRows,
   RendererRegistry,
@@ -90,6 +91,7 @@ import {
   updateSubagentProgress,
   WEB_SEARCH_TOOL,
 } from "./registry.ts";
+import { describeWork, diffLineCounts } from "./step-work.ts";
 import { settledStreamingText } from "./streaming-text.ts";
 import {
   AGENT_LABEL,
@@ -99,6 +101,7 @@ import {
   MARGIN,
   stripAnsi,
   styleText,
+  styleUncolored,
   userBandOpen,
 } from "./style.ts";
 import {
@@ -210,6 +213,7 @@ export interface FullscreenFrame {
 
 // Sizes the fullscreen view gives the parts it floats.
 export interface FullscreenSizes {
+  composerWidth?: number;
   floatWidth: number;
   windowWidth: number;
   windowHeight: number;
@@ -220,8 +224,6 @@ export interface PickerRequest {
   items: SelectItem[];
   onChoose: (value: string) => void;
   onDelete?: (value: string) => void;
-  // What delete does here, for the key hint ("delete" when unset).
-  deleteLabel?: string;
   onBack?: () => void;
   // Tab: another view of the same list (/resume: this folder or every folder).
   onTab?: () => void;
@@ -305,6 +307,9 @@ export interface AppOptions {
   // carry it), and rows it lays out itself (tables, user turns) take their fullscreen form.
   fullscreen?: boolean;
   callbacks: AppCallbacks;
+  // Folds a finished turn into one row above its answer (fullscreen only: the inline view
+  // would have to rewrite scrollback). On unless false.
+  foldTurns?: boolean;
   registry?: RendererRegistry;
 }
 
@@ -468,8 +473,6 @@ interface Spacing {
   // A user `!` command stands alone rather than running on into tool rows.
   standalone?: boolean;
   subagent?: boolean;
-  // Housekeeping rows (checks on background work) keep a blank row from other tools.
-  quiet?: boolean;
 }
 
 function gapBetween(previous: Spacing, next: Spacing): number {
@@ -477,17 +480,24 @@ function gapBetween(previous: Spacing, next: Spacing): number {
     return next.first === "speech" || next.first === "tool" || next.first === "thinking" ? 0 : 1;
   }
   if (previous.last === "tool" && next.first === "tool") {
-    if (
-      previous.standalone ||
-      next.standalone ||
-      previous.subagent !== next.subagent ||
-      previous.quiet !== next.quiet
-    ) {
+    if (previous.standalone || next.standalone || previous.subagent !== next.subagent) {
       return 1;
     }
     return previous.rows > 1 ? 1 : 0;
   }
+  // What the agent does next steps in right under what it says.
+  if (previous.last === "speech" && next.first === "tool" && !next.standalone) return 0;
   return 1;
+}
+
+const indented = (rows: readonly string[], steps: number) =>
+  rows.map((row) => (row ? INDENT.repeat(steps) + row : row));
+
+// What the agent did, which steps in under its words. A user's `!` command does not.
+function stepsIn(item: TranscriptItem, registry: RendererRegistry): boolean {
+  if (item.kind === "lines") return item.tool === true;
+  if (item.kind === "tool") return !registry.expandedByDefault(item.info);
+  return item.kind === "activity";
 }
 
 // An open thinking block ends like a multi-row tool block: one blank after it.
@@ -598,6 +608,7 @@ export class App {
   readonly registry: RendererRegistry;
   private spinner = new Spinner();
   private commandEditor: Editor | undefined;
+  private restoredPrompt: string | undefined;
   private commandList = new SelectList([]);
   private mode: AppMode = "composing";
   // Review's first visible row. The wheel moves it alone; a key press brings the
@@ -1029,6 +1040,26 @@ export class App {
     return this.mode === "select" && this.commandEditor ? this.commandEditor : this.editor;
   }
 
+  // A prompt taken back out of the conversation goes ahead of any draft, and replaces
+  // the one restored before it.
+  restorePrompt(prompt: string): void {
+    this.dropRestoredPrompt();
+    this.editor.setText(
+      [prompt, this.editor.text].filter((part) => part.trim().length > 0).join("\n\n"),
+    );
+    this.restoredPrompt = prompt;
+  }
+
+  // The restored prompt is in the conversation again. Text the user wrote or edited stays.
+  dropRestoredPrompt(): void {
+    const prompt = this.restoredPrompt;
+    this.restoredPrompt = undefined;
+    if (prompt === undefined) return;
+    const text = this.editor.text;
+    if (text === prompt) this.editor.setText("");
+    else if (text.startsWith(`${prompt}\n\n`)) this.editor.setText(text.slice(prompt.length + 2));
+  }
+
   openCommandMenu(): void {
     this.commandEditor = this.editor.isEmpty ? undefined : new Editor();
     (this.commandEditor ?? this.editor).setText("/");
@@ -1078,6 +1109,7 @@ export class App {
         this.running = true;
         this.view.lastTool = undefined;
         this.view.awaitingUser = undefined;
+        this.view.runAfter = this.transcript.at(-1);
         this.runStartedAt = Date.now();
         if (this.eventSource === "main") {
           this.mainStatus = "working";
@@ -1116,6 +1148,15 @@ export class App {
         if (event.reason !== "error") {
           const rows = this.drawn((ctx) => [runEndRow(ended, ctx), ""]);
           this.appendTranscript(rows.lines, this.activeSource, rows.render);
+          // A run that hands over to the user keeps the row that says what to do.
+          const folds = event.reason === "done" && this.view.awaitingUser === undefined;
+          if (folds && this.eventSource === "main" && this.foldsTurns) {
+            this.view.finishedRuns.push({
+              after: this.view.runAfter,
+              end: this.transcript.at(-1),
+              durationMs: ended.durationMs,
+            });
+          }
           return rows.lines;
         }
         // Show *why* it failed. "run ended with an error" tells the user
@@ -1652,6 +1693,7 @@ export class App {
         : [];
     this.transcriptVersion++;
     this.transcriptCache = undefined;
+    this.view.finishedRuns = [];
     this.pendingTools.clear();
     this.backgroundSubagents.clear();
     this.pendingInputs = [];
@@ -1665,6 +1707,9 @@ export class App {
 
     const calls = new Map<string, { toolName: string; args: unknown }>();
     const history: string[] = [];
+    // Where each stretch without a failed or interrupted reply starts; one that failed
+    // stays unfolded, as it did live.
+    const starts = [this.transcript.length];
     for (const message of messages) {
       if (message.role === "user") {
         const text = message.content
@@ -1684,6 +1729,9 @@ export class App {
           if (block.type === "toolCall") {
             calls.set(block.id, { toolName: block.name, args: block.arguments });
           }
+        }
+        if (message.stopReason === "error" || message.stopReason === "aborted") {
+          starts.push(this.transcript.length);
         }
         continue;
       }
@@ -1705,10 +1753,94 @@ export class App {
           runEndRow({ interrupted: true, ...(interruption ? { interruption } : {}) }, ctx),
         ]);
         this.pushTranscript({ kind: "lines", ...rows });
+        starts.push(this.transcript.length);
+      }
+    }
+    if (this.foldsTurns && this.view === this.main) {
+      for (const [at, start] of [...starts.entries()].reverse()) {
+        this.foldRange(start, starts[at + 1] ?? this.transcript.length);
       }
     }
     this.editor.replaceHistory(history);
   }
+
+  private get foldsTurns(): boolean {
+    return this.options.fullscreen === true && this.options.foldTurns !== false;
+  }
+
+  // Folds the runs that finished since the last call. The view decides when: rows go from
+  // above the answer, so only while the reader is at the newest one.
+  foldFinishedTurns(): void {
+    const previous = this.eventView;
+    this.eventView = this.main;
+    try {
+      for (const { after, end, durationMs } of this.view.finishedRuns.splice(0)) {
+        const from = after ? this.transcript.indexOf(after) + 1 : 0;
+        const to = end ? this.transcript.indexOf(end) : -1;
+        if ((after && from === 0) || to < from) continue;
+        const folded = this.foldRange(from, to);
+        // With one turn its row carries the time; several share the run's own row.
+        const [turn] = folded;
+        if (!turn || folded.length > 1) continue;
+        turn.durationMs = durationMs;
+        this.transcript.splice(this.transcript.indexOf(end as TranscriptItem), 1);
+      }
+    } finally {
+      this.eventView = previous;
+    }
+  }
+
+  // Folds the finished turns among the items from `from` up to `to`. A message sent while
+  // the agent worked is part of the turn it steered.
+  private foldRange(from: number, to: number): TurnItem[] {
+    const turns: { start: number; answer: number }[] = [];
+    let start = from;
+    let answer = -1;
+    for (let index = from; index < to; index++) {
+      const item = this.transcript[index] as TranscriptItem;
+      if (item.kind === "user" && answer >= 0) {
+        turns.push({ start, answer });
+        start = index;
+        answer = -1;
+      } else if (item.kind === "assistant") answer = isAnswer(item.message) ? index : -1;
+    }
+    if (answer >= 0) turns.push({ start, answer });
+
+    const folded: TurnItem[] = [];
+    for (const { start, answer } of turns.reverse()) {
+      const work = this.transcript
+        .slice(start, answer)
+        .filter((item) => item.kind === "assistant" || stepsIn(item, this.registry));
+      const infos = work.flatMap((item) =>
+        item.kind === "activity"
+          ? item.tools.map((tool) => tool.info)
+          : item.kind === "tool"
+            ? [item.info]
+            : [],
+      );
+      const first = work[0];
+      if (!first || infos.length === 0) continue;
+      const turn: TurnItem = {
+        kind: "turn",
+        id: `turn:${++this.nextTurnId}`,
+        work: this.registry.work(infos),
+        // Something opened in it is being read.
+        expanded: work.some(
+          (item) =>
+            ((item.kind === "activity" || item.kind === "tool") && item.expanded) ||
+            (item.kind === "assistant" && (item.openThinking?.size ?? 0) > 0),
+        ),
+      };
+      for (const item of work) item.turn = turn;
+      const at = this.transcript.indexOf(first);
+      this.transcript.splice(at, 0, turn);
+      this.transcriptChangedFrom(at);
+      folded.unshift(turn);
+    }
+    return folded;
+  }
+
+  private nextTurnId = 0;
 
   renderScreen(): string[] {
     const frame = this.renderFrame();
@@ -1822,7 +1954,8 @@ export class App {
       });
     this.eventView = active;
 
-    const editorWidth = composerContentWidth(this.options.width) + MARGIN.length;
+    const editorWidth =
+      (sizes.composerWidth ?? composerContentWidth(this.options.width)) + MARGIN.length;
     const strip = (line: string) => (line.startsWith(MARGIN) ? line.slice(MARGIN.length) : line);
     const composerRows = this.inputEditor.render(
       editorWidth,
@@ -1866,11 +1999,7 @@ export class App {
           "↑↓ select",
           this.picker.onToggle ? "space toggle" : "enter choose",
           ...(this.picker.onDelete
-            ? [
-                this.pickerDeleteValue
-                  ? "del again confirm"
-                  : `del ${this.picker.deleteLabel ?? "delete"}`,
-              ]
+            ? [this.pickerDeleteValue ? "del again confirm" : "del delete"]
             : []),
           ...(this.picker.onTab && this.picker.tabLabel ? [`tab ${this.picker.tabLabel}`] : []),
           ...(this.picker.onBack ? ["← back"] : []),
@@ -2136,8 +2265,10 @@ export class App {
     };
     const revealed = (i: number) => {
       const item = items[i];
-      if (!item || item.kind === "user" || item.kind === "lines") return "";
-      if (item.kind === "assistant" && !this.expandableThinking(item).size) return "";
+      if (!item || item.kind === "user" || item.kind === "turn") return "";
+      const folded = item.turn?.expanded === false;
+      if (item.kind === "lines" && !folded) return "";
+      if (item.kind === "assistant" && !folded && !this.expandableThinking(item).size) return "";
       const previous = this.eventView;
       this.eventView = this.main;
       try {
@@ -2155,7 +2286,7 @@ export class App {
   private nextItemId = 0;
 
   private itemId(item: TranscriptItem): string {
-    if (item.kind === "tool" || item.kind === "activity") return item.id;
+    if (item.kind === "tool" || item.kind === "activity" || item.kind === "turn") return item.id;
     let id = this.itemIds.get(item);
     if (!id) {
       id = `item:${this.nextItemId++}`;
@@ -2202,7 +2333,11 @@ export class App {
     while (rows && lead < rows.length && stripAnsi(rows[lead] ?? "").trim() === "") lead++;
     const local = row - lead;
     if (local < 0) return false;
-    if (item.kind === "tool") {
+    return this.narrowed(this.stepsOf(item), () => this.toggleRow(item, local));
+  }
+
+  private toggleRow(item: TranscriptItem, local: number): boolean {
+    if (item.kind === "tool" || item.kind === "turn") {
       item.expanded = !item.expanded;
       return true;
     }
@@ -2223,7 +2358,7 @@ export class App {
       const childWidth = Math.max(20, this.options.width - 2);
       for (const tool of item.tools) {
         if (tool.thinking) at += this.assistantRows(tool.thinking, { inert: true }).length;
-        const rows = this.renderActivityTool(tool, item.activityKind, false, false, childWidth);
+        const rows = this.renderActivityTool(tool, false, false, childWidth);
         if (local >= at && local < at + rows.length) {
           tool.expanded = !tool.expanded;
           return true;
@@ -2262,7 +2397,10 @@ export class App {
       this.eventView = before;
     };
     try {
-      let restore: () => void;
+      let restore = () => {};
+      const turn = item.turn;
+      const folded = turn?.expanded === false;
+      if (turn) turn.expanded = true;
       if (item.kind === "tool") {
         const was = item.expanded;
         item.expanded = true;
@@ -2280,7 +2418,7 @@ export class App {
         };
       } else if (item.kind === "assistant") {
         const open = this.expandableThinking(item);
-        if (open.size === 0) return undefined;
+        if (open.size === 0 && !folded) return undefined;
         const was = item.openThinking;
         item.openThinking = new Set(open);
         item.rendered = undefined;
@@ -2288,11 +2426,12 @@ export class App {
           item.openThinking = was;
           item.rendered = undefined;
         };
-      } else return undefined;
+      } else if (!folded) return undefined;
       this.transcriptChangedFrom(index);
       return () => {
         if (view.transcript[index] !== item) return;
         restore();
+        if (turn && folded) turn.expanded = false;
         changed();
       };
     } finally {
@@ -2309,7 +2448,7 @@ export class App {
     this.eventView = view;
     try {
       for (const item of view.transcript) {
-        if (item.kind === "tool") item.expanded = expanded;
+        if (item.kind === "tool" || item.kind === "turn") item.expanded = expanded;
         else if (item.kind === "activity") {
           item.expanded = expanded;
           for (const tool of item.tools) tool.expanded = expanded;
@@ -2466,10 +2605,12 @@ export class App {
       const owned = this.ownedPending(item);
       let block = index < from ? cache.blocks[index] : undefined;
       if (owned) {
-        const lines = this.pendingActivityLines(owned, {
-          selectedId,
-          bodyRows: this.view.reviewBodyRows,
-        });
+        const lines = this.steppedIn(() =>
+          this.pendingActivityLines(owned, {
+            selectedId,
+            bodyRows: this.view.reviewBodyRows,
+          }),
+        );
         block = {
           rows: this.toTerminalRows(lines),
           spacing: { first: "tool", last: "tool", rows: lines.length },
@@ -2505,6 +2646,21 @@ export class App {
     return rows;
   }
 
+  // Draws rows `steps` indents further in, wrapped to the width that leaves them.
+  private steppedIn(draw: () => string[], steps = 1): string[] {
+    return indented(this.narrowed(steps, draw), steps);
+  }
+
+  private narrowed<T>(steps: number, run: () => T): T {
+    const { width } = this.options;
+    this.options.width = Math.max(20, width - steps * INDENT.length);
+    try {
+      return run();
+    } finally {
+      this.options.width = width;
+    }
+  }
+
   private transcriptBlock(
     item: TranscriptItem,
     index: number,
@@ -2512,14 +2668,43 @@ export class App {
     selectedId: string | undefined,
     revealAll: boolean,
   ): { lines: string[]; spacing: Spacing } | undefined {
+    if (item.turn?.expanded === false && !revealAll) return undefined;
+    const steps = this.stepsOf(item);
+    const block = this.narrowed(steps, () =>
+      this.itemBlock(item, index, newest, selectedId, revealAll),
+    );
+    return block && { ...block, lines: indented(block.lines, steps) };
+  }
+
+  private stepsOf(item: TranscriptItem): number {
+    return (stepsIn(item, this.registry) ? 1 : 0) + (item.turn ? 1 : 0);
+  }
+
+  private itemBlock(
+    item: TranscriptItem,
+    index: number,
+    newest: ReadonlyMap<string, number>,
+    selectedId: string | undefined,
+    revealAll: boolean,
+  ): { lines: string[]; spacing: Spacing } | undefined {
+    if (item.kind === "turn") {
+      const { durationMs, expanded } = item;
+      const did = describeWork(item.work, this.options.depth);
+      const row = turnRow(
+        { ...(durationMs === undefined ? {} : { durationMs }), did, expanded },
+        this.ctx,
+      );
+      return { lines: [row], spacing: { first: "status", last: "status", rows: 1 } };
+    }
     if (item.kind === "lines") {
       const blank = (line: string) => stripAnsi(line).trim() === "";
+      const drawn = item.tool && item.render ? item.render(this.options.width) : item.lines;
       let start = 0;
-      let end = item.lines.length;
-      while (start < end && blank(item.lines[start] ?? "")) start++;
-      while (end > start && blank(item.lines[end - 1] ?? "")) end--;
+      let end = drawn.length;
+      while (start < end && blank(drawn[start] ?? "")) start++;
+      while (end > start && blank(drawn[end - 1] ?? "")) end--;
       if (start === end) return undefined;
-      const lines = item.lines.slice(start, end);
+      const lines = drawn.slice(start, end);
       const kind = item.tool ? "tool" : "status";
       return { lines, spacing: { first: kind, last: kind, rows: lines.length } };
     }
@@ -2558,12 +2743,7 @@ export class App {
     }
     if (item.kind === "activity") {
       const lines = this.renderActivity(item, selectedId, revealAll);
-      const first = item.tools[0];
-      const quiet = first !== undefined && this.registry.quiet(first.info);
-      return {
-        lines,
-        spacing: { first: "tool", last: "tool", rows: lines.length, ...(quiet ? { quiet } : {}) },
-      };
+      return { lines, spacing: { first: "tool", last: "tool", rows: lines.length } };
     }
     const superseded = newest.has(item.info.toolName) && newest.get(item.info.toolName) !== index;
     if (
@@ -2631,15 +2811,17 @@ export class App {
     selectedId: string | undefined;
     bodyRows: number;
   }): { lines: string[]; spacing: Spacing }[] {
-    const { width, depth } = this.ctx;
+    const { depth } = this.ctx;
     const live: { lines: string[]; spacing: Spacing }[] = [];
-    const liveThinking = this.showThinkingBlocks
-      ? this.view.streamingThinking.flatMap(({ index, text }) =>
-          review
-            ? this.liveThinkingRows(index, text, review)
-            : thinkingCell(text, this.ctx, { latest: true }),
-        )
-      : [];
+    const liveThinking = this.steppedIn(() =>
+      this.showThinkingBlocks
+        ? this.view.streamingThinking.flatMap(({ index, text }) =>
+            review
+              ? this.liveThinkingRows(index, text, review)
+              : thinkingCell(text, this.ctx, { latest: true }),
+          )
+        : [],
+    );
     if (liveThinking.length > 0) {
       live.push({
         lines: liveThinking,
@@ -2674,7 +2856,7 @@ export class App {
       if (pending.settled) return rendered.slice(0, 1);
       if (this.canMoveToBackground(pending) && rendered[0] !== undefined) {
         const hint = styleText(`${GLYPHS.separator} ctrl+z background`, { dim: true }, depth);
-        const room = width - stringWidth(stripAnsi(hint)) - 1;
+        const room = this.options.width - stringWidth(stripAnsi(hint)) - 1;
         const header =
           stringWidth(stripAnsi(rendered[0])) > room
             ? truncateToWidth(rendered[0], room)
@@ -2696,22 +2878,24 @@ export class App {
       let rows: string[];
       if (review && this.isPendingActivity(pending)) {
         if (this.ownsStartedRow(pending)) continue;
-        rows = this.pendingActivityLines(pending, review);
+        rows = this.steppedIn(() => this.pendingActivityLines(pending, review));
       } else if (together(pending)) {
         drawnTogether.add(pending.toolName);
         const group = [...this.pendingTools.values()].filter(
           (other) => other.toolName === pending.toolName && together(other),
         );
-        rows = this.disclosureLines(
-          this.registry.renderRunning(group.map(pendingInfo), this.ctx),
-          false,
-          false,
+        rows = this.steppedIn(() =>
+          this.disclosureLines(
+            this.registry.renderRunning(group.map(pendingInfo), this.ctx),
+            false,
+            false,
+          ),
         );
       } else {
         // Background work is listed in the panel, not the conversation.
         if (pending.taskId !== undefined || pending.subagentId !== undefined) continue;
         // A running row wears the marker its committed row will have.
-        rows = this.disclosureLines(renderPending(pending), false, false);
+        rows = this.steppedIn(() => this.disclosureLines(renderPending(pending), false, false));
       }
       live.push({
         lines: rows,
@@ -2720,9 +2904,6 @@ export class App {
           last: "tool",
           rows: rows.length,
           ...(SUBAGENT_TOOL_NAMES.has(pending.toolName) ? { subagent: true } : {}),
-          ...(this.registry.quiet({ toolName: pending.toolName, args: pending.args })
-            ? { quiet: true }
-            : {}),
         },
       });
     }
@@ -2884,7 +3065,7 @@ export class App {
             ? ` ${GLYPHS.separator} ${this.pickerQuery}`
             : "";
         const remove = this.picker.onDelete
-          ? ` ${GLYPHS.separator} ${this.pickerDeleteValue ? "del again confirm" : `del ${this.picker.deleteLabel ?? "delete"}`}`
+          ? ` ${GLYPHS.separator} ${this.pickerDeleteValue ? "del again confirm" : "del delete"}`
           : "";
         const back = this.picker.onBack ? ` ${GLYPHS.separator} ← back` : "";
         const tab =
@@ -4053,7 +4234,6 @@ export class App {
 
   private activitySummary(item: Extract<TranscriptItem, { kind: "activity" }>): string {
     return this.registry.activitySummary(
-      item.activityKind,
       item.tools.map((tool) => tool.info),
       this.options.depth,
       Math.max(1, this.options.width - MARGIN.length - 2),
@@ -4062,10 +4242,10 @@ export class App {
 
   private renderActivityTool(
     tool: ActivityTool,
-    activityKind: ActivityKind,
     selected: boolean,
     reveal = false,
     width = this.options.width,
+    quiet = false,
   ): string[] {
     const expanded = reveal || tool.expanded;
     if (tool.rendered?.width !== width || tool.rendered.expanded !== expanded) {
@@ -4076,9 +4256,10 @@ export class App {
       };
     }
     const lines = [...tool.rendered.lines];
-    if (activityKind === "edit" && lines.length > 0) {
+    if (lines[0] !== undefined) {
       const diff = (tool.info.result?.details as { diff?: CheckpointDiffFile } | undefined)?.diff;
-      if (diff) lines[0] = `${lines[0]} ${diffLineCounts(diff, this.options.depth)}`;
+      if (diff) lines[0] += ` ${diffLineCounts(diff, this.options.depth)}`;
+      if (quiet) lines[0] = styleUncolored(lines[0], { dim: true }, this.options.depth);
     }
     return [
       ...this.disclosureLines(expanded ? lines : lines.slice(0, 1), expanded, selected),
@@ -4107,9 +4288,11 @@ export class App {
     selectedId?: string,
     revealAll = false,
   ): string[] {
+    const { width, depth } = this.options;
+    const step = item.activityKind === "step";
     if (item.tools.length === 1) {
       const tool = item.tools[0] as ActivityTool;
-      return this.renderActivityTool(tool, item.activityKind, selectedId === tool.id, revealAll);
+      return this.renderActivityTool(tool, selectedId === tool.id, revealAll, width, step);
     }
     const expanded = revealAll || item.expanded;
     const marker = styleText(
@@ -4117,31 +4300,19 @@ export class App {
       {
         ...(selectedId === item.id ? { accent: true, bold: true } : { dim: true }),
       },
-      this.options.depth,
+      depth,
     );
     const text = this.activitySummary(item);
-    const quiet = item.tools[0] !== undefined && this.registry.quiet(item.tools[0].info);
-    const summary = `${MARGIN}${marker} ${quiet ? text : styleText(text, { bold: true }, this.options.depth)}`;
+    const summary = `${MARGIN}${marker} ${step ? styleUncolored(text, { dim: true }, depth) : styleText(text, { bold: true }, depth)}`;
     if (!expanded) return [summary];
     // Children step in two columns under the group, so they read as its body.
-    const childWidth = Math.max(20, this.options.width - 2);
+    const childWidth = Math.max(20, width - 2);
     return [
       summary,
       ...item.tools.flatMap((tool) => [
-        ...(tool.thinking
-          ? this.assistantRows(tool.thinking, { revealAll, inert: true }).map((row) =>
-              // Two columns in, so its text lines up with the verbs of the group's rows.
-              row ? INDENT + row : row,
-            )
-          : []),
+        ...(tool.thinking ? this.assistantRows(tool.thinking, { revealAll, inert: true }) : []),
         ...this.underGroup(
-          this.renderActivityTool(
-            tool,
-            item.activityKind,
-            selectedId === tool.id,
-            revealAll,
-            childWidth,
-          ),
+          this.renderActivityTool(tool, selectedId === tool.id, revealAll, childWidth),
           true,
         ),
       ]),
@@ -4241,6 +4412,33 @@ export class App {
     this.transcriptCache = undefined;
   }
 
+  // Sends text to the main conversation as Enter in its composer does: at once, or
+  // queued while a run is going. False when it was not taken.
+  sendMessage(text: string): boolean {
+    if (this.activeSource === "side") this.toggleSideConversation();
+    return this.deliver(text);
+  }
+
+  private deliver(text: string, content?: UserContent[]): boolean {
+    const { onFollowUp, onSteer } = this.options.callbacks;
+    const kind = !this.running
+      ? undefined
+      : onFollowUp
+        ? "follow-up"
+        : onSteer
+          ? "steer"
+          : undefined;
+    const accepted =
+      kind === "follow-up"
+        ? onFollowUp?.(text, content)
+        : kind === "steer"
+          ? onSteer?.(text, content)
+          : this.submitUser(text, content);
+    if (accepted === false) return false;
+    if (this.running) this.pendingInputs.push({ kind: kind ?? "steer", text });
+    return true;
+  }
+
   private submitUser(text: string, content?: UserContent[]): boolean | undefined {
     const pending: TranscriptItem = { kind: "user", text, pending: true };
     this.pushTranscript(pending);
@@ -4283,12 +4481,15 @@ export class App {
           (options.revealAll === true || options.item?.openThinking?.has(index) === true) &&
           thinkingExpandable(block.thinking, this.ctx);
         const start = lines.length;
+        // In line with the calls it led to.
         lines.push(
-          ...thinkingCell(block.thinking, this.ctx, {
-            expanded,
-            selected: options.selected === index,
-            ...(options.inert ? { inert: true } : {}),
-          }),
+          ...this.steppedIn(() =>
+            thinkingCell(block.thinking, this.ctx, {
+              expanded,
+              selected: options.selected === index,
+              ...(options.inert ? { inert: true } : {}),
+            }),
+          ),
         );
         options.thinking?.push({ index, start, end: lines.length });
         openBefore = expanded;
@@ -4930,24 +5131,7 @@ export class App {
         } else if (text.startsWith("/")) {
           if (!this.handleLocalCommand(text)) this.options.callbacks.onCommand?.(text);
         } else {
-          const content = this.contentWithImages(text);
-          const { onFollowUp, onSteer } = this.options.callbacks;
-          const kind = !this.running
-            ? undefined
-            : onFollowUp
-              ? "follow-up"
-              : onSteer
-                ? "steer"
-                : undefined;
-          const accepted =
-            kind === "follow-up"
-              ? onFollowUp?.(text, content)
-              : kind === "steer"
-                ? onSteer?.(text, content)
-                : this.submitUser(text, content);
-          if (this.running && accepted !== false) {
-            this.pendingInputs.push({ kind: kind ?? "steer", text });
-          }
+          this.deliver(text, this.contentWithImages(text));
         }
         return;
       }
@@ -5309,18 +5493,20 @@ export class App {
   private filterCommands(): void {
     // Only the command word filters, so arguments typed after it keep its row.
     const query = (this.inputEditor.text.slice(1).split(" ")[0] ?? "").toLowerCase();
-    this.commandList.setItems(
+    const matches =
       query.length === 0
         ? this.menuCommands
-        : this.menuCommands.filter((c) => c.label.toLowerCase().startsWith(query)),
-    );
+        : this.menuCommands.filter((c) => c.label.toLowerCase().startsWith(query));
+    // A longer command can be listed before the one named in full.
+    const exact = matches.find((c) => c.label.toLowerCase() === query);
+    this.commandList.setItems(matches, exact?.label);
   }
 
   private handleLocalCommand(command: string): boolean {
     if (command.trim() !== `/${COLLAPSE_COMMAND.label}`) return false;
     let changed = false;
     for (const item of this.transcript) {
-      if (item.kind === "tool") {
+      if (item.kind === "tool" || item.kind === "turn") {
         changed ||= item.expanded;
         item.expanded = false;
         continue;

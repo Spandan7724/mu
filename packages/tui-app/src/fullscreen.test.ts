@@ -28,6 +28,7 @@ function setup(
   copy?: (text: string) => Promise<CopyResult>,
   hooks: SurfaceHooks = {},
   version?: string,
+  foldTurns = true,
 ) {
   const written: string[] = [];
   const io = {
@@ -53,6 +54,7 @@ function setup(
     contextWindow: 272_000,
     ...(version ? { version } : {}),
     fullscreen: true,
+    foldTurns,
     registry,
     callbacks: {
       onSubmit: () => {},
@@ -313,7 +315,7 @@ describe("fullscreen surface", () => {
     expect(screen.styleAt(x, y)).not.toEqual(screen.styleAt(x - 1, y));
   });
 
-  test("the wheel scrolls back; the badge appears only when new output arrives", () => {
+  test("scrolled up, a centered prompt leads back and says when new output arrives", () => {
     const { app, show, send } = setup();
     converse(app, 30);
     expect(show().join("\n")).toContain("question 29");
@@ -321,7 +323,8 @@ describe("fullscreen surface", () => {
     send({ type: "scroll", direction: "up", column: 5, row: 5 });
     let lines = show();
     expect(lines.join("\n")).not.toContain("question 29");
-    expect(lines.join("\n")).not.toContain("new output");
+    const jump = lines.find((line) => line.includes("jump to latest ↓ · ctrl+end"));
+    expect(jump).toBeDefined();
     const top = lines[0];
     converse(app, 1);
     lines = show();
@@ -330,7 +333,51 @@ describe("fullscreen surface", () => {
     send({ type: "key", key: { name: "end", ctrl: true, alt: false, shift: false } });
     lines = show();
     expect(lines.join("\n")).toContain("question 0");
-    expect(lines.join("\n")).not.toContain("new output");
+    expect(lines.join("\n")).not.toContain("ctrl+end");
+  });
+
+  test("a redraw after the exit leaves the terminal alone", () => {
+    const { surface, show, written } = setup();
+    show();
+    surface.finish();
+    written.length = 0;
+    surface.renderNow();
+    expect(written).toEqual([]);
+  });
+
+  test("clicking the prompt to the latest output goes there, also during a search", () => {
+    const { app, show, send, mouse } = setup();
+    converse(app, 30);
+    show();
+    for (const find of [false, true]) {
+      if (find) send({ type: "key", key: { name: "f", ctrl: true, alt: false, shift: false } });
+      send({ type: "scroll", direction: "up", column: 5, row: 5 });
+      send({ type: "scroll", direction: "up", column: 5, row: 5 });
+      const lines = show();
+      const y = lines.findIndex((line) => line.includes("jump to latest"));
+      const x = lines[y]?.indexOf("jump to latest") ?? -1;
+      const end = x + "jump to latest ↓ · ctrl+end".length;
+      expect(Math.abs(x - (80 - end))).toBeLessThanOrEqual(2);
+      mouse("press", x + 3, y);
+      mouse("release", x + 3, y);
+      expect(show().join("\n")).toContain("question 29");
+      expect(show().join("\n")).not.toContain("jump to latest");
+    }
+  });
+
+  test("a conversation that fits has nothing to jump to; a menu hides the prompt", () => {
+    const { app, show, send } = setup();
+    converse(app, 1);
+    show();
+    send({ type: "key", key: { name: "home", ctrl: true, alt: false, shift: false } });
+    expect(show().join("\n")).not.toContain("jump to latest");
+    converse(app, 30);
+    show();
+    send({ type: "scroll", direction: "up", column: 5, row: 5 });
+    send({ type: "scroll", direction: "up", column: 5, row: 5 });
+    expect(show().join("\n")).toContain("jump to latest");
+    send({ type: "key", key: { name: "p", ctrl: true, alt: false, shift: false } });
+    expect(show().join("\n")).not.toContain("jump to latest");
   });
 
   test("/ opens the palette as a float and narrows it as you type", () => {
@@ -606,6 +653,38 @@ describe("fullscreen surface", () => {
     mouse("press", line.x, line.y);
     mouse("release", line.x, line.y);
     expect(app.editor.offset).toBe(first.length + 1 + "second ".length);
+  });
+
+  for (const width of [24, 25, 26, 27]) {
+    test(`click after a selection counts every space at a wrap (${width} columns)`, () => {
+      const { app, show, type, mouse } = setup(width, 24);
+      const draft = "alpha beta gamma     delta";
+      type(draft);
+      const before = show();
+      const y = before.findIndex((row) => row.includes("alpha"));
+      const x = before[y]?.indexOf("alpha") ?? -1;
+      mouse("press", x, y);
+      mouse("drag", x + 4, y);
+      mouse("release", x + 4, y);
+      expect(app.editor.selectedText).toBe("alpha");
+      const after = show();
+      const row = after.findIndex((line) => line.includes("delta"));
+      const col = after[row]?.indexOf("delta") ?? -1;
+      expect(row).toBeGreaterThan(y);
+      mouse("press", col, row);
+      mouse("release", col, row);
+      expect(app.editor.offset).toBe(draft.indexOf("delta"));
+      type("X");
+      expect(app.editor.text).toBe(draft.replace("delta", "Xdelta"));
+    });
+  }
+
+  test("a narrow message box wraps before its right border clips the draft", () => {
+    const { show, type } = setup(25, 24);
+    const draft = "abcdefghijklmnopqrstuvwxyz";
+    type(draft);
+    const rows = show().filter((row) => row.startsWith(" │"));
+    expect(rows.map((row) => row.slice(5, -2).trimEnd()).join("")).toBe(draft);
   });
 
   test("a drag selects draft text without copying; ctrl+c copies, typing replaces", () => {
@@ -1439,5 +1518,261 @@ describe("fullscreen surface", () => {
     } finally {
       setInlineImages(undefined);
     }
+  });
+});
+
+describe("a finished turn", () => {
+  const says = (text: string, calls = false) => ({
+    role: "assistant",
+    content: [
+      { type: "text", text },
+      ...(calls ? [{ type: "toolCall", id: "x", name: "bash", arguments: {} }] : []),
+    ],
+    model: "fake/fake-1",
+    stopReason: calls ? "toolUse" : "stop",
+    timestamp: 1,
+  });
+  const asks = (text: string) => ({
+    role: "user",
+    content: [{ type: "text", text }],
+    timestamp: 1,
+  });
+  const ended = (text: string) =>
+    ({ type: "message_end", message: says(text) }) as unknown as AgentEvent;
+
+  function working({ height = 30, foldTurns = true } = {}) {
+    const kit = setup(80, height, undefined, {}, undefined, foldTurns);
+    const { app } = kit;
+    const emit = (event: unknown) => app.handleEvent(event as AgentEvent);
+    const ask = (text: string) => emit({ type: "message_end", message: asks(text) });
+    const say = (text: string) => emit({ type: "message_end", message: says(text, true) });
+    let id = 0;
+    const ran = (command: string, output = "ok") => {
+      const toolCallId = `c${++id}`;
+      emit({ type: "tool_execution_start", toolCallId, toolName: "bash", args: { command } });
+      emit({
+        type: "tool_execution_end",
+        toolCallId,
+        result: {
+          role: "toolResult",
+          toolCallId,
+          toolName: "bash",
+          content: [{ type: "text", text: output }],
+          details: { exitCode: 0 },
+          isError: false,
+          timestamp: 1,
+        },
+      });
+    };
+    const end = (reason = "done") => emit({ type: "agent_end", messages: [], reason });
+    const pane = () => {
+      const lines = kit.show();
+      return lines
+        .slice(
+          0,
+          lines.findIndex((line) => line.includes("╭")),
+        )
+        .filter(Boolean);
+    };
+    return { ...kit, emit, ask, say, ran, end, pane };
+  }
+
+  const turn = (kit: ReturnType<typeof working>) => {
+    kit.ask("fix it");
+    kit.emit({ type: "agent_start" });
+    kit.say("Looking.");
+    kit.ran("make", "needle in output");
+    kit.ran("make test");
+    kit.say("Trying again.");
+    kit.ran("make all");
+    kit.emit({ type: "message_end", message: says("Fixed.") });
+  };
+
+  test("folds into one row above its answer, which opens to its steps", () => {
+    const kit = working();
+    turn(kit);
+    expect(kit.pane().some((line) => line.includes("Looking."))).toBe(true);
+    kit.end();
+    const folded = kit.pane();
+    expect(folded).toHaveLength(3);
+    expect(folded[0]).toContain("fix it");
+    expect(folded[1]).toMatch(/^ {2}› worked for \S+ · ran 3 commands$/);
+    expect(folded[2]).toBe("  Fixed.");
+
+    const y = kit.show().findIndex((line) => line.includes("worked for"));
+    kit.mouse("press", 6, y);
+    kit.mouse("release", 6, y);
+    expect(kit.pane().slice(1)).toEqual([
+      expect.stringMatching(/^ {2}⌄ worked for/),
+      "    Looking.",
+      "      › Ran 2 commands",
+      "    Trying again.",
+      "      › ran make all · ✓",
+      "  Fixed.",
+    ]);
+  });
+
+  test("a click that opens more than fits keeps the clicked row in view", () => {
+    const kit = working({ height: 16 });
+    kit.ask("fix it");
+    kit.emit({ type: "agent_start" });
+    for (let i = 0; i < 12; i++) {
+      kit.say(`Step ${i}.`);
+      kit.ran(`make ${i}`);
+    }
+    kit.emit({ type: "message_end", message: says("All fixed.") });
+    kit.end();
+    const y = kit.show().findIndex((line) => line.includes("worked for"));
+    kit.mouse("press", 6, y);
+    kit.mouse("release", 6, y);
+    const opened = kit.pane();
+    expect(opened.some((line) => line.includes("worked for"))).toBe(true);
+    expect(opened.some((line) => line.includes("Step 0."))).toBe(true);
+    expect(opened.some((line) => line.includes("All fixed."))).toBe(false);
+  });
+
+  test("nothing moves while the reader is scrolled up; it folds on the way back", () => {
+    const kit = working({ height: 14 });
+    turn(kit);
+    for (let i = 0; i < 6; i++) {
+      kit.say(`Step ${i}.`);
+      kit.ran(`make ${i}`);
+    }
+    kit.emit({ type: "message_end", message: says("All fixed.") });
+    kit.show();
+    kit.key("pageup");
+    // The scrollbar and the way-back badge may change; the words may not.
+    const words = () => kit.pane().map((line) => line.replace(/ {3,}.*$/, ""));
+    const before = words();
+    expect(before.join("\n")).toContain("Step 3.");
+    kit.end();
+    expect(words()).toEqual(before);
+    kit.send({ type: "key", key: { name: "end", ctrl: true, alt: false, shift: false } });
+    kit.show();
+    const after = kit.pane();
+    expect(after.some((line) => line.includes("worked for"))).toBe(true);
+    expect(after.some((line) => line.includes("Step 5."))).toBe(false);
+  });
+
+  test("find reaches inside it, opens it on enter and folds it again on escape", () => {
+    const kit = working();
+    turn(kit);
+    kit.end();
+    kit.show();
+    kit.send({ type: "key", key: { name: "f", ctrl: true, alt: false, shift: false } });
+    kit.type("needle");
+    expect(kit.show().join("\n")).toContain("1 closed item match");
+    kit.key("return");
+    kit.show();
+    expect(kit.show().join("\n")).toContain("needle in output");
+    kit.key("escape");
+    expect(kit.pane()).toHaveLength(3);
+  });
+
+  test("ctrl+o opens it with every call, and closes it again", () => {
+    const kit = working();
+    turn(kit);
+    kit.end();
+    kit.show();
+    const all = { type: "key", key: { name: "o", ctrl: true, alt: false, shift: false } } as const;
+    kit.send(all);
+    expect(kit.show().join("\n")).toContain("needle in output");
+    kit.send(all);
+    expect(kit.show().join("\n")).not.toContain("Looking.");
+  });
+
+  test("a message sent while it worked stays in view", () => {
+    const kit = working();
+    kit.ask("fix it");
+    kit.emit({ type: "agent_start" });
+    kit.say("Looking.");
+    kit.ran("make");
+    kit.ask("and the docs");
+    kit.say("Docs too.");
+    kit.ran("make docs");
+    kit.app.handleEvent(ended("Fixed."));
+    kit.end();
+    const rows = kit.pane();
+    expect(rows).toHaveLength(4);
+    expect(rows[1]).toContain("ran 2 commands");
+    expect(rows[2]).toContain("and the docs");
+  });
+
+  test("a queued follow-up is a turn of its own; the run's row keeps the time", () => {
+    const kit = working();
+    turn(kit);
+    kit.ask("now the docs");
+    kit.say("Writing.");
+    kit.ran("make docs");
+    kit.app.handleEvent(ended("Written."));
+    kit.end();
+    expect(kit.pane().map((line) => line.trim().replace(/^▎ */, ""))).toEqual([
+      "fix it",
+      "› ran 3 commands",
+      "Fixed.",
+      "now the docs",
+      "› ran 1 command",
+      "Written.",
+      expect.stringMatching(/^worked for/),
+    ]);
+  });
+
+  test("an answer without calls, an interrupted run and foldTurns false stay as they are", () => {
+    const plain = working();
+    plain.ask("hi");
+    plain.emit({ type: "agent_start" });
+    plain.app.handleEvent(ended("Hello."));
+    plain.end();
+    expect(plain.pane().some((line) => line.startsWith("  worked for"))).toBe(true);
+
+    for (const [kit, reason] of [
+      [working(), "aborted"],
+      [working({ foldTurns: false }), "done"],
+    ] as const) {
+      turn(kit);
+      kit.end(reason);
+      expect(kit.pane().some((line) => line.includes("Trying again."))).toBe(true);
+    }
+  });
+
+  test("a turn with something open in it stays open", () => {
+    const kit = working();
+    turn(kit);
+    kit.app.setAllExpanded(true);
+    kit.end();
+    expect(kit.pane().join("\n")).toContain("needle in output");
+  });
+
+  test("a resumed session folds its finished turns without claiming a time", () => {
+    const { app, show } = setup(80, 30);
+    const result = (toolCallId: string) => ({
+      role: "toolResult",
+      toolCallId,
+      toolName: "bash",
+      content: [{ type: "text", text: "ok" }],
+      details: { exitCode: 0 },
+      isError: false,
+      timestamp: 1,
+    });
+    const failed = { ...says("Broke."), stopReason: "error" };
+    app.replaceTranscript([
+      asks("one"),
+      says("Looking.", true),
+      result("x"),
+      says("Done."),
+      asks("two"),
+      says("Trying.", true),
+      result("x"),
+      failed,
+      asks("three"),
+      says("Again.", true),
+      result("x"),
+      says("Finished."),
+    ] as never);
+    const rows = show().map((line) => line.trim());
+    expect(rows).not.toContain("Looking.");
+    expect(rows).toContain("Trying.");
+    expect(rows).not.toContain("Again.");
+    expect(rows.filter((row) => row === "› ran 1 command")).toHaveLength(2);
   });
 });

@@ -14,6 +14,12 @@ An extension is a TypeScript or JavaScript file that adds tools, slash commands,
 
 Mu loads every `.ts` and `.js` file in these folders, in alphabetical order. If an extension fails to load, Mu reports it and loads the rest.
 
+## Reload extensions
+
+After adding, editing, or removing an extension, run `/reload-extensions` in the main conversation. Mu saves the session, restarts in the same terminal, and reopens the conversation with the current model and permission mode. Wait for background work to finish and close any side conversation first. On systems without process replacement, restart Mu manually.
+
+`/reload` only refreshes instruction files.
+
 ## Write an extension
 
 An extension's default export has a `name` and an `activate` function. `activate` receives the extension API, which it uses to register what it adds. This extension adds a tool, a slash command and a hook that blocks force pushes:
@@ -51,7 +57,7 @@ const extension: Extension = {
 export default extension;
 ```
 
-Save it as `.mu/extensions/guard.ts` and restart Mu. `/utc` appears in the command menu, and the model can call `utc_now`.
+Save it as `.mu/extensions/guard.ts` and run `/reload-extensions` in the interactive app. `/utc` appears in the command menu, and the model can call `utc_now`.
 
 The `import type` line gives you type checking in an editor where `@mu-agent/mu` is installed. Mu doesn't need it at runtime. Don't import a runtime copy of `@mu-agent/mu` or another `@mu-agent/*` package in an extension. A second copy shares no classes or registries with the one running Mu, and Mu prints a warning that names both versions.
 

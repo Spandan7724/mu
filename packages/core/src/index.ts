@@ -5,6 +5,7 @@ recordCopy("@mu-agent/core", VERSION);
 
 export type {
   CheckpointDiffFile,
+  CheckpointDiffOptions,
   CheckpointEntry,
   CheckpointProvider,
 } from "./checkpoint.ts";

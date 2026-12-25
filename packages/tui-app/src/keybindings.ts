@@ -160,12 +160,33 @@ export const FULLSCREEN_KEYBINDING_GROUPS: KeybindingGroup[] = [
     ],
   },
   {
+    title: "/diff",
+    bindings: [
+      { keys: "type", description: "write to mu about the marked lines" },
+      {
+        keys: "enter",
+        description: "send the message and every one kept (while mu works, queue them)",
+      },
+      { keys: "tab", description: "in a message: keep it, send later; else session · last prompt" },
+      { keys: "backspace", description: "edit the kept message on these lines" },
+      {
+        keys: "ctrl+↑↓ · alt+↑↓",
+        description: "the previous · next change (alt where macOS takes ctrl)",
+      },
+      { keys: "ctrl+f", description: "filter files by path; ↑↓ choose, enter apply, esc clear" },
+      { keys: "←→", description: "the previous · next file" },
+      { keys: "space", description: "select the file's whole diff (clicking its name does too)" },
+      { keys: "shift+↑↓ · drag", description: "select lines; ctrl+c copies them" },
+      { keys: "ctrl+l", description: "before and after side by side, on a wide terminal" },
+      { keys: "del twice", description: "put the file back as it was before the session" },
+    ],
+  },
+  {
     title: "Menus and windows",
     bindings: [
       { keys: "↑↓ · click", description: "select · choose" },
       { keys: "enter · tab", description: "choose · complete a command to add arguments" },
       { keys: "←→", description: "the thinking level, in /model" },
-      { keys: "del twice", description: "revert that file to before the session, in /diff" },
       { keys: "esc · click outside", description: "close" },
       {
         keys: "click an approval option",
