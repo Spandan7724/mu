@@ -250,6 +250,34 @@ describe("the /diff window", () => {
     expect(submitted[0]).not.toContain("\u001b");
   });
 
+  test("added and removed rows carry a green or red tint in both layouts", async () => {
+    const { open, show, screen, key } = setup({ color: true });
+    const before = 'const name = "old";';
+    const after = 'const name = "new";';
+    await open([changed("sample.ts", 3, [[2, [before], [after]]])]);
+    for (const split of [false, true]) {
+      if (split) key("l", { ctrl: true });
+      const lines = show();
+      const row = (part: string) => {
+        const y = lines.findIndex((line) => line.includes(part));
+        expect(y).toBeGreaterThanOrEqual(0);
+        return y;
+      };
+      const bg = (part: string) => {
+        const y = row(part);
+        return screen.styleAt(lines[y]?.indexOf(part) ?? 0, y).bg;
+      };
+      const del = bg(`− ${before}`);
+      const add = bg(`+ ${after}`);
+      expect(del).toBeDefined();
+      expect(add).toBeDefined();
+      expect(del).not.toEqual(add);
+      expect(bg("line 1")).toBeUndefined();
+      // The tint reaches the end of the row, past the text.
+      expect(screen.styleAt(100, row(`+ ${after}`)).bg).toEqual(add);
+    }
+  });
+
   test("the two revisions carry independent multiline scopes through unchanged lines", async () => {
     const { open, show, screen, key } = setup({ color: true });
     await open([

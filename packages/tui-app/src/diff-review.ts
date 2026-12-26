@@ -57,6 +57,8 @@ export interface ReviewTheme {
   accent: CellStyle;
   err: CellStyle;
   highlight: CellStyle;
+  diffAdd: CellStyle;
+  diffDel: CellStyle;
 }
 
 // What the surface lends it to draw and act with.
@@ -935,20 +937,43 @@ export class DiffReview {
     const { from, to } = this.target();
     const aimed = this.wholeFile || (index >= from && index <= to);
     const here = !this.wholeFile && index === this.cursor;
-    const band = here ? userBandOpen(t.depth) : "";
     const { left, right } = this.sides(row, this.body.width);
     const half = Math.floor((this.body.width - 3) / 2);
+    const addTint = this.kit.style(t.diffAdd);
+    const delTint = this.kit.style(t.diffDel);
+    const unified = row.line !== undefined;
+    const leftTint = unified
+      ? row.line?.kind === "add"
+        ? addTint
+        : row.line?.kind === "del"
+          ? delTint
+          : 0
+      : row.left?.kind === "del"
+        ? delTint
+        : 0;
+    const rightTint = unified ? 0 : row.right?.kind === "add" ? addTint : 0;
+    // A changed row already carries its own tint; the pointer still marks the cursor.
+    const band = here && !leftTint && !rightTint ? userBandOpen(t.depth) : "";
     const out: Painter[] = [];
     for (let k = 0; k < Math.max(left.length, right.length); k++)
       out.push((b, x, y, width) => {
         if (band) this.kit.ansi(b, x, y, `${band}${" ".repeat(width)}\u001b[0m`);
-        const base = band ? b.style(x, y) : 0;
+        const bandBase = band ? b.style(x, y) : 0;
+        const leftBase = bandBase || leftTint;
+        const rightBase = bandBase || rightTint;
+        if (!band && leftTint)
+          b.fill({ x, y, width: this.split ? half + 2 : width, height: 1 }, leftTint);
+        if (!band && rightTint)
+          b.fill(
+            { x: x + half + 3, y, width: Math.max(0, width - half - 3), height: 1 },
+            rightTint,
+          );
         const mark = here && k === 0 ? "❯" : aimed ? "▎" : "";
-        if (mark) b.text(x, y, mark, b.table.with(base, t.accent));
-        this.kit.ansi(b, x + 2, y, left[k] ?? "", base);
+        if (mark) b.text(x, y, mark, b.table.with(leftBase, t.accent));
+        this.kit.ansi(b, x + 2, y, left[k] ?? "", leftBase);
         if (!this.split) return;
-        b.text(x + 2 + half, y, "│", b.table.with(base, t.faint));
-        this.kit.ansi(b, x + 3 + half, y, right[k] ?? "", base);
+        b.text(x + 2 + half, y, "│", b.table.with(bandBase, t.faint));
+        this.kit.ansi(b, x + 3 + half, y, right[k] ?? "", rightBase);
       });
     const editing = this.draft ? this.noteHere() : undefined;
     for (const note of this.place().at.get(index) ?? [])

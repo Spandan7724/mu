@@ -14,6 +14,7 @@ import {
   graphemeWidth,
   type InputEvent,
   type Key,
+  mix,
   type Rect,
   RowsSelection,
   renderMarkdown,
@@ -173,6 +174,8 @@ interface Theme {
   ok: CellStyle;
   err: CellStyle;
   highlight: CellStyle;
+  diffAdd: CellStyle;
+  diffDel: CellStyle;
   // A find match that is not the current one.
   match: CellStyle;
   badge: CellStyle;
@@ -210,6 +213,12 @@ function makeTheme(depth: ColorDepth): Theme {
   // near-black.
   const muted = color(light ? [95, 101, 114] : [142, 147, 158], 8);
   const tint = color(oklch(light ? 0.93 : 0.36, light ? 0.06 : 0.07, 82), 3);
+  const paper = bg ?? (light ? [255, 255, 255] : [20, 20, 24]);
+  const diffBg = (hue: RGB, amount: number): CellStyle => {
+    if (depth === "none" || depth === "ansi16") return {};
+    const cell = color(mix(paper, hue, amount), 0);
+    return cell === undefined ? {} : { bg: cell };
+  };
   return {
     depth,
     text: {},
@@ -224,6 +233,8 @@ function makeTheme(depth: ColorDepth): Theme {
     ok: role(148, 2),
     err: role(25, 1),
     highlight,
+    diffAdd: diffBg(light ? [22, 163, 74] : [34, 197, 94], light ? 0.12 : 0.14),
+    diffDel: diffBg(light ? [220, 38, 38] : [239, 68, 68], light ? 0.1 : 0.16),
     // Other matches: a pale tint under the text, so they read as found but not chosen.
     match:
       depth === "none" || depth === "ansi16" || tint === undefined
