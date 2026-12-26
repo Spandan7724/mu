@@ -165,8 +165,15 @@ export function panelBox(
     const room = inner - stringWidth(stripAnsi(lead));
     return MARGIN + lead + dim(truncateToWidth(entry.meta, Math.max(1, room)));
   });
-  const hidden = entries.length - shown.length;
-  if (hidden > 0) rows.push(MARGIN + dim(`  … ${hidden} more`));
+  const above = first;
+  const below = entries.length - first - shown.length;
+  if (above > 0 || below > 0) {
+    const parts = [
+      ...(above > 0 ? [`${above} above`] : []),
+      ...(below > 0 ? [`${below} more`] : []),
+    ];
+    rows.push(MARGIN + dim(`  … ${parts.join(sep)}`));
+  }
   const current = entries[selected];
   const keys = [
     ...(current ? ["enter open"] : []),

@@ -7202,6 +7202,21 @@ describe("subagents and shells panel", () => {
     expect(app.currentMode).toBe("composing");
   });
 
+  test("the panel's overflow line follows the scroll window", () => {
+    const { app } = harness();
+    for (let i = 1; i <= 8; i++) startSubagent(app, `task-${i}`);
+    press(app, "down");
+    expect(bottom(app).join("\n")).toContain("… 2 more");
+
+    for (let i = 0; i < 4; i++) press(app, "down");
+    expect(bottom(app).join("\n")).toContain("… 1 above · 1 more");
+
+    for (let i = 0; i < 3; i++) press(app, "down");
+    const panel = bottom(app).join("\n");
+    expect(panel).toContain("… 2 above");
+    expect(panel).not.toContain("more");
+  });
+
   test("a tab shows only while it has something running", () => {
     const { app } = harness();
     startSubagent(app);
