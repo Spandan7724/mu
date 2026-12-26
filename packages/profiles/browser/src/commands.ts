@@ -19,7 +19,7 @@ export function formatStatus(browser: BrowserManager, ledger: CommitLedger): str
       : []),
     `tabs: ${status.tabs}`,
     `background tabs: ${status.background ? "on" : "off"} (/background to change)`,
-    `parallel sub-tasks: ${status.runningLanes} running, up to ${status.maxLanes} at once`,
+    `parallel sub-tasks: ${status.runningLanes} running${status.maxLanes === undefined ? " (no lane limit)" : `, up to ${status.maxLanes} at once`}`,
     "",
     "consequential actions this session:",
     formatLedger(ledger.records()),

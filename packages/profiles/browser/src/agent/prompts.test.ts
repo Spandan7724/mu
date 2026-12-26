@@ -44,7 +44,7 @@ test("the prompt names the configured parallel lane limit", () => {
     promptFor("anthropic/claude-x", "claude-sonnet", lanes)
       .map((section) => section.text)
       .join("\n");
-  expect(text()).toContain("at most 10 at a time");
+  expect(text()).toContain("as many at a time as you call");
   expect(text(4)).toContain("at most 4 at a time");
 });
 

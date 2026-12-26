@@ -10,7 +10,6 @@ import {
 import type { LlmContext, ModelInfo, Provider, StreamOpts } from "@mu-agent/ai";
 import { type AgentMessage, permissionPreviewLines } from "@mu-agent/core";
 import { FakeProvider, fakeModel, type ScriptedTurn } from "@mu-agent/core/testing";
-import { DEFAULT_MAX_LANES } from "../config.ts";
 import { type BrowserProfile, browserProfile } from "../index.ts";
 import { describeWithBrowser, tempUserDataDir, testBrowserPath } from "../testing/chrome.ts";
 import { type FixtureSite, startFixtureSite } from "../testing/fixture-site.ts";
@@ -185,10 +184,8 @@ describeWithBrowser("parallel browser sub-tasks", () => {
       labels.map((label) => taskSession(label, AbortSignal.timeout(10_000))),
     );
     try {
-      expect(profile.browser.status()).toMatchObject({
-        maxLanes: DEFAULT_MAX_LANES,
-        runningLanes: 4,
-      });
+      expect(profile.browser.status()).toMatchObject({ runningLanes: 4 });
+      expect(profile.browser.status().maxLanes).toBeUndefined();
       const run = async (
         session: (typeof sessions)[number],
         id: string,

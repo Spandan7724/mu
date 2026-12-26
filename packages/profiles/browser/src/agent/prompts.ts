@@ -1,10 +1,14 @@
 import { inModelFamily, type ModelInfo, type PromptSection } from "@mu-agent/ai";
-import { DEFAULT_MAX_LANES } from "../config.ts";
 
 // Static sections only (prompt-cache prefix). Session facts arrive as the
 // environment message; page content only ever arrives inside tool results.
+const parallelLimit = (maxLanes: number | undefined) =>
+  maxLanes === undefined
+    ? "as many at a time as you call"
+    : `at most ${maxLanes} at a time (more wait for a free slot)`;
+
 const basePrompt = (
-  maxLanes: number,
+  maxLanes: number | undefined,
 ) => `You are mu, an agent that completes the user's task in a real web browser through tools. The browser is the user's own logged-in browser profile: act carefully, as the user would.
 
 How you work:
@@ -63,7 +67,7 @@ Long tasks:
 - If something is unclear, keep doing the work that does not depend on the answer, and ask in your final answer together with what is left.
 
 Parallel work:
-- Independent items (several applications, the same lookup on several sites) can run side by side: call task once per item, all in the same turn. Each sub-task works in browser tabs of its own, at most ${maxLanes} at a time (more wait for a free slot). It cannot see this conversation, your tabs or your notes.
+- Independent items (several applications, the same lookup on several sites) can run side by side: call task once per item, all in the same turn. Each sub-task works in browser tabs of its own, ${parallelLimit(maxLanes)}. It cannot see this conversation, your tabs or your notes.
 - Give each sub-task a complete brief: the goal and URL, which files in your folder to use, exactly what it may submit or must stop before, its own progress file (progress/<item>.md), and what to report back.
 - Only run items in parallel that do not depend on each other or share page state (two drafts in one mailbox, one shopping cart). One or two short items are quicker done yourself.
 - Sub-tasks' approvals go to the user directly. When they finish, check each report, update the overall progress file, and tell the user per item what was done, what waits for them, and which tabs were left open for review.
@@ -86,7 +90,7 @@ const GPT_ADDENDUM = `Be literal and decisive with tools. Batch independent call
 export function browserPrompt(
   _modelRef: string,
   model: ModelInfo,
-  maxLanes = DEFAULT_MAX_LANES,
+  maxLanes?: number,
 ): PromptSection[] {
   const sections: PromptSection[] = [{ text: basePrompt(maxLanes) }];
   if (inModelFamily(model, "gpt", "o")) sections.push({ text: GPT_ADDENDUM });

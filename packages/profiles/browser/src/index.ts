@@ -64,7 +64,7 @@ export async function browserEnvironment(
     connection:
       config.connect === "cdp" ? `cdp endpoint ${config.cdpUrl}` : "managed persistent profile",
     headless: String(config.headless),
-    maxLanes: String(config.maxLanes),
+    maxLanes: config.maxLanes === undefined ? "unlimited" : String(config.maxLanes),
     vision: config.vision,
     workspace: config.workspace,
     userHome: config.home,

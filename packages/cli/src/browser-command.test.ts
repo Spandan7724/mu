@@ -166,7 +166,7 @@ describeWithBrowser("mu browser status and close", () => {
       }) as never;
     const before = (await command("browser")?.run(ctx(""))) as { message: string };
     expect(before.message).toContain("not connected (starts on the first browser action)");
-    expect(before.message).toContain("parallel sub-tasks: 0 running, up to 10 at once");
+    expect(before.message).toContain("parallel sub-tasks: 0 running (no lane limit)");
     profile.ledger.append({
       id: "c1",
       at: Date.UTC(2026, 8, 29),

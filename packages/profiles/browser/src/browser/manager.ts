@@ -5,7 +5,6 @@ import { DataFlowGuard } from "../agent/dataflow.ts";
 import { type CdpConnection, CdpError, isCdpError } from "../cdp/connection.ts";
 import { CdpSession } from "../cdp/session.ts";
 import type { Protocol } from "../cdp/types.ts";
-import { DEFAULT_MAX_LANES } from "../config.ts";
 import { SecretRegistry } from "../page/secrets.ts";
 import {
   type BrowserLauncher,
@@ -52,7 +51,7 @@ export interface BrowserStatus {
   executable?: string;
   headless: boolean;
   background: boolean;
-  maxLanes: number;
+  maxLanes: number | undefined;
   runningLanes: number;
   tabs: number;
   activeTab?: TabInfo;
@@ -781,14 +780,15 @@ export class BrowserManager {
     return undefined;
   }
 
-  get maxLanes(): number {
-    return Math.max(1, this.options.maxLanes ?? DEFAULT_MAX_LANES);
+  get maxLanes(): number | undefined {
+    return this.options.maxLanes === undefined ? undefined : Math.max(1, this.options.maxLanes);
   }
 
-  // A lane for one parallel sub-task, once fewer than maxLanes are running.
+  // A lane for one parallel sub-task, queued only when maxLanes is configured.
   async openLane(label: string, signal: AbortSignal): Promise<BrowserManager> {
     const running = () => [...this.shared.lanes].filter((lane) => lane.laneId !== MAIN).length;
-    while (running() >= this.maxLanes) await this.laneFreed(signal);
+    const limit = this.maxLanes;
+    while (limit !== undefined && running() >= limit) await this.laneFreed(signal);
     return new BrowserManager(this.options, this.shared, {
       id: `lane-${this.shared.nextLane++}`,
       label,

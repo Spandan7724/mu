@@ -106,4 +106,15 @@ describeWithBrowser("parallel lanes share one browser without sharing tabs", () 
     await Promise.all([next.release(), ...lanes.slice(1).map((lane) => lane.release())]);
     expect(main.status()).toMatchObject({ maxLanes: LANE_LIMIT, runningLanes: 0 });
   });
+
+  test("the default has no lane limit, so every spawned sub-task gets a lane", async () => {
+    const unlimited = new BrowserManager({ ...main.options, maxLanes: undefined });
+    const lanes = await Promise.all(
+      Array.from({ length: 12 }, (_, index) => unlimited.openLane(`item ${index}`, signal())),
+    );
+    expect(unlimited.status().maxLanes).toBeUndefined();
+    expect(unlimited.status().runningLanes).toBe(12);
+    await Promise.all(lanes.map((lane) => lane.release()));
+    expect(unlimited.status().runningLanes).toBe(0);
+  });
 });

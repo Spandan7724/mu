@@ -6,8 +6,6 @@ import { z } from "zod";
 import type { BrowserLauncher } from "./browser/connect.ts";
 import type { Size } from "./browser/launch.ts";
 
-export const DEFAULT_MAX_LANES = 10;
-
 export interface BrowserProfileOptions {
   browserProfile?: string | undefined;
   connect?: "managed" | "cdp" | undefined;
@@ -16,7 +14,7 @@ export interface BrowserProfileOptions {
   channel?: "chrome" | "chromium" | "brave" | "edge" | undefined;
   headless?: boolean | undefined;
   background?: boolean | undefined;
-  // Parallel sub-task browser lanes at once; more wait for a free lane.
+  // Optional cap on parallel sub-task browser lanes; unset means no limit.
   maxLanes?: number | undefined;
   // Extra Chrome flags for a browser mu launches, e.g. "--proxy-server=host:port".
   args?: string[] | undefined;
@@ -44,7 +42,7 @@ export interface ResolvedBrowserOptions {
   channel?: "chrome" | "chromium" | "brave" | "edge";
   headless: boolean;
   background?: boolean | undefined;
-  maxLanes: number;
+  maxLanes?: number | undefined;
   args: string[];
   vision: "auto" | "on" | "off";
   viewport: Size;
@@ -165,7 +163,7 @@ export function resolveBrowserOptions(
     ...(merged.channel ? { channel: merged.channel } : {}),
     headless,
     background: merged.background,
-    maxLanes: merged.maxLanes ?? DEFAULT_MAX_LANES,
+    maxLanes: merged.maxLanes,
     args: merged.args ?? [],
     vision: merged.vision ?? "auto",
     viewport: merged.viewport ?? { width: 1280, height: 800 },
