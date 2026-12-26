@@ -92,7 +92,15 @@ export function classifyHttpError(status: number, body: string, headers: Headers
   };
   if (status === 401 || status === 403) return new AiError("auth", body, opts);
   if (status === 404) return new AiError("not_found", body, opts);
-  if (status === 429) return new AiError("rate_limit", body, opts);
+  if (status === 429) {
+    let payload: Json | undefined;
+    try {
+      payload = record(JSON.parse(body));
+    } catch {}
+    const detail = record(payload?.error) ?? payload;
+    const quota = detail?.type === "usage_limit_reached" || detail?.code === "usage_limit_reached";
+    return new AiError(quota ? "api" : "rate_limit", body, opts);
+  }
   if (status === 529 || status === 503) return new AiError("overloaded", body, opts);
   if (status >= 500) return new AiError("api", body, opts);
   if (isContextTooLongMessage(body)) return new AiError("context_too_long", body, opts);

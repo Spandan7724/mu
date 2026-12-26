@@ -14,6 +14,13 @@ describe("classifyHttpError", () => {
     expect(classifyHttpError(403, "", h()).kind).toBe("auth");
   });
 
+  test("a usage cap is not a transient rate limit", () => {
+    const body = JSON.stringify({ error: { type: "usage_limit_reached" } });
+    const error = classifyHttpError(429, body, h());
+    expect(error.retryable).toBe(false);
+    expect(error.message).toBe(body);
+  });
+
   test("rate limit for 429 with retry-after", () => {
     const err = classifyHttpError(429, "slow down", h({ "retry-after": "2" }));
     expect(err.kind).toBe("rate_limit");

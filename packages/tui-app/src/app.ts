@@ -82,6 +82,7 @@ import {
   type TurnItem,
 } from "./conversation.ts";
 import { inlineImageRows } from "./images.ts";
+import { providerErrorText } from "./provider-error.ts";
 import {
   EXPANDED_OUTPUT_LINES,
   newestRows,
@@ -1276,7 +1277,7 @@ export class App {
           this.view.streamingThinking = [];
           this.streamingCache = undefined;
           if (message.stopReason === "error" && message.errorMessage) {
-            this.lastError = message.errorMessage;
+            this.lastError = sanitizeUntrusted(providerErrorText(message.errorMessage));
           }
           // Calls in a reply that ended aborted or failed never run, so nothing would settle their rows.
           if (message.stopReason === "aborted" || message.stopReason === "error") {
@@ -1512,7 +1513,7 @@ export class App {
 
       case "provider_retry": {
         const what = event.scope === "request" ? "retrying request" : "retrying";
-        const text = `${what} · ${sanitizeUntrusted(event.errorMessage)}; next attempt in ${formatDuration(event.delayMs)} (${event.attempt} of ${event.maxAttempts})`;
+        const text = `${what} · ${sanitizeUntrusted(providerErrorText(event.errorMessage))} · next attempt in ${formatDuration(event.delayMs)} (${event.attempt} of ${event.maxAttempts})`;
         const rows = this.drawn((ctx) =>
           wrapText(text, Math.max(20, ctx.width - MARGIN.length)).map(
             (line) => MARGIN + styleText(line, { dim: true }, ctx.depth),
