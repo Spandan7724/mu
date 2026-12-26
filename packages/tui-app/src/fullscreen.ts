@@ -369,11 +369,17 @@ interface DraftDrag {
   start: { from: number; to: number };
 }
 
+class ConversationPane extends ScrollView {
+  allOpen = false;
+  leftAt: { items: number; live: number } | undefined;
+  tracked: { ids: readonly string[]; count: number } | undefined;
+}
+
 export class FullscreenSurface {
   private screen: ScreenRenderer;
   private theme: Theme;
-  private mainView = new ScrollView({ rest: "bottom" });
-  private subView = new ScrollView({ rest: "bottom" });
+  private mainView = new ConversationPane({ rest: "bottom" });
+  private subagent: ReturnType<App["conversation"]>;
   private view = this.mainView;
   private versions = new WeakMap<readonly string[], number>();
   private nextVersion = 0;
@@ -391,7 +397,6 @@ export class FullscreenSurface {
   private menuWidth: number | undefined;
   private sideScroll = 0;
   private live: readonly string[] = [];
-  private paneItems = new WeakMap<ScrollView, { ids: readonly string[]; count: number }>();
   private lastPaneRect: Rect | undefined;
   private info:
     | {
@@ -449,8 +454,6 @@ export class FullscreenSurface {
   // False while the terminal reports it has lost focus: animation waits (only terminals
   // that report focus ever say so).
   focused = true;
-  // Every item opened by ctrl+o.
-  private allOpen = false;
   private images: KittyImages | undefined;
   // The welcome picture, made when first drawn. `openedAt` is when it began to play, its
   // timer runs only until it is finished, and it plays once.
@@ -462,8 +465,6 @@ export class FullscreenSurface {
   // The recent session Tab selected, and where each was drawn for clicks.
   private recentAt: number | undefined;
   private recentRows: { y: number; x: number; width: number; id: string }[] = [];
-  // Committed items and live rows when the view left the bottom.
-  private leftAt: { items: number; live: number } | undefined;
 
   constructor(
     private terminal: Terminal,
@@ -518,10 +519,9 @@ export class FullscreenSurface {
 
   clear(): void {
     this.cancel();
-    this.mainView = new ScrollView({ rest: "bottom" });
-    this.subView = new ScrollView({ rest: "bottom" });
+    this.mainView = new ConversationPane({ rest: "bottom" });
+    this.subagent = undefined;
     this.view = this.mainView;
-    this.paneItems = new WeakMap();
     this.screen.invalidate();
   }
 
@@ -595,7 +595,13 @@ export class FullscreenSurface {
     const composerWidth = app.activeConversation === "side" ? this.sideWidth(width) : width;
     // Folding takes rows from above the answer: only while the reader follows the newest
     // one, and never from under a selection or a search.
-    if (this.view.atBottom && !this.view.selection && !this.dragging && !this.find)
+    if (
+      kind !== "subagent" &&
+      this.mainView.atBottom &&
+      !this.mainView.selection &&
+      !this.dragging &&
+      !this.find
+    )
       app.foldFinishedTurns();
     const state = app.fullscreenFrame({
       composerWidth: Math.max(6, composerWidth - 6),
@@ -603,12 +609,11 @@ export class FullscreenSurface {
       windowWidth: kind ? windowWidth : Math.max(30, Math.floor(width * 0.75) - 4),
       windowHeight: kind ? windowHeight : Math.max(8, height - 8),
     });
-    const shownSubagent = state.subagent?.id;
-    const previousSubagent = this.state?.subagent?.id;
     this.state = state;
-    this.view = state.subagent ? this.subView : this.mainView;
-    if (shownSubagent !== previousSubagent) {
-      // Opened items and search belong to the screen they were opened on.
+    const subagent = app.conversation("subagent");
+    if (subagent !== this.subagent) {
+      this.subagent = subagent;
+      this.view = subagent ? new ConversationPane({ rest: "bottom" }) : this.mainView;
       this.closeFind();
       this.winFind = undefined;
       this.lastPaneRect = undefined;
@@ -719,7 +724,7 @@ export class FullscreenSurface {
     // The item list changes only with the transcript; the live rows are one item at the
     // end that reads them as they are now.
     this.live = s.live;
-    const tracked = this.paneItems.get(this.view);
+    const tracked = this.view.tracked;
     const from = tracked?.ids === t.ids ? tracked.count : 0;
     if (tracked?.ids !== t.ids || from !== t.ids.length) {
       const version = this.version(t.ids);
@@ -739,7 +744,7 @@ export class FullscreenSurface {
         },
         render: () => surface.live,
       });
-      this.paneItems.set(this.view, { ids: t.ids, count: t.ids.length });
+      this.view.tracked = { ids: t.ids, count: t.ids.length };
       this.view.replaceTail(from, items);
     }
     if (this.find?.steps.length) this.findStep();
@@ -2211,13 +2216,13 @@ export class FullscreenSurface {
     const items = s.transcript.ids.length;
     const live = s.live.length;
     if (s.welcome || this.view.atBottom) {
-      this.leftAt = undefined;
+      this.view.leftAt = undefined;
       return;
     }
-    this.leftAt ??= { items, live };
+    this.view.leftAt ??= { items, live };
     const covered = s.side || s.menu || s.prompt || s.tasks || s.window || s.approval || this.info;
     if (covered || this.review?.visible || this.paneRect.height < 2) return;
-    const fresh = items > this.leftAt.items || live > this.leftAt.live;
+    const fresh = items > this.view.leftAt.items || live > this.view.leftAt.live;
     const label = ` ${fresh ? "new output" : "jump to latest"} ↓ · ctrl+end `;
     const width = Math.min(stringWidth(label), this.paneRect.width);
     const rect = {
@@ -2259,6 +2264,8 @@ export class FullscreenSurface {
   // True when the surface handled the event itself; the rest goes to the app.
   handleInput(event: InputEvent): boolean {
     const app = this.app();
+    // A second key can arrive before the scheduled paint switches panes.
+    if (event.type === "key" && app.conversation("subagent") !== this.subagent) this.renderNow();
     const s = this.state;
     if (event.type === "focus") {
       this.focused = event.focused;
@@ -2378,10 +2385,10 @@ export class FullscreenSurface {
       return true;
     }
     if (k.ctrl && k.name === "o" && s?.mode === "composing" && !s.window && !s.side) {
-      this.allOpen = !this.allOpen;
-      app.setAllExpanded(this.allOpen, s.subagent ? "subagent" : "main");
+      this.view.allOpen = !this.view.allOpen;
+      app.setAllExpanded(this.view.allOpen, s.subagent ? "subagent" : "main");
       this.notice = {
-        text: this.allOpen ? "every call opened · ctrl+o closes" : "closed",
+        text: this.view.allOpen ? "every call opened · ctrl+o closes" : "closed",
         until: Date.now() + 1_500,
       };
       setTimeout(() => this.requestRender(), 1_550);

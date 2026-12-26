@@ -1696,8 +1696,7 @@ describe("fullscreen subagent screen", () => {
     expect(finished.at(-1)).toContain("✓ done");
   });
 
-  test("ctrl+f finds and opens a closed call inside the subagent", () => {
-    const { app, show, key, type, send } = setup(100, 28);
+  function startParserTask(app: App) {
     startSubagent(app, "task", "Investigate parser", "Find the parser owner.");
     subagentMessage(
       app,
@@ -1736,6 +1735,69 @@ describe("fullscreen subagent screen", () => {
       "task",
       "Investigate parser",
     );
+  }
+
+  test("ctrl+o remembers the main pane and starts fresh for each subagent window", () => {
+    const { app, show, key, send } = setup(100, 32);
+    for (const event of tool("main-read")) app.handleEvent(event);
+    startParserTask(app);
+    const toggle = () =>
+      send({ type: "key", key: { name: "o", ctrl: true, alt: false, shift: false } });
+    show();
+    toggle();
+    expect(show().some((line) => line.trim() === "beta")).toBe(true);
+    for (let visit = 0; visit < 2; visit++) {
+      key("down");
+      key("return");
+      if (visit === 0) expect(show().join("\n")).not.toContain("unique_treasure_42");
+      toggle();
+      expect(show().join("\n")).toContain("unique_treasure_42");
+      if (visit === 1) {
+        toggle();
+        expect(show().join("\n")).not.toContain("unique_treasure_42");
+      }
+      key("escape");
+      expect(show().some((line) => line.trim() === "beta")).toBe(true);
+    }
+    toggle();
+    expect(show().some((line) => line.trim() === "beta")).toBe(false);
+  });
+
+  test("switching siblings follows the new answer and preserves the main scroll position", () => {
+    const { app, show, key, send } = setup(80, 20);
+    const ctrl = (name: string) =>
+      send({ type: "key", key: { name, ctrl: true, alt: false, shift: false } });
+    converse(app, 30);
+    for (const id of ["task-1", "task-2"]) {
+      startSubagent(app, "task", id, "Write the answer.", id);
+      const text = Array.from({ length: 60 }, (_, i) => `${id} line ${i}\n\n`).join("");
+      subagentMessage(app, { type: "text_delta", text }, id, "task", id);
+    }
+    show();
+    ctrl("home");
+    expect(show().join("\n")).toContain("question 0");
+    key("down");
+    key("return");
+    expect(show().join("\n")).toContain("task-1 line 59");
+    ctrl("home");
+    expect(show().join("\n")).toContain("task-1 line 0");
+    ctrl("right");
+    expect(show().join("\n")).toContain("task-2 line 59");
+    subagentMessage(
+      app,
+      { type: "text_delta", text: "more output\n\n" },
+      "task-2",
+      "task",
+      "task-2",
+    );
+    expect(show().join("\n")).toContain("more output");
+    key("escape");
+    expect(show().join("\n")).toContain("question 0");
+  });
+
+  test("ctrl+f finds and opens a closed call inside the subagent", () => {
+    const { app, show, key, type, send } = setup(100, 28);
+    startParserTask(app);
     key("down");
     key("return");
     let text = show().join("\n");

@@ -890,9 +890,9 @@ export class App {
   // The model behind a conversation, for views other than the inline one. Read only:
   // `transcriptVersion` changes whenever the transcript does.
   conversation(
-    source: ConversationSource = this.activeSource,
+    source: TranscriptSource = this.activeSource,
   ): Readonly<ConversationState> | undefined {
-    return source === "side" ? this.side : this.main;
+    return this.viewForSource(source);
   }
 
   get activeConversation(): ConversationSource {
