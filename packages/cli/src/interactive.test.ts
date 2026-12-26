@@ -71,7 +71,7 @@ test("subagent output colors each name, dims its route, and leaves one blank row
     "",
     "    task     gpt-6.1-sol · high",
     "      Independent implementation or checks. Say “Delegate X or use subagents to do X.”",
-    "      Add “in the background” to keep working meanwhile; ask for its status, or to redirect or stop it.",
+    "      Runs in the background. Ask for its status, or to redirect, stop or resume it.",
     "    counsel  gpt-5.6-sol · xhigh",
     "      Second opinion on hard decisions. Say “Ask Counsel about X.”",
     "    recall   glm-5.1",

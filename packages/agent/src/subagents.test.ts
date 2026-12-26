@@ -32,6 +32,11 @@ const codexTerra: ModelInfo = {
 };
 
 function details(agent: Agent, name: string): SubagentDetails {
+  for (const message of agent.session.messagesAt()) {
+    if (message.role !== "custom" || message.customType !== "background_subagent") continue;
+    const { result } = message.details as { result?: SubagentDetails };
+    if (result?.kind === name) return result;
+  }
   const result = agent.session
     .messagesAt()
     .find((message) => message.role === "toolResult" && message.toolName === name);
@@ -273,6 +278,7 @@ describe("managed subagents", () => {
     );
 
     await parent.run("ask counsel");
+    await parent.waitForSettled();
 
     expect(provider.requests[1]?.tools?.map((candidate) => candidate.name)).toEqual(["inspect"]);
     expect(JSON.stringify(provider.requests[1]?.messages)).not.toContain(
@@ -312,6 +318,7 @@ describe("managed subagents", () => {
     );
 
     await parent.run("ask counsel");
+    await parent.waitForSettled();
 
     expect(provider.requests[1]?.systemPrompt?.map((section) => section.text).join("\n")).toContain(
       "Treat the parent's diagnosis or preferred solution as a hypothesis",
@@ -354,6 +361,7 @@ describe("managed subagents", () => {
     );
 
     await parent.run(`Ask ${kind} to trace it`);
+    await parent.waitForSettled();
 
     expect(details(parent, kind)).toMatchObject({
       model: "google/gemini-2.5-pro",
@@ -399,6 +407,7 @@ describe("managed subagents", () => {
     );
 
     await parent.run("consult");
+    await parent.waitForSettled();
 
     expect(details(parent, "counsel")).toMatchObject({
       model: "google/gemini-2.5-pro",
@@ -435,6 +444,7 @@ describe("managed subagents", () => {
     await host.register(subagentsExtension({ parent: () => parent }));
 
     const result = await parent.run("delegate");
+    await parent.waitForSettled();
 
     expect(provider.requests[1]?.tools?.map((candidate) => candidate.name)).toEqual(["work"]);
     expect(provider.requests[1]?.systemPrompt?.map((section) => section.text).join("\n")).toContain(
@@ -443,14 +453,12 @@ describe("managed subagents", () => {
     expect(provider.requests[1]?.systemPrompt?.map((section) => section.text).join("\n")).toContain(
       "Do not perform workspace-wide state operations",
     );
-    const toolResult = result.messages.find(
-      (message) => message.role === "toolResult" && message.toolName === "task",
-    );
-    expect(toolResult?.role === "toolResult" && toolResult.usage?.inputTokens).toBe(40);
-    expect(result.usage.inputTokens).toBe(60);
+    expect(details(parent, "task").usage.inputTokens).toBe(40);
+    expect(result.usage.inputTokens).toBe(20);
+    expect(parent.usage.inputTokens).toBe(70);
     const restored = new Agent({ provider: new FakeProvider([]), model: fakeModel });
     restored.resume(parent.session);
-    expect(restored.usage.inputTokens).toBe(60);
+    expect(restored.usage.inputTokens).toBe(parent.usage.inputTokens);
   });
 
   test("a profile task session replaces the child's tools, prompt and context, and is closed", async () => {
@@ -505,6 +513,7 @@ describe("managed subagents", () => {
     );
 
     await parent.run("delegate");
+    await parent.waitForSettled();
 
     const child = provider.requests[1];
     expect(child?.tools?.map((candidate) => candidate.name)).toEqual(["work", "extra"]);
@@ -514,7 +523,7 @@ describe("managed subagents", () => {
     const childContext = JSON.stringify(child?.messages);
     expect(childContext).toContain("lane context");
     expect(childContext).not.toContain("parent context");
-    expect(JSON.stringify(provider.requests[2]?.messages)).toContain('"child"');
+    expect(JSON.stringify(details(parent, "task").messages)).toContain('"child"');
     expect(opened).toEqual(["item one"]);
     expect(closed).toBe(1);
   });
@@ -537,6 +546,7 @@ describe("managed subagents", () => {
           { type: "toolCall", id: "inspect-1", name: "inspect", arguments: {} },
         ],
       },
+      { content: [{ type: "text", text: "Working meanwhile." }] },
       {
         content: [
           { type: "thinking", thinking: "another private thought" },
@@ -555,18 +565,11 @@ describe("managed subagents", () => {
     const parent = new Agent({ provider, model: fakeModel, tools: [inspect], extensions: host });
     await host.register(subagentsExtension({ parent: () => parent }));
     const updates: SubagentProgressUpdate[] = [];
-    const stream = parent.stream("delegate");
-    for await (const event of stream) {
-      if (
-        event.type === "tool_execution_update" &&
-        typeof event.details === "object" &&
-        event.details !== null &&
-        (event.details as Partial<SubagentProgressUpdate>).type === "subagent-progress"
-      ) {
-        updates.push(event.details as SubagentProgressUpdate);
-      }
-    }
-    await stream.result();
+    parent.subscribe((event) => {
+      if (event.type === "subagent_progress") updates.push(event.details as SubagentProgressUpdate);
+    });
+    await parent.run("delegate");
+    await parent.waitForSettled();
 
     expect(updates.some((update) => update.event.type === "text_delta")).toBe(true);
     expect(
@@ -602,7 +605,13 @@ describe("managed subagents", () => {
           },
         ],
       },
-      ...childTurns,
+      ...childTurns.slice(0, 1),
+      {
+        content: [
+          { type: "toolCall", id: "wait", name: "subagent_status", arguments: { waitSeconds: 5 } },
+        ],
+      },
+      ...childTurns.slice(1),
       { content: [{ type: "text", text: "All steps completed." }] },
       { content: [{ type: "text", text: "Integrated." }] },
     ]);
@@ -617,9 +626,10 @@ describe("managed subagents", () => {
     await host.register(subagentsExtension({ parent: () => parent }));
 
     await parent.run("delegate extended work");
+    await parent.waitForSettled();
 
     expect(details(parent, "task").reason).toBe("done");
-    expect(provider.callCount).toBe(16);
+    expect(provider.callCount).toBe(17);
   });
 
   test("managed children inherit the parent's remaining token budget", async () => {
@@ -658,9 +668,10 @@ describe("managed subagents", () => {
     await host.register(subagentsExtension({ parent: () => parent }));
 
     await parent.run("delegate bounded work");
+    await parent.waitForSettled();
 
     expect(details(parent, "task").reason).toBe("maxTokens");
-    expect(provider.callCount).toBe(3);
+    expect(provider.callCount).toBe(4);
   });
 
   test("coding specialists require an explicit inspection permission boundary", () => {
@@ -732,6 +743,7 @@ describe("managed subagents", () => {
     );
 
     await parent.run("consult safely");
+    await parent.waitForSettled();
 
     expect(ran).toBe(false);
     expect(asked).toBe(false);
@@ -786,6 +798,7 @@ describe("managed subagents", () => {
     const stream = parent.stream("delegate");
     for await (const event of stream) events.push(event.type);
     await stream.result();
+    await parent.waitForSettled();
 
     expect(ran).toBe(true);
     expect(asked.map((request) => request.toolName)).toEqual(["guarded"]);
@@ -816,8 +829,10 @@ describe("managed subagents", () => {
     const running = parent.run("delegate both");
     await Bun.sleep(10);
 
-    expect(provider.callCount).toBe(6);
+    expect(parent.backgroundWork).toHaveLength(5);
+    expect(provider.callCount).toBe(7);
     expect((await running).reason).toBe("done");
+    await parent.waitForSettled();
   });
 
   test("stopping the parent stops an active managed child", async () => {
@@ -838,12 +853,9 @@ describe("managed subagents", () => {
     const parent = new Agent({ provider, model: fakeModel, extensions: host });
     await host.register(subagentsExtension({ parent: () => parent }));
 
-    const running = parent.run("delegate");
-    await Bun.sleep(10);
-    parent.stop();
-    const result = await running;
-
-    expect(result.reason).toBe("aborted");
+    await parent.run("delegate");
+    expect(parent.backgroundWork).toHaveLength(1);
+    await parent.shutdown();
     expect(details(parent, "task").reason).toBe("aborted");
   });
 });
@@ -884,6 +896,7 @@ describe("/subagents", () => {
       { kind: "recall", model: "gpt-5.6-terra", thinkingLevel: "low" },
     ]);
     await parent.run("consult");
+    await parent.waitForSettled();
     expect(details(parent, "counsel")).toMatchObject({
       model: "openai-codex/gpt-5.6-terra",
       thinkingLevel: "high",
@@ -977,7 +990,7 @@ describe("/subagents", () => {
         "",
         "  task  fake-1",
         "    Independent implementation or checks. Say “Delegate X or use subagents to do X.”",
-        "    Add “in the background” to keep working meanwhile; ask for its status, or to redirect or stop it.",
+        "    Runs in the background. Ask for its status, or to redirect, stop or resume it.",
       ].join("\n"),
     );
   });
@@ -1058,6 +1071,7 @@ describe("subagent route overrides", () => {
     expect(asked).toEqual(["task", "counsel", "recall"]);
 
     await parent.run("consult");
+    await parent.waitForSettled();
     expect(details(parent, "counsel")).toMatchObject({
       model: "openai-codex/gpt-6-astra",
       thinkingLevel: "max",
@@ -1132,6 +1146,7 @@ describe("subagent route overrides", () => {
       ((await host.commands.execute("/subagents", command)).data as SubagentsCommandData).routes,
     ).toEqual([{ kind: "task", model: "glm-5.3", thinkingLevel: "high", pinned: true }]);
     await parent.run("delegate");
+    await parent.waitForSettled();
     expect(details(parent, "task")).toMatchObject({
       model: "openai-codex/glm-5.3",
       thinkingLevel: "high",
@@ -1263,6 +1278,7 @@ describe("a model chosen for one call", () => {
     );
 
     await parent.run("survey with astra at max");
+    await parent.waitForSettled();
 
     expect(details(parent, "task")).toMatchObject({
       model: "openai-codex/gpt-6-astra",
@@ -1279,6 +1295,7 @@ describe("a model chosen for one call", () => {
     ]);
 
     await parent.run("ask counsel at low");
+    await parent.waitForSettled();
 
     expect(details(parent, "counsel")).toMatchObject({
       model: "openai-codex/gpt-5.6-terra",

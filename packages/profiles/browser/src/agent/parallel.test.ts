@@ -130,6 +130,7 @@ describeWithBrowser("parallel browser sub-tasks", () => {
 
     const result = await agent.run("PARENT-REQUEST: do both items in parallel");
     expect(result.text).toBe("both items done");
+    await agent.waitForSettled();
 
     // Both children asked the model for their first step before either finished.
     const firstSteps = [
@@ -142,10 +143,12 @@ describeWithBrowser("parallel browser sub-tasks", () => {
     ];
     expect(Math.max(...firstSteps)).toBeLessThan(Math.min(...lastSteps));
 
-    const children = result.messages
-      .filter((message) => message.role === "toolResult" && message.toolName === "task")
-      .map((message) =>
-        message.role === "toolResult" ? (message.details as SubagentDetails) : undefined,
+    const children = agent.session
+      .messagesAt()
+      .flatMap((message) =>
+        message.role === "custom" && message.customType === "background_subagent"
+          ? [(message.details as { result: SubagentDetails }).result]
+          : [],
       );
     const [form, review] = ["form item", "review item"].map(
       (description) =>

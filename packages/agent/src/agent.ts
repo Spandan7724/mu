@@ -239,6 +239,7 @@ export interface AgentRunOptions<T = unknown> {
 }
 
 export interface ChildAgentOptions {
+  initialMessages?: AgentMessage[];
   model?: ModelInfo;
   thinkingLevel?: ThinkingLevel;
   systemPrompt: string;
@@ -263,11 +264,10 @@ export interface BackgroundWork {
   stop: (reason: "user" | "session") => void;
 }
 
-// A running child agent the user can reach directly, foreground or background.
+// Completed workers can take another message but cannot be stopped.
 export interface ChildControl {
-  // False when the child is not running a turn that can take a message.
   send: (text: string) => boolean;
-  stop: () => void;
+  stop?: () => void;
 }
 
 // More unchanged lines than a file has: its diff then holds all of them.
@@ -412,6 +412,7 @@ export class Agent {
   private _sessionId: string;
   private controller = new AbortController();
   private steering: AgentMessage[] = [];
+  private readonly inputWaiters = new Set<() => void>();
   private followUps: AgentMessage[] = [];
   // Background news for the model. During a run it joins the context before the
   // next model call; after a user abort it waits for the user's next message.
@@ -667,6 +668,7 @@ export class Agent {
       },
       ...(hasChildBudget ? { budget: childBudget } : {}),
       session: new MemorySessionStore(),
+      ...(options.initialMessages ? { initialMessages: options.initialMessages } : {}),
       ...(this.options.sessionProfile ? { sessionProfile: this.options.sessionProfile } : {}),
       ...(this.options.sessionEnvironment
         ? { sessionEnvironment: this.options.sessionEnvironment }
@@ -738,7 +740,7 @@ export class Agent {
       return true;
     }
     const child = this.childControls.get(label);
-    if (child) {
+    if (child?.stop) {
       child.stop();
       return true;
     }
@@ -746,7 +748,7 @@ export class Agent {
     return this.options.runtime?.stopTask?.(label) ?? false;
   }
 
-  // Makes a running child reachable by each of `ids` until the returned function runs.
+  // Makes a child reachable by each of `ids` until the returned function runs.
   registerChildControl(ids: readonly string[], control: ChildControl): () => void {
     for (const id of ids) this.childControls.set(id, control);
     return () => {
@@ -756,9 +758,9 @@ export class Agent {
     };
   }
 
-  // A user's message to one running child, delivered before its next model call.
+  // A message to a running child, or a new turn for a completed worker.
   messageChild(id: string, text: string): boolean {
-    return this.childControls.get(id)?.send(text) ?? false;
+    return !this.stopping && !!text.trim() && (this.childControls.get(id)?.send(text) ?? false);
   }
 
   // Idle with no background work left: what a one-shot caller waits for before
@@ -981,6 +983,7 @@ export class Agent {
     this.recoveryAttempted = false;
     this.turnRetries = 0;
     this.reactiveRecoveryPending = false;
+    this.childControls.clear();
     this.steering = [];
     this.followUps = [];
     this.notices = [];
@@ -1046,6 +1049,7 @@ export class Agent {
     this.recoveryAttempted = false;
     this.turnRetries = 0;
     this.reactiveRecoveryPending = false;
+    this.childControls.clear();
     this.steering = [];
     this.followUps = [];
     this.notices = [];
@@ -1058,9 +1062,27 @@ export class Agent {
     this.refreshContextAccounting();
   }
 
+  // Only passive waits opt in. Never interrupt the other tools in a batch.
+  onPendingInput(wake: () => void): () => void {
+    this.inputWaiters.add(wake);
+    this.wakeInputWaiters();
+    return () => this.inputWaiters.delete(wake);
+  }
+
+  private wakeInputWaiters(): void {
+    if (!this.inputWaiters.size) return;
+    if (!this.steering.length) {
+      const index = this.followUps.findIndex((message) => message.role === "user");
+      if (index === -1) return;
+      this.steering.push(...this.followUps.splice(index, 1));
+    }
+    for (const wake of this.inputWaiters) wake();
+  }
+
   // Steer a run that is already in flight; delivered before the next LLM call.
   send(message: string | UserContent[]): void {
     this.steering.push(userInput(message));
+    this.wakeInputWaiters();
   }
 
   // Wake a run that would otherwise stop (also how background work resumes it).
@@ -1071,6 +1093,7 @@ export class Agent {
     const custom = typeof message !== "string" && !Array.isArray(message);
     if (!custom) this.releaseHeld();
     this.followUps.push(custom ? message : userInput(message));
+    if (!custom) this.wakeInputWaiters();
     if (!this.running) this.scheduleAutonomousRun();
   }
 
@@ -1078,10 +1101,11 @@ export class Agent {
   // finishing. A running agent sees it before its next model call without losing
   // the tool calls it has planned; an idle one wakes. After the user aborts a run,
   // it waits for the user's next message instead of starting a run they stopped.
-  notify(message: CustomMessage): void {
+  notify(message: CustomMessage, ...related: CustomMessage[]): void {
     if (this.stopping) return;
     if (this.running || this.noticesHeld) this.notices.push(message);
     else this.followUp(message);
+    this.notices.push(...related);
     this.publishHeld();
   }
 
@@ -1132,6 +1156,7 @@ export class Agent {
     if (!message) return false;
     this.followUps.splice(index, 1);
     this.steering.push(message);
+    this.wakeInputWaiters();
     return true;
   }
 
@@ -2444,6 +2469,7 @@ export class Agent {
       ready: checkpointReady,
     });
 
+    let checkAssignment = false;
     const config: LoopConfig = {
       provider: runProvider,
       model: runModel,
@@ -2456,6 +2482,7 @@ export class Agent {
       getSteeringMessages: () => {
         const pending = this.steering;
         this.steering = [];
+        if (pending.length && this.options.promptAgent === "task") checkAssignment = true;
         return pending;
       },
       // An aborted loop returns before delivering, so notices stay queued for later.
@@ -2463,6 +2490,17 @@ export class Agent {
       getFollowUpMessages: () => {
         const next = this.followUps.shift();
         if (next) return [next];
+        if (checkAssignment && !this.stopping) {
+          checkAssignment = false;
+          if (!/^blocked:/i.test(lastText(this.tree.messagesAt()).trim())) {
+            return [
+              customMessage(
+                "assignment_check",
+                "If your last reply only answered a message, continue the outstanding assignment with any corrections applied. Otherwise return your final handoff. Respect any request to stop; do not repeat completed work or retry a blocker.",
+              ),
+            ];
+          }
+        }
         // Ending with prose instead of the tool would throw away the whole run.
         if (
           opts?.output &&
@@ -2476,6 +2514,7 @@ export class Agent {
         return [];
       },
       beforeToolCall: async (info) => {
+        checkAssignment = false;
         const directive = await gateToolCall(info);
         if (!directive?.block && info.toolCall.name !== STRUCTURED_OUTPUT_TOOL) {
           await turnChanges.record(

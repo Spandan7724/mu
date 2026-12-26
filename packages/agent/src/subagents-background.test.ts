@@ -350,10 +350,9 @@ describe("child permissions and budgets", () => {
 
     await parent.run("delegate");
 
+    await parent.waitForSettled();
     expect(ran).toBe(1);
-    const child = parent.session
-      .messagesAt()
-      .find((message) => message.role === "toolResult" && message.toolName === "task");
+    const [child] = records(parent.session.messagesAt());
     expect(JSON.stringify(child)).toContain("Permission denied for guarded");
   });
 
@@ -395,21 +394,22 @@ describe("child permissions and budgets", () => {
 
     await parent.run("delegate twice");
 
+    await parent.waitForSettled();
     // 20 tokens for the parent leave 80: four child turns between both
     // children, plus at most one in flight each when the limit is reached.
     expect(childScript.callCount).toBeLessThanOrEqual(6);
   });
 });
 
-function foreground(id = "fg-1", description = "foreground work"): ScriptedTurn {
+function delegate(id = "fg-1", description = "delegated work"): ScriptedTurn {
   return call(id, "task", { description, prompt: "Do the work" });
 }
 
-describe("moving a running subagent to the background", () => {
+describe("default background delegation", () => {
   test("the call returns at once and the result arrives as a follow-up turn", async () => {
     const { gate, release, reached } = gateTool();
     const { parent, parentScript } = await setup(
-      [foreground(), text("Working meanwhile."), text("Integrated the result.")],
+      [delegate(), text("Working meanwhile."), text("Integrated the result.")],
       [call("gate-1", "gate", {}), text("Child finished the work.")],
       { tools: [gate] },
     );
@@ -426,18 +426,21 @@ describe("moving a running subagent to the background", () => {
 
     const running = parent.run("delegate");
     await reached;
-    expect(backgroundable).toBe(true);
-    expect(parent.backgroundableCalls).toEqual(["fg-1"]);
-    expect(parent.backgroundToolCalls()).toEqual(["fg-1"]);
+    expect(backgroundable).toBe(false);
+    expect(parent.backgroundableCalls).toEqual([]);
+    expect(parent.backgroundToolCalls()).toEqual([]);
     const result = await running;
     expect(result.text).toBe("Working meanwhile.");
     expect(contextText(parentScript.requests[1] as LlmContext)).toContain(
-      "The user moved this subagent to the background as sa-",
+      "Started background subagent sa-",
     );
     release();
     await parent.waitForSettled();
 
-    expect(events.slice(0, 2)).toEqual(["started fg-1", "end subagent-background"]);
+    expect(events.filter((event) => event !== "progress")).toEqual([
+      "started fg-1",
+      "end subagent-background",
+    ]);
     expect(events).toContain("progress");
     expect(parentScript.callCount).toBe(3);
     const wake = contextText(parentScript.requests[2] as LlmContext);
@@ -446,17 +449,16 @@ describe("moving a running subagent to the background", () => {
     expect((record?.details as BackgroundSubagentResultDetails).status).toBe("done");
   });
 
-  test("interrupting the parent after the move leaves the child running", async () => {
+  test("interrupting the parent leaves the child running", async () => {
     const { gate, release, reached } = gateTool();
     const { parent } = await setup(
-      [foreground(), text("Working meanwhile."), text("Integrated.")],
+      [delegate(), text("Working meanwhile."), text("Integrated.")],
       [call("gate-1", "gate", {}), text("Child finished.")],
       { tools: [gate] },
     );
 
     const running = parent.run("delegate");
     await reached;
-    parent.backgroundToolCalls();
     await running;
     parent.abort();
     release();
@@ -466,9 +468,9 @@ describe("moving a running subagent to the background", () => {
     expect((record?.details as BackgroundSubagentResultDetails).status).toBe("done");
   });
 
-  test("a moved call reports its end before the rest of its batch finishes", async () => {
+  test("both calls return immediately and the reports wake the parent once", async () => {
     const { gate, release, reached } = gateTool();
-    const { parent } = await setup(
+    const { parent, parentScript } = await setup(
       [
         {
           content: [
@@ -500,31 +502,26 @@ describe("moving a running subagent to the background", () => {
     const running = parent.run("two at once");
     await reached;
     await Bun.sleep(10);
-    expect(parent.backgroundToolCalls(["a"])).toEqual(["a"]);
-    await Bun.sleep(10);
-    expect(ended).toEqual(["a"]);
+    expect(ended).toEqual(["a", "b"]);
     release();
     await running;
     await parent.waitForSettled();
-    expect(ended.slice(0, 2)).toEqual(["a", "b"]);
+    expect(records(parent.session.messagesAt())).toHaveLength(2);
+    expect(parentScript.callCount).toBe(3);
   });
 });
 
 describe("the user reaching a subagent directly", () => {
-  function foreground(id = "fg-1"): ScriptedTurn {
-    return call(id, "task", { description: "foreground work", prompt: "Do the work" });
-  }
-
-  test("a message reaches a foreground child by its call id and the parent learns of it", async () => {
+  test("a message reaches a running child by its call id and the parent learns of it", async () => {
     const { gate, release, reached } = gateTool();
     const { parent, parentScript, childScript } = await setup(
-      [foreground(), text("Integrated.")],
-      [call("gate-1", "gate", {}), text("Did X and kept Y.")],
+      [delegate(), text("Working."), text("Integrated.")],
+      [call("gate-1", "gate", {}), text("I will keep Y."), text("Did X and kept Y.")],
       { tools: [gate] },
     );
     const progress: unknown[] = [];
     parent.subscribe((event) => {
-      if (event.type === "tool_execution_update") progress.push(event.details);
+      if (event.type === "subagent_progress") progress.push(event.details);
     });
 
     const running = parent.run("delegate");
@@ -534,7 +531,10 @@ describe("the user reaching a subagent directly", () => {
     await running;
 
     expect(contextText(childScript.requests[1] as LlmContext)).toContain("keep Y as it is");
-    const result = contextText(parentScript.requests[1] as LlmContext);
+    await parent.waitForSettled();
+    expect(contextText(childScript.requests[2] as LlmContext)).toContain("assignment_check");
+    expect(childScript.callCount).toBe(3);
+    const result = contextText(parentScript.requests.at(-1) as LlmContext);
     expect(result).toContain("Did X and kept Y.");
     expect(result).toContain("While it ran, the user messaged this subagent directly");
     expect(result).toContain("keep Y as it is");
@@ -545,10 +545,10 @@ describe("the user reaching a subagent directly", () => {
     expect(parent.messageChild("fg-1", "too late")).toBe(false);
   });
 
-  test("the user can stop a foreground child without ending the parent's run", async () => {
+  test("the user can stop a running child without ending the parent's run", async () => {
     const { gate, reached } = gateTool();
     const { parent, parentScript } = await setup(
-      [foreground(), text("Carrying on without it.")],
+      [delegate(), text("Carrying on without it.")],
       [call("gate-1", "gate", {}), text("never")],
       { tools: [gate] },
     );
@@ -559,8 +559,11 @@ describe("the user reaching a subagent directly", () => {
     const result = await running;
 
     expect(result.text).toBe("Carrying on without it.");
-    const seen = contextText(parentScript.requests[1] as LlmContext);
-    expect(seen).toContain("The user stopped this subagent (foreground work) before it finished");
+    await parent.waitForSettled();
+    expect(parentScript.callCount).toBe(2);
+    expect(JSON.stringify(records(parent.session.messagesAt()))).toContain(
+      "stopped background subagent",
+    );
   });
 
   test("a background child is reachable by its id and its result notes the message", async () => {
@@ -581,5 +584,165 @@ describe("the user reaching a subagent directly", () => {
     const wake = contextText(parentScript.requests[2] as LlmContext);
     expect(wake).toContain("Done with the change.");
     expect(wake).toContain("use the new name");
+  });
+});
+
+describe("worker coordination", () => {
+  test.each([
+    "switch",
+    "stop",
+    "blocker",
+  ])("partial reports survive a final worker transition: %s", async (mode) => {
+    const { gate, reached, release } = gateTool();
+    const store = new MemorySessionStore();
+    const { parent, parentScript } = await setup(
+      [
+        { content: [...delegate("slow").content, ...delegate("fast").content] },
+        text("Working"),
+        text("Noted"),
+        text("Done"),
+      ],
+      [
+        call("hold", "gate", {}),
+        text(mode === "blocker" ? "Blocked: need access" : "first report", { delayMs: 10 }),
+        text("last report"),
+      ],
+      { tools: [gate], store },
+    );
+    const first = Promise.withResolvers<void>();
+    parent.subscribe((event) => {
+      if (event.type === "subagent_ended") first.resolve();
+    });
+    await parent.run("delegate");
+    await Promise.all([reached, first.promise]);
+    await parent.waitForIdle();
+    const original = parent.sessionId;
+    expect(parentScript.callCount).toBe(mode === "blocker" ? 3 : 2);
+    if (mode === "switch") parent.newSession();
+    else if (mode === "stop") expect(parent.stopBackgroundWork("slow")).toBe(true);
+    else release();
+    await parent.waitForSettled();
+    const reports = records((await store.load(original))?.messagesAt() ?? []);
+    expect(reports).toHaveLength(2);
+    if (mode === "switch") {
+      expect(records(parent.session.messagesAt())).toEqual([]);
+      expect(parentScript.callCount).toBe(2);
+    } else expect(parentScript.callCount).toBe(mode === "blocker" ? 4 : 3);
+  });
+
+  test("input during Recall releases the parent and delivers the historical result once", async () => {
+    const host = new ExtensionHost();
+    const provider = new FakeProvider([
+      call("recall-1", "recall", { query: "what changed?" }),
+      text("Historical answer", { delayMs: 100 }),
+      text("Answer to new request"),
+      text("Historical answer"),
+    ]);
+    const parent = new Agent({ provider, model: fakeModel, extensions: host });
+    await host.register(
+      subagentsExtension({
+        parent: () => parent,
+        coding: { inspectionTools: [] },
+        inspectionPermissions: [],
+      }),
+    );
+    parent.subscribe((event) => {
+      if (event.type === "tool_execution_start" && event.toolName === "recall")
+        parent.send("new request");
+    });
+    const result = await parent.run("ask recall");
+    expect(result.text).toBe("Answer to new request");
+    expect(contextText(provider.requests[2] as LlmContext)).toContain("new request");
+    await parent.waitForSettled();
+    const reports = records(parent.session.messagesAt());
+    expect(reports).toHaveLength(1);
+    expect(JSON.stringify(reports[0]?.content)).toContain("Historical answer");
+  });
+
+  test.each([
+    "send",
+    "followUp",
+  ] as const)("%s wakes a waiting parent without stopping work", async (method) => {
+    const { gate, release, reached } = gateTool();
+    const { parent, parentScript } = await setup(
+      [
+        delegate(),
+        call("wait", "subagent_status", { waitSeconds: 600 }),
+        text("Still working"),
+        text("Integrated"),
+      ],
+      [call("hold", "gate", {}), text("report")],
+      { tools: [gate] },
+    );
+    const waiting = Promise.withResolvers<void>();
+    parent.subscribe((event) => {
+      if (event.type === "tool_execution_start" && event.toolName === "subagent_status")
+        waiting.resolve();
+    });
+    const run = parent.run("delegate");
+    await Promise.all([waiting.promise, reached]);
+    parent[method]("progress?");
+    try {
+      expect((await run).text).toBe("Still working");
+      expect(contextText(parentScript.requests[2] as LlmContext)).toContain("progress?");
+      expect(parent.backgroundWork).toHaveLength(1);
+    } finally {
+      release();
+    }
+    await parent.waitForSettled();
+    expect(parentScript.callCount).toBe(4);
+    expect(records(parent.session.messagesAt())).toHaveLength(1);
+  });
+
+  test("user and parent can resume a completed worker with its context, not another session's", async () => {
+    const { parent, childScript } = await setup(
+      [
+        delegate(),
+        text("ok"),
+        text("noted"),
+        text("noted"),
+        (ctx) =>
+          call("resume", "subagent_send", { subagentId: subagentId(ctx), message: "verify" }),
+        text("ok"),
+        text("done"),
+      ],
+      [text("first report"), text("second report"), text("verified")],
+    );
+    await parent.run("delegate");
+    await parent.waitForSettled();
+    const id = (records(parent.session.messagesAt())[0]?.details as BackgroundSubagentResultDetails)
+      .subagentId;
+    expect(parent.stopBackgroundWork(id)).toBe(false);
+    expect(parent.messageChild(id, "check again")).toBe(true);
+    await parent.waitForSettled();
+    await parent.run("ask the same worker to verify");
+    await parent.waitForSettled();
+    expect(childScript.callCount).toBe(3);
+    const history = contextText(childScript.requests[2] as LlmContext);
+    for (const value of ["Do the work", "first report", "check again", "second report", "verify"])
+      expect(history).toContain(value);
+    expect(
+      records(parent.session.messagesAt()).map(
+        (record) => (record.details as BackgroundSubagentResultDetails).subagentId,
+      ),
+    ).toEqual([id, id, id]);
+    parent.newSession();
+    expect(parent.messageChild(id, "late")).toBe(false);
+  });
+
+  test("a blocker is never retried after a question", async () => {
+    const { gate, reached, release } = gateTool();
+    const { parent, childScript, parentScript } = await setup(
+      [delegate(), text("ok"), text("noted")],
+      [call("hold", "gate", {}), text("Blocked: missing input")],
+      { tools: [gate] },
+    );
+    await parent.run("delegate");
+    await reached;
+    expect(parent.messageChild("fg-1", "what is missing?")).toBe(true);
+    release();
+    await parent.waitForSettled();
+    expect(childScript.callCount).toBe(2);
+    expect(contextText(parentScript.requests[2] as LlmContext)).toContain("Blocked: missing input");
   });
 });

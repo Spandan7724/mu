@@ -91,7 +91,7 @@ export interface SubagentsCommandData {
   routes: SubagentRoute[];
 }
 
-// What a `task` call started with run_in_background returns in place of a result.
+// Returned immediately when a worker starts.
 export interface BackgroundSubagentDetails {
   type: "subagent-background";
   subagentId: string;
@@ -142,7 +142,7 @@ const DELEGATION_TOOLS = new Set([
 const PROGRESS_INTERVAL_MS = 80;
 
 const TASK_DESCRIPTION =
-  "Delegate a self-contained work unit to a subagent, which starts with none of your context. Call task only when the user, your operating instructions, project instructions (such as AGENTS.md) or a skill ask for subagents, delegation or parallel agent work, in any wording. Requests for depth, thoroughness, research or careful work do not count, and neither does your own view that delegating would help. When delegation is asked for, plan first and keep the next blocking step yourself; give each subagent a concrete, complete brief, and give subagents that change files write sets that do not overlap with each other or with yours. Multiple calls in one turn run concurrently, and a normal call returns only when the subagent has finished. Set run_in_background when you have independent work of your own to do meanwhile: the call returns a subagent id at once, you are notified when it finishes, and subagent_status, subagent_send, and subagent_stop manage it. Do not redo a subagent's work. Use subagent_send to pass on a change in the user's request, not to complete a brief; if a subagent needs repeated correction, stop it and do the unit yourself.";
+  "Delegate a self-contained work unit to a subagent, which starts with none of your context. Call task only when the user, your operating instructions, project instructions (such as AGENTS.md) or a skill ask for subagents, delegation or parallel agent work, in any wording. Requests for depth, thoroughness, research or careful work do not count, and neither does your own view that delegating would help. When delegation is asked for, plan first and keep the next blocking step yourself; give each subagent a concrete, complete brief, and give subagents that change files write sets that do not overlap with each other or with yours. Calls run concurrently in the background and return an id immediately. Continue independent work; when ready, wait with subagent_status({waitSeconds:600}) without polling. Results arrive automatically. Do not redo delegated work. Use subagent_send to steer or resume the same worker, and subagent_stop to stop it.";
 const CODING_TASK_GUIDELINE =
   "Use task only when the user or project instructions ask for subagents or parallel work; otherwise do the work yourself. When asked, split by files: subagents' write sets must not overlap each other's or yours, nor depend on types, schemas or data you are still writing.";
 const CHOICE_POLICY =
@@ -167,6 +167,8 @@ const MAX_WAIT_SECONDS = 600;
 const TASK_PROMPT = `You are a task subagent responsible for one substantial, self-contained work unit delegated by a parent agent. Own that unit from investigation through completion; do not merely suggest what the parent should do.
 
 Your delegated request is the complete task-specific brief; you do not see the parent's conversation. Investigate missing local facts where possible, but if information required for safe completion is absent, return a blocker rather than guessing.
+
+Messages during work adjust the assignment unless they explicitly replace it or ask you to stop. Answer questions briefly and continue any outstanding work in the same turn. If blocked, start your report with "Blocked:" and explain what is missing. After a completed handoff, a new message is a follow-up, not a request to repeat the work.
 
 Operating contract:
 - Read the complete request and identify the concrete outcome, scope, constraints, relevant context, and verification expected before acting.
@@ -200,6 +202,7 @@ interface SubagentOutcome {
 }
 
 interface RunHooks {
+  history?: AgentMessage[];
   choice?: SubagentCallChoice;
   child?: (child: Agent) => void;
   delivered?: (text: string) => void;
@@ -221,6 +224,7 @@ interface BackgroundJob {
   controller: AbortController;
   stoppedBy?: "model" | "user" | "session" | undefined;
   child?: Agent | undefined;
+  history?: AgentMessage[];
   messages: AgentMessage[];
   answer: string;
   reported: number;
@@ -240,6 +244,8 @@ interface BackgroundJob {
 class SubagentManager {
   private readonly active = new Set<Agent>();
   private readonly jobs = new Map<string, BackgroundJob>();
+  private readonly waiters = new Set<() => void>();
+  private readonly deferred = new Set<BackgroundJob>();
 
   constructor(private readonly options: SubagentExtensionOptions) {}
 
@@ -269,6 +275,7 @@ class SubagentManager {
         thinkingLevel,
         systemPrompt: [this.promptFor(kind), session?.prompt?.trim()].filter(Boolean).join("\n\n"),
         promptAgent: kind,
+        ...(hooks.history ? { initialMessages: hooks.history } : {}),
         tools,
         ...(session?.refreshContext ? { refreshContext: session.refreshContext } : {}),
         ...(hooks.permissionLabel ? { permissionLabel: hooks.permissionLabel } : {}),
@@ -310,7 +317,7 @@ class SubagentManager {
           ...(ownModel ? { ownModel } : {}),
           event,
         } satisfies SubagentProgressUpdate);
-      let briefSeen = false;
+      let briefSeen = !!hooks.history;
       let pendingText = "";
       const flushText = () => {
         if (progressTimer) clearTimeout(progressTimer);
@@ -396,6 +403,7 @@ class SubagentManager {
   }
 
   async startBackground(
+    kind: "task" | "counsel",
     description: string,
     prompt: string,
     toolCallId: string,
@@ -403,7 +411,7 @@ class SubagentManager {
   ): Promise<ToolResult> {
     const choice = await this.choose(asked);
     if (typeof choice === "string") return errorResult(choice);
-    const job = this.newJob("task", description, toolCallId);
+    const job = this.newJob(kind, description, toolCallId);
     job.choice = choice;
     const done = this.launch(job, prompt, (update) => this.emitProgress(job, update));
     return this.adopt(job, done, false);
@@ -447,7 +455,7 @@ class SubagentManager {
     let onBackground: (() => void) | undefined;
     const moved = new Promise<ToolResult>((resolve) => {
       onBackground = () => {
-        if (finished || job.controller.signal.aborted) return;
+        if (backgrounded || finished || job.controller.signal.aborted) return;
         backgrounded = true;
         ctx.signal.removeEventListener("abort", relay);
         forward = (update) => this.emitProgress(job, update);
@@ -456,18 +464,25 @@ class SubagentManager {
       if (ctx.background.aborted) onBackground();
       else ctx.background.addEventListener("abort", onBackground, { once: true });
     });
+    const unsubscribe = this.options.parent().onPendingInput(() => onBackground?.());
     try {
       return await Promise.race([done, moved]);
     } finally {
+      unsubscribe();
       if (!backgrounded) ctx.signal.removeEventListener("abort", relay);
       if (onBackground) ctx.background.removeEventListener("abort", onBackground);
     }
   }
 
-  private newJob(kind: SubagentKind, description: string, toolCallId: string): BackgroundJob {
-    let markEnded: () => void = () => {};
+  private newJob(
+    kind: SubagentKind,
+    description: string,
+    toolCallId: string,
+    id = `sa-${randomUUID().slice(0, 6)}`,
+  ): BackgroundJob {
+    const ended = Promise.withResolvers<void>();
     return {
-      id: `sa-${randomUUID().slice(0, 6)}`,
+      id,
       kind,
       description,
       sessionId: this.options.parent().sessionId,
@@ -482,10 +497,8 @@ class SubagentManager {
       userMessages: [],
       userPending: [],
       resultRead: false,
-      ended: new Promise((resolve) => {
-        markEnded = resolve;
-      }),
-      markEnded: () => markEnded(),
+      ended: ended.promise,
+      markEnded: ended.resolve,
     };
   }
 
@@ -518,6 +531,7 @@ class SubagentManager {
     let release: (() => void) | undefined;
     const outcome = this.run(job.kind, job.description, prompt, job.controller.signal, progress, {
       ...(job.choice ? { choice: job.choice } : {}),
+      ...(job.history ? { history: job.history } : {}),
       child: (child) => {
         job.child = child;
         release = this.options.parent().registerChildControl([job.id, job.toolCallId], {
@@ -585,6 +599,19 @@ class SubagentManager {
             ? "error"
             : "done";
         job.state = status;
+        if (
+          status === "done" &&
+          job.child &&
+          job.kind !== "recall" &&
+          parent.sessionId === job.sessionId &&
+          !parent.isStopping
+        ) {
+          job.history = job.child.session.messagesAt();
+          job.choice = { model: job.child.modelInfo, thinkingLevel: job.child.thinking };
+          parent.registerChildControl([job.id], {
+            send: (message) => this.resume(job, message, true),
+          });
+        }
         job.child = undefined;
         job.markEnded();
         emit({
@@ -604,13 +631,14 @@ class SubagentManager {
         job.controller.abort();
       },
     });
-    const manage = `You will be notified when it finishes; use subagent_status, subagent_send, or subagent_stop with this id to manage it.`;
+    const manage =
+      "Continue independent work or wait with subagent_status({waitSeconds:600}). Routine results arrive together when all workers finish.";
     return {
       content: [
         {
           type: "text",
           text: moved
-            ? `The user moved this subagent to the background as ${job.id} after ${formatElapsed(Date.now() - job.startedAt)} so they can keep working; it is still running. Do not wait for it or poll it: continue only with work that does not depend on its result, otherwise end your turn. ${manage}${job.kind === "recall" ? " When it finishes, answer with its Recall result as instructed there." : ""}`
+            ? `The user moved this subagent to the background as ${job.id} after ${formatElapsed(Date.now() - job.startedAt)} so they can keep working; it is still running. Do not wait for it or poll it: continue only with work that does not depend on its result, otherwise end your turn.${job.kind === "recall" ? " When it finishes, answer with its Recall result as instructed there." : ""}`
             : `Started background subagent ${job.id}. ${manage}`,
         },
       ],
@@ -621,6 +649,26 @@ class SubagentManager {
         description: job.description,
       } satisfies BackgroundSubagentDetails,
     };
+  }
+
+  private resume(previous: BackgroundJob, message: string, user: boolean): boolean {
+    if (
+      this.job(previous.id) !== previous ||
+      previous.state !== "done" ||
+      !previous.history ||
+      !message.trim()
+    )
+      return false;
+    const job = this.newJob(previous.kind, previous.description, previous.toolCallId, previous.id);
+    job.history = previous.history;
+    if (previous.choice) job.choice = previous.choice;
+    if (user) {
+      job.userPending.push(message);
+      job.userMessages.push(message);
+    }
+    const done = this.launch(job, message, (update) => this.emitProgress(job, update));
+    this.adopt(job, done, false);
+    return true;
   }
 
   status(id: string | undefined): ToolResult {
@@ -662,23 +710,29 @@ class SubagentManager {
       (job): job is BackgroundJob => job?.state === "running",
     );
     if (running.length === 0 || seconds <= 0) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let onAbort: (() => void) | undefined;
-    await Promise.race([
-      ...running.map((job) => job.ended),
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, seconds * 1000);
-        onAbort = () => resolve();
-        signal.addEventListener("abort", onAbort, { once: true });
-      }),
-    ]);
-    if (timer) clearTimeout(timer);
-    if (onAbort) signal.removeEventListener("abort", onAbort);
+    const parent = this.options.parent();
+    const wake = Promise.withResolvers<void>();
+    this.waiters.add(wake.resolve);
+    const unsubscribe = parent.onPendingInput(wake.resolve);
+    const abort = () => wake.resolve();
+    signal.addEventListener("abort", abort, { once: true });
+    const timer = setTimeout(abort, seconds * 1000);
+    try {
+      if (!signal.aborted)
+        await Promise.race([wake.promise, Promise.all(running.map((job) => job.ended))]);
+    } finally {
+      clearTimeout(timer);
+      this.waiters.delete(wake.resolve);
+      unsubscribe();
+      signal.removeEventListener("abort", abort);
+    }
   }
 
   send(id: string, message: string): ToolResult {
     const job = this.job(id);
     if (!job) return errorResult(`No such background subagent: ${id}`);
+    if (this.resume(job, message, false))
+      return textResult(`Resumed ${id} in the background with its previous context.`);
     if (job.state !== "running" || !job.child?.isRunning) {
       return errorResult(`Subagent ${id} is not running a turn that can receive messages.`);
     }
@@ -712,7 +766,7 @@ class SubagentManager {
     job.resultRead = true;
     const record = job.queued;
     const parent = this.options.parent();
-    if (!record || !parent.withdrawFollowUp(record)) return;
+    if (!record || (!this.deferred.delete(job) && !parent.withdrawFollowUp(record))) return;
     job.queued = undefined;
     record.content = [{ type: "text", text: notificationText(job) }];
     parent.trackBackground({
@@ -753,23 +807,43 @@ class SubagentManager {
       ...(outcome.usage ? { usage: outcome.usage } : {}),
     };
     const parent = this.options.parent();
-    if (parent.sessionId !== job.sessionId) {
-      const tree = await parent.sessionStore.load(job.sessionId);
-      if (!tree) return;
-      tree.appendMessage(record);
-      await parent.sessionStore.save(job.sessionId, tree);
-      return;
-    }
-    if (outcome.usage)
+    const current = parent.sessionId === job.sessionId;
+    if (current && outcome.usage)
       parent.chargeUsage(
         outcome.usage,
         attachedUsageLines(outcome.usage, outcome.details, parent.modelRef),
       );
-    if (job.stoppedBy || parent.isStopping) await parent.recordMessage(record);
-    else {
+    const urgent = status === "error" || /^blocked:/i.test(outcome.content[0]?.text.trim() ?? "");
+    if (current && urgent) for (const wake of this.waiters) wake();
+    const stopped = current && !!job.stoppedBy;
+    if (!stopped) {
       job.queued = record;
-      parent.notify(record);
+      this.deferred.add(job);
     }
+    const pending = [...this.jobs.values()].some(
+      (other) => other.sessionId === job.sessionId && other.state === "running",
+    );
+    if (pending && !(current && urgent)) {
+      if (stopped) await parent.recordMessage(record);
+      return;
+    }
+    const batch: CustomMessage[] = [];
+    for (const other of this.deferred) {
+      if (other.sessionId !== job.sessionId) continue;
+      this.deferred.delete(other);
+      if (other.queued) batch.push(other.queued);
+    }
+    if (!current) {
+      const tree = await parent.sessionStore.load(job.sessionId);
+      if (!tree) return;
+      for (const message of batch) tree.appendMessage(message);
+      await parent.sessionStore.save(job.sessionId, tree);
+      return;
+    }
+    if (parent.isStopping || job.stoppedBy === "session") {
+      for (const message of batch) await parent.recordMessage(message);
+    } else if (batch[0]) parent.notify(batch[0], ...batch.slice(1));
+    if (stopped) await parent.recordMessage(record);
   }
 
   private toolsFor(kind: SubagentKind, parent: Agent): AnyTool[] {
@@ -1101,7 +1175,7 @@ function notificationText(job: BackgroundJob): string {
 const ROLE_HELP: Record<SubagentKind, string[]> = {
   task: [
     "Independent implementation or checks. Say “Delegate X or use subagents to do X.”",
-    "Add “in the background” to keep working meanwhile; ask for its status, or to redirect or stop it.",
+    "Runs in the background. Ask for its status, or to redirect, stop or resume it.",
   ],
   counsel: ["Second opinion on hard decisions. Say “Ask Counsel about X.”"],
   recall: ["Past sessions, not current files. Must say “Ask Recall about X.”"],
@@ -1186,19 +1260,15 @@ export function subagentsExtension(options: SubagentExtensionOptions): Extension
                 .string()
                 .min(1)
                 .describe("Complete task, context, constraints, and verification"),
-              run_in_background: z
-                .boolean()
-                .optional()
-                .describe("Return immediately and report the result when the subagent finishes"),
               ...callChoiceSchema,
             }),
             isConcurrencySafe: () => true,
             changesState: true,
-            canBackground: ({ run_in_background }) => run_in_background !== true,
-            execute: ({ description, prompt, run_in_background, model, thinking }, ctx) =>
-              run_in_background
-                ? manager.startBackground(description, prompt, ctx.toolCallId, { model, thinking })
-                : manager.foreground("task", description, prompt, ctx, { model, thinking }),
+            execute: ({ description, prompt, model, thinking }, ctx) =>
+              manager.startBackground("task", description, prompt, ctx.toolCallId, {
+                model,
+                thinking,
+              }),
           }),
         );
         if (!excluded.has("subagent_status"))
@@ -1206,7 +1276,7 @@ export function subagentsExtension(options: SubagentExtensionOptions): Extension
             tool({
               name: "subagent_status",
               description:
-                "Check background subagents. Without subagentId, lists them. With subagentId, reports its state and the actions it took since the last check, or its full result once it has finished. waitSeconds blocks up to that long for it (or, without an id, any running subagent) to finish; wait only when you have nothing else to do.",
+                "Check background subagents. Without subagentId, lists them. With subagentId, reports its state and the actions it took since the last check, or its full result once it has finished. waitSeconds blocks up to that long for it (or, without an id, all running subagents) to finish; wait only when you have nothing else to do.",
               inputSchema: z.object({
                 subagentId: z.string().optional(),
                 waitSeconds: z.number().min(0).max(MAX_WAIT_SECONDS).optional(),
@@ -1224,7 +1294,7 @@ export function subagentsExtension(options: SubagentExtensionOptions): Extension
             tool({
               name: "subagent_send",
               description:
-                "Send an additional instruction or correction to a running background subagent. It is delivered before the subagent's next model call.",
+                "Send an instruction to a running subagent or resume a completed task or counsel worker in the same session. It is delivered before the subagent's next model call.",
               inputSchema: z.object({ subagentId: z.string(), message: z.string().min(1) }),
               isConcurrencySafe: () => true,
               changesState: true,
@@ -1251,7 +1321,7 @@ export function subagentsExtension(options: SubagentExtensionOptions): Extension
               "Use counsel selectively for difficult debugging, review, or design decisions where a slower, more expensive independent opinion could materially improve the result. Use it when the user explicitly asks for counsel; do not call it for routine implementation or reassurance.",
             ],
             description:
-              "Ask a powerful, slower, more expensive read-only second-opinion agent about a difficult debugging, review, architecture, or reasoning decision. Use selectively when independent judgment could materially improve the result, and whenever the user explicitly asks to consult counsel. Do not use for routine editing or reassurance." +
+              "Ask a powerful, slower, more expensive read-only second-opinion agent about a difficult debugging, review, architecture, or reasoning decision. Use selectively when independent judgment could materially improve the result, and whenever the user explicitly asks to consult counsel. Do not use for routine editing or reassurance. Runs in the background. Continue independent work or wait with subagent_status." +
               CHOICE_POLICY,
             inputSchema: z.object({
               question: z
@@ -1262,9 +1332,11 @@ export function subagentsExtension(options: SubagentExtensionOptions): Extension
             }),
             isConcurrencySafe: () => true,
             changesState: false,
-            canBackground: () => true,
             execute: ({ question, model, thinking }, ctx) =>
-              manager.foreground("counsel", question, question, ctx, { model, thinking }),
+              manager.startBackground("counsel", question, question, ctx.toolCallId, {
+                model,
+                thinking,
+              }),
           }),
         );
       if (options.coding && !excluded.has("recall"))
