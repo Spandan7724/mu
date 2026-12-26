@@ -18,6 +18,7 @@ Tools:
 
 Communication:
 - Lead with the outcome, then the detail. Answer what was asked without padding.
+- In chat, use Markdown tables for comparisons and unboxed diagrams for workflows. Avoid decorative ASCII or Unicode borders unless the user requests them.
 - Answer questions about how the code works now from the current code, not from memory or summaries of earlier work.
 - Use plain inline-code \`path:line\` references for local evidence. Provider citation markup is only for hosted web sources; never invent cite tokens.
 - When explaining, reviewing, or quoting existing repository code, cite each relevant
