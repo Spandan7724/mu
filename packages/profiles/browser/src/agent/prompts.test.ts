@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { ModelInfo } from "@mu-agent/ai";
 import { browserPrompt } from "./prompts.ts";
 
-const promptFor = (ref: string, family?: string) => {
+const promptFor = (ref: string, family?: string, maxLanes?: number) => {
   const slash = ref.indexOf("/");
   const model: ModelInfo = {
     provider: ref.slice(0, slash),
@@ -13,7 +13,7 @@ const promptFor = (ref: string, family?: string) => {
     modalities: ["text"],
     pricing: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   };
-  return browserPrompt(ref, model);
+  return browserPrompt(ref, model, maxLanes);
 };
 
 test("the prompt is static and covers the loop, refs, commits, untrusted content and hand-off", () => {
@@ -37,6 +37,15 @@ test("the prompt is static and covers the loop, refs, commits, untrusted content
   ]) {
     expect(text).toContain(phrase);
   }
+});
+
+test("the prompt names the configured parallel lane limit", () => {
+  const text = (lanes?: number) =>
+    promptFor("anthropic/claude-x", "claude-sonnet", lanes)
+      .map((section) => section.text)
+      .join("\n");
+  expect(text()).toContain("at most 10 at a time");
+  expect(text(4)).toContain("at most 4 at a time");
 });
 
 test("GPT-family models get the GPT addendum, chosen by catalog family", () => {

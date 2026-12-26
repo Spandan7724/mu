@@ -412,8 +412,8 @@ RPC (--rpc):
 
 Files:
   ~/.mu/config.json        default model, and a "browser" section (browserProfile, connect,
-                           cdpUrl, executable, channel, headless, background, vision, viewport, keepOpen,
-                           downloadsDir, allowedHosts, blockedHosts, workspace)
+                           cdpUrl, executable, channel, headless, background, maxLanes, vision,
+                           viewport, keepOpen, downloadsDir, allowedHosts, blockedHosts, workspace)
   ~/.mu/auth.json          provider credentials (/login)
   ~/.mu/models.json        model catalog cache, rewritten by mu (add models with an extension)
   ~/.mu/sessions/          saved conversations (per profile and project)

@@ -5,6 +5,7 @@ import { DataFlowGuard } from "../agent/dataflow.ts";
 import { type CdpConnection, CdpError, isCdpError } from "../cdp/connection.ts";
 import { CdpSession } from "../cdp/session.ts";
 import type { Protocol } from "../cdp/types.ts";
+import { DEFAULT_MAX_LANES } from "../config.ts";
 import { SecretRegistry } from "../page/secrets.ts";
 import {
   type BrowserLauncher,
@@ -27,6 +28,7 @@ export interface BrowserManagerOptions {
   channel?: string | undefined;
   headless: boolean;
   background?: boolean | undefined;
+  maxLanes?: number | undefined;
   viewport: Size;
   args?: string[] | undefined;
   keepOpen: boolean;
@@ -50,6 +52,8 @@ export interface BrowserStatus {
   executable?: string;
   headless: boolean;
   background: boolean;
+  maxLanes: number;
+  runningLanes: number;
   tabs: number;
   activeTab?: TabInfo;
 }
@@ -73,8 +77,6 @@ interface PageTarget {
 
 const MAX_LIVE_TABS = 3;
 const MAX_AGENT_TABS = 4;
-// Sub-tasks with a browser lane at once; more wait for one to finish.
-export const MAX_LANES = 3;
 const MAIN = "main";
 // A lane's new tab starts on this URL, so its owner is known from its first event.
 const LANE_MARK = /^about:blank#mu-(lane-\d+)$/;
@@ -779,10 +781,14 @@ export class BrowserManager {
     return undefined;
   }
 
-  // A lane for one parallel sub-task, once fewer than MAX_LANES are running.
+  get maxLanes(): number {
+    return Math.max(1, this.options.maxLanes ?? DEFAULT_MAX_LANES);
+  }
+
+  // A lane for one parallel sub-task, once fewer than maxLanes are running.
   async openLane(label: string, signal: AbortSignal): Promise<BrowserManager> {
     const running = () => [...this.shared.lanes].filter((lane) => lane.laneId !== MAIN).length;
-    while (running() >= MAX_LANES) await this.laneFreed(signal);
+    while (running() >= this.maxLanes) await this.laneFreed(signal);
     return new BrowserManager(this.options, this.shared, {
       id: `lane-${this.shared.nextLane++}`,
       label,
@@ -851,6 +857,8 @@ export class BrowserManager {
       ...(this.shared.product ?? {}),
       headless: this.options.headless,
       background: this.background,
+      maxLanes: this.maxLanes,
+      runningLanes: [...this.shared.lanes].filter((lane) => lane.laneId !== MAIN).length,
       tabs: this.tabs().length,
       ...(active ? { activeTab: active } : {}),
     };

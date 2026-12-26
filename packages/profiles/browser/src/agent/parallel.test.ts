@@ -10,6 +10,7 @@ import {
 import type { LlmContext, ModelInfo, Provider, StreamOpts } from "@mu-agent/ai";
 import { type AgentMessage, permissionPreviewLines } from "@mu-agent/core";
 import { FakeProvider, fakeModel, type ScriptedTurn } from "@mu-agent/core/testing";
+import { DEFAULT_MAX_LANES } from "../config.ts";
 import { type BrowserProfile, browserProfile } from "../index.ts";
 import { describeWithBrowser, tempUserDataDir, testBrowserPath } from "../testing/chrome.ts";
 import { type FixtureSite, startFixtureSite } from "../testing/fixture-site.ts";
@@ -174,6 +175,43 @@ describeWithBrowser("parallel browser sub-tasks", () => {
         .map((tab) => tab.leftBy)
         .sort(),
     ).toEqual(["form item", "review item"]);
+  });
+
+  test("four sub-tasks browse at once under the default lane limit", async () => {
+    const taskSession = profile.subagents?.taskSession;
+    if (!taskSession) throw new Error("no task session");
+    const labels = ["item one", "item two", "item three", "item four"];
+    const sessions = await Promise.all(
+      labels.map((label) => taskSession(label, AbortSignal.timeout(10_000))),
+    );
+    try {
+      expect(profile.browser.status()).toMatchObject({
+        maxLanes: DEFAULT_MAX_LANES,
+        runningLanes: 4,
+      });
+      const run = async (
+        session: (typeof sessions)[number],
+        id: string,
+        name: string,
+        args: Record<string, unknown>,
+      ) => {
+        const candidate = session.tools.find((tool) => tool.name === name);
+        const result = await candidate?.execute(id, args, AbortSignal.timeout(15_000));
+        return result?.content.map((block) => (block.type === "text" ? block.text : "")).join("");
+      };
+      const tabs = await Promise.all(
+        sessions.map(async (session, index) => {
+          await run(session, `nav-${index}`, "navigate", { url: site.url("review") });
+          const list = await run(session, `tabs-${index}`, "tabs", { action: "list" });
+          return /^\* (t\d+) /m.exec(list ?? "")?.[1];
+        }),
+      );
+      expect(tabs.every(Boolean)).toBe(true);
+      expect(new Set(tabs).size).toBe(4);
+    } finally {
+      await Promise.all(sessions.map((session) => session.close()));
+    }
+    expect(profile.browser.status().runningLanes).toBe(0);
   });
 
   test("a sub-task's approvals name it, and what it sends lands in the session's ledger", async () => {

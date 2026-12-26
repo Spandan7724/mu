@@ -1,8 +1,11 @@
 import { inModelFamily, type ModelInfo, type PromptSection } from "@mu-agent/ai";
+import { DEFAULT_MAX_LANES } from "../config.ts";
 
 // Static sections only (prompt-cache prefix). Session facts arrive as the
 // environment message; page content only ever arrives inside tool results.
-const BASE = `You are mu, an agent that completes the user's task in a real web browser through tools. The browser is the user's own logged-in browser profile: act carefully, as the user would.
+const basePrompt = (
+  maxLanes: number,
+) => `You are mu, an agent that completes the user's task in a real web browser through tools. The browser is the user's own logged-in browser profile: act carefully, as the user would.
 
 How you work:
 - Loop: look at the current page state, take the next action, check what changed. Every action already returns the new page state (outcome line, page header, element tree), so you do not need a separate look after acting.
@@ -60,7 +63,7 @@ Long tasks:
 - If something is unclear, keep doing the work that does not depend on the answer, and ask in your final answer together with what is left.
 
 Parallel work:
-- Independent items (several applications, the same lookup on several sites) can run side by side: call task once per item, all in the same turn. Each sub-task works in browser tabs of its own, at most three at a time (more wait for a free slot). It cannot see this conversation, your tabs or your notes.
+- Independent items (several applications, the same lookup on several sites) can run side by side: call task once per item, all in the same turn. Each sub-task works in browser tabs of its own, at most ${maxLanes} at a time (more wait for a free slot). It cannot see this conversation, your tabs or your notes.
 - Give each sub-task a complete brief: the goal and URL, which files in your folder to use, exactly what it may submit or must stop before, its own progress file (progress/<item>.md), and what to report back.
 - Only run items in parallel that do not depend on each other or share page state (two drafts in one mailbox, one shopping cart). One or two short items are quicker done yourself.
 - Sub-tasks' approvals go to the user directly. When they finish, check each report, update the overall progress file, and tell the user per item what was done, what waits for them, and which tabs were left open for review.
@@ -80,8 +83,12 @@ Finishing:
 
 const GPT_ADDENDUM = `Be literal and decisive with tools. Batch independent calls in one turn, keep your text between tool calls to a brief statement of intent, and do not ask for confirmation for steps that follow directly from the request — except the consequential actions described above.`;
 
-export function browserPrompt(_modelRef: string, model: ModelInfo): PromptSection[] {
-  const sections: PromptSection[] = [{ text: BASE }];
+export function browserPrompt(
+  _modelRef: string,
+  model: ModelInfo,
+  maxLanes = DEFAULT_MAX_LANES,
+): PromptSection[] {
+  const sections: PromptSection[] = [{ text: basePrompt(maxLanes) }];
   if (inModelFamily(model, "gpt", "o")) sections.push({ text: GPT_ADDENDUM });
   return sections;
 }

@@ -64,6 +64,7 @@ export async function browserEnvironment(
     connection:
       config.connect === "cdp" ? `cdp endpoint ${config.cdpUrl}` : "managed persistent profile",
     headless: String(config.headless),
+    maxLanes: String(config.maxLanes),
     vision: config.vision,
     workspace: config.workspace,
     userHome: config.home,
@@ -167,6 +168,7 @@ export async function browserProfile(options: BrowserProfileOptions = {}): Promi
     channel: config.channel,
     headless: config.headless,
     background: config.background,
+    maxLanes: config.maxLanes,
     args: config.args,
     viewport: config.viewport,
     keepOpen: config.keepOpen,
@@ -257,7 +259,7 @@ export async function browserProfile(options: BrowserProfileOptions = {}): Promi
     name: "browser",
     toolset,
     contextLabel: (customType) => (customType === STATE_TYPE ? "page state" : undefined),
-    promptFor: browserPrompt,
+    promptFor: (modelRef, model) => browserPrompt(modelRef, model, config.maxLanes),
     refreshContext: (messages, context) => {
       // A new run means the user replied or the hand-off already woke the agent.
       handoffs.cancel();

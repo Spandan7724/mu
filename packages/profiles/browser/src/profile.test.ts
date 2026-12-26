@@ -7,7 +7,7 @@ import { FakeProvider, fakeModel } from "@mu-agent/core/testing";
 import type { BrowserLauncher } from "./browser/connect.ts";
 import { endpointAlive } from "./browser/connect.ts";
 import { readDevToolsActivePort } from "./browser/launch.ts";
-import { resolveBrowserOptions } from "./config.ts";
+import { DEFAULT_MAX_LANES, resolveBrowserOptions } from "./config.ts";
 import { browserProfile } from "./index.ts";
 import { describeWithBrowser, testBrowserPath } from "./testing/chrome.ts";
 
@@ -118,6 +118,21 @@ describe("browser profile options", () => {
     expect(resolveBrowserOptions({ home, cdpUrl: "http://127.0.0.1:9222" }).connect).toBe("cdp");
   });
 
+  test("parallel lanes default to 10 and come from config or explicit options", () => {
+    expect(DEFAULT_MAX_LANES).toBe(10);
+    expect(resolveBrowserOptions({ home: tempHome() }).maxLanes).toBe(DEFAULT_MAX_LANES);
+    const configured = tempHome({ browser: { maxLanes: 5 } });
+    expect(resolveBrowserOptions({ home: configured }).maxLanes).toBe(5);
+    expect(resolveBrowserOptions({ home: configured, maxLanes: 7 }).maxLanes).toBe(7);
+
+    const invalid = tempHome({ browser: { maxLanes: 0 } });
+    const warnings: string[] = [];
+    expect(
+      resolveBrowserOptions({ home: invalid }, (message) => warnings.push(message)).maxLanes,
+    ).toBe(DEFAULT_MAX_LANES);
+    expect(warnings[0]).toContain("browser.maxLanes");
+  });
+
   test("extra launch flags come from options over the config file and reach the launch", async () => {
     const configured = tempHome({ browser: { args: ["--lang=de"] } });
     expect(resolveBrowserOptions({ home: configured }).args).toEqual(["--lang=de"]);
@@ -174,6 +189,7 @@ describe("browser profile", () => {
       browserProfile: "default",
       connection: "managed persistent profile",
       headless: "false",
+      maxLanes: String(DEFAULT_MAX_LANES),
       vision: "auto",
     });
     expect(calls).toEqual(["discover"]);

@@ -3,10 +3,11 @@ import { rmSync } from "node:fs";
 import { navigateTo } from "../actions/navigate.ts";
 import { describeWithBrowser, tempUserDataDir, testBrowserPath } from "../testing/chrome.ts";
 import { type FixtureSite, startFixtureSite } from "../testing/fixture-site.ts";
-import { BrowserManager, MAX_LANES } from "./manager.ts";
+import { BrowserManager } from "./manager.ts";
 import type { Tab } from "./tabs.ts";
 
 setDefaultTimeout(30_000);
+const LANE_LIMIT = 5;
 
 describeWithBrowser("parallel lanes share one browser without sharing tabs", () => {
   const home = tempUserDataDir();
@@ -27,6 +28,7 @@ describeWithBrowser("parallel lanes share one browser without sharing tabs", () 
       userDataDir: home,
       executable: testBrowserPath,
       headless: true,
+      maxLanes: LANE_LIMIT,
       viewport: { width: 1280, height: 800 },
       keepOpen: false,
     });
@@ -82,10 +84,11 @@ describeWithBrowser("parallel lanes share one browser without sharing tabs", () 
     expect(main.tabs().map((candidate) => candidate.tabId)).not.toContain(tab.tabId);
   });
 
-  test(`at most ${MAX_LANES} lanes run at once; the next waits for a release or its abort`, async () => {
+  test(`up to ${LANE_LIMIT} configured lanes run at once; the next waits for a release or its abort`, async () => {
     const lanes = await Promise.all(
-      Array.from({ length: MAX_LANES }, (_, index) => main.openLane(`item ${index}`, signal())),
+      Array.from({ length: LANE_LIMIT }, (_, index) => main.openLane(`item ${index}`, signal())),
     );
+    expect(main.status()).toMatchObject({ maxLanes: LANE_LIMIT, runningLanes: LANE_LIMIT });
     const cancelled = new AbortController();
     const abandoned = main.openLane("abandoned", cancelled.signal);
     const queued = main.openLane("queued", signal());
@@ -101,5 +104,6 @@ describeWithBrowser("parallel lanes share one browser without sharing tabs", () 
     const next = await queued;
     expect(next.label).toBe("queued");
     await Promise.all([next.release(), ...lanes.slice(1).map((lane) => lane.release())]);
+    expect(main.status()).toMatchObject({ maxLanes: LANE_LIMIT, runningLanes: 0 });
   });
 });
