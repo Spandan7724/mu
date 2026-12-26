@@ -12,6 +12,14 @@ The coding agent has three subagents:
 
 Run `/subagents` to see each subagent's description, the model and level it runs on, and an example request.
 
+## Talk to a subagent or resume its work
+
+`task` and `counsel` run in the background. You can message the main agent while they work. If it's waiting for subagents, `Enter` or `Tab` interrupts the wait without stopping them. Mu normally sends their reports together. Errors and reports that start with `Blocked:` reach the main agent sooner.
+
+To message a subagent directly, press `Down` with an empty composer, select the subagent, and press `Enter`. Type your question or correction and press `Enter` again. A `task` subagent should answer and continue its assignment unless you change it or ask it to stop.
+
+To follow up after a `task` or `counsel` subagent finishes, open the same panel and select **history** with `Left` or `Right` if other tabs are visible. Open the subagent and send a message, or ask the main agent to follow up with it. The subagent keeps its conversation for the current live session. Stopped and failed runs can't resume this way.
+
 ## task
 
 Mu starts `task` subagents when you ask for them:

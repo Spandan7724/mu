@@ -58,8 +58,8 @@ In [fullscreen](using-mu.md#fullscreen), you review output in the conversation.
 | `Enter` or `Up` in search | Move to an older match |
 | `Down` in search | Move to a newer match |
 | `Ctrl+U`, `Esc` in search | Clear the query or close search |
-| `Down` with an empty composer | List running work. Press `Enter` to open a subagent's screen or a shell window |
-| `Enter` in a subagent's screen | Send a message if the subagent accepts input |
+| `Down` with an empty composer | List running work and completed subagents. Use `Left` or `Right` to switch tabs and `Enter` to open an item |
+| `Enter` in a subagent's screen | Send a message or [resume a completed subagent](subagents.md#talk-to-a-subagent-or-resume-its-work) |
 | `Ctrl+Left`, `Ctrl+Right` in a subagent's screen | Switch between running subagents |
 | `Esc` in a subagent's screen | Clear a draft, then return to the main conversation |
 | `x` twice in a shell window | Stop the running command |

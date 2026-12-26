@@ -5,7 +5,7 @@ import { composerBox } from "./components.ts";
 import type { RendererRegistry, SubagentProgressState } from "./registry.ts";
 import { GLYPHS, MARGIN, stripAnsi, styleText } from "./style.ts";
 
-export type TasksTab = "subagents" | "shells";
+export type TasksTab = "subagents" | "shells" | "history";
 
 export interface RunningSubagent {
   // The subagent id once it runs in the background, otherwise its tool call's id.
@@ -96,19 +96,22 @@ export function panelEntries(
     ctx.depth,
   );
   const now = Date.now();
-  if (tab === "subagents") {
+  if (tab !== "shells") {
     return subagents.map((item) => {
       const actions = subagentActions(item.progress?.messages ?? []);
       return {
         id: item.id,
-        mark: spinner,
+        mark: tab === "history" ? "✓" : spinner,
         label: styleText(sanitizeUntrusted(item.description), { task: true }, ctx.depth),
-        meta: [
-          ...(item.background ? ["background"] : []),
-          currentStep(item.progress, registry, ctx),
-          `${actions} action${actions === 1 ? "" : "s"}`,
-          formatDuration(now - item.startedAt),
-        ].join(sep),
+        meta:
+          tab === "history"
+            ? `done${sep}${actions} action${actions === 1 ? "" : "s"}`
+            : [
+                ...(item.background ? ["background"] : []),
+                currentStep(item.progress, registry, ctx),
+                `${actions} action${actions === 1 ? "" : "s"}`,
+                formatDuration(now - item.startedAt),
+              ].join(sep),
       };
     });
   }

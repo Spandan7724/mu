@@ -971,6 +971,72 @@ describe("fake-agent session", () => {
     expect(after).not.toContain("subagent");
   });
 
+  test("history reopens a completed worker and keeps its conversation on resume", () => {
+    const sent: string[] = [];
+    const { app } = harness({
+      onMessageSubagent: (id, text) => !!sent.push(`${id}: ${text}`),
+      onStopBackground: () => {},
+    });
+    const start = {
+      type: "subagent_started",
+      subagentId: "sa-abc123",
+      toolCallId: "bg-call",
+      kind: "task",
+      description: "port the parser",
+    } as const;
+    const finish = {
+      type: "subagent_ended",
+      subagentId: start.subagentId,
+      status: "done",
+      content: [{ type: "text", text: "Ported." }],
+      details: finishedChild,
+    } as const;
+    const report = (text: string) =>
+      app.handleEvent({
+        type: "subagent_progress",
+        subagentId: start.subagentId,
+        details: {
+          ...finishedChild,
+          type: "subagent-progress",
+          event: { type: "message", message: assistant(text) },
+        },
+      });
+    const screen = () => app.renderScreen().map(stripAnsi).join("\n");
+    app.handleEvent({
+      type: "tool_execution_start",
+      toolCallId: start.toolCallId,
+      toolName: "task",
+      args: { description: start.description, prompt: "Port it" },
+    });
+    app.handleEvent(start);
+    app.handleEvent({
+      type: "tool_execution_end",
+      toolCallId: start.toolCallId,
+      result: backgroundStart(),
+    });
+    expect(app.renderTranscript("main").map(stripAnsi)).toContain(
+      "      started port the parser · background",
+    );
+    report("Ported.");
+    app.handleEvent({ ...finish, content: [...finish.content] });
+    expect(app.hasRunningWork).toBe(false);
+    press(app, "down");
+    expect(screen()).toContain("history");
+    expect(screen()).not.toContain("x stop");
+    press(app, "return");
+    expect(screen()).toContain("Port it");
+    expect(screen()).toContain("Ported.");
+    feed(app, "Verify it\r");
+    expect(sent).toEqual(["sa-abc123: Verify it"]);
+    app.handleEvent(start);
+    expect(app.hasRunningSubagents).toBe(true);
+    report("Verified.");
+    app.handleEvent({ ...finish, content: [...finish.content] });
+    expect(screen()).toContain("Ported.");
+    expect(screen()).toContain("Verified.");
+    expect(app.hasRunningSubagents).toBe(false);
+  });
+
   test("a background subagent row keeps animating while the main agent is idle", () => {
     const { app } = harness();
     const args = { description: "port the parser", prompt: "Port it", run_in_background: true };

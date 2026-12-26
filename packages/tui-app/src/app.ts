@@ -648,6 +648,7 @@ export class App {
   private exitRowsShown = new Set<string>();
   private webSearches = 0;
   private backgroundSubagents = new Map<string, LiveSubagent>();
+  private readonly workerHistory = new Map<string, RunningSubagent>();
   // A first `x` on a running subagent or task arms its stop; the second sends it.
   private stopArmedFor: string | undefined;
   private tasksTab: TasksTab = "subagents";
@@ -1550,7 +1551,18 @@ export class App {
       }
 
       case "subagent_started": {
-        this.backgroundSubagents.set(event.subagentId, { startedAt: Date.now() });
+        const previous = this.workerHistory.get(event.subagentId);
+        this.workerHistory.delete(event.subagentId);
+        this.backgroundSubagents.set(event.subagentId, {
+          startedAt: Date.now(),
+          ...(previous?.progress ? { progress: previous.progress } : {}),
+          ...(previous ? { resumed: previous } : {}),
+          description: event.description,
+        });
+        if (this.itemWindow?.id === event.subagentId) {
+          this.itemWindow.ended = false;
+          delete this.itemWindow.outcome;
+        }
         this.adoptRestoredSubagentOwner(event.subagentId);
         return [];
       }
@@ -1569,6 +1581,17 @@ export class App {
       case "subagent_ended": {
         const live = this.backgroundSubagents.get(event.subagentId);
         if (!live) return [];
+        if (
+          event.status === "done" &&
+          live.progress &&
+          live.progress.kind !== "recall" &&
+          this.options.callbacks.onMessageSubagent
+        ) {
+          const item = this.runningSubagents().find(
+            (candidate) => candidate.id === event.subagentId,
+          );
+          if (item) this.workerHistory.set(item.id, item);
+        }
         live.ended = event;
         if (this.itemWindow?.kind === "subagent" && this.itemWindow.id === event.subagentId) {
           this.endItemWindow(live.progress, event.status === "error" ? "failed" : event.status);
@@ -1702,6 +1725,7 @@ export class App {
     this.view.finishedRuns = [];
     this.pendingTools.clear();
     this.backgroundSubagents.clear();
+    this.workerHistory.clear();
     this.pendingInputs = [];
     this.streaming = undefined;
     this.view.streamingThinking = [];
@@ -1984,13 +2008,9 @@ export class App {
       (sizes.composerWidth ?? composerContentWidth(this.options.width)) + MARGIN.length;
     const strip = (line: string) => (line.startsWith(MARGIN) ? line.slice(MARGIN.length) : line);
     const composerFocused = subagent
-      ? !subagent.ended &&
-        this.options.callbacks.onMessageSubagent !== undefined &&
-        this.mode === "composing"
+      ? this.canMessageWorker(subagent) && this.mode === "composing"
       : !this.itemWindow && this.mode !== "approval" && this.mode !== "tasks";
-    const silent =
-      subagent !== undefined &&
-      (subagent.ended || this.options.callbacks.onMessageSubagent === undefined);
+    const silent = subagent !== undefined && !this.canMessageWorker(subagent);
     const composerRows = silent
       ? [MARGIN + styleText("takes no messages", { dim: true }, depth)]
       : this.inputEditor.render(
@@ -3125,7 +3145,7 @@ export class App {
     }
 
     const window = this.itemWindow;
-    const silent = window?.view && (window.ended || !this.options.callbacks.onMessageSubagent);
+    const silent = window?.view && !this.canMessageWorker(window);
     if (silent && this.mode !== "approval") {
       composerLines.push(MARGIN + styleText("takes no messages", { dim: true }, depth));
     } else if (this.mode === "approval" && this.approvals[0]) {
@@ -3520,8 +3540,8 @@ export class App {
       if (live.ended || seen.has(id)) continue;
       items.push({
         id,
-        description: live.progress?.description ?? "subagent",
-        prompt: undefined,
+        description: live.progress?.description ?? live.description ?? "subagent",
+        prompt: live.resumed?.prompt,
         startedAt: live.startedAt,
         background: true,
         progress: live.progress,
@@ -3554,14 +3574,15 @@ export class App {
     return [
       ...(this.runningSubagents().length > 0 ? (["subagents"] as const) : []),
       ...(this.runningShells().length > 0 ? (["shells"] as const) : []),
+      ...(this.workerHistory.size ? (["history"] as const) : []),
     ];
   }
 
   private tasksList(): { id: string }[] {
+    if (this.tasksTab === "history") return [...this.workerHistory.values()];
     return this.tasksTab === "subagents" ? this.runningSubagents() : this.runningShells();
   }
 
-  // A tab exists only while something in it runs; with nothing left the panel closes.
   private settleTasks(): void {
     if (this.mode !== "tasks") return;
     const tabs = this.tasksTabs();
@@ -3580,7 +3601,7 @@ export class App {
     if (this.activeSource !== "main" || this.itemWindow) return false;
     const tabs = this.tasksTabs();
     if (tabs.length === 0) return false;
-    if (!tabs.includes(this.tasksTab)) this.tasksTab = tabs[0] as TasksTab;
+    this.tasksTab = tabs[0] as TasksTab;
     this.tasksSelected = 0;
     this.stopArmedFor = undefined;
     this.mode = "tasks";
@@ -3588,7 +3609,8 @@ export class App {
   }
 
   private tasksPanel(width: number): string[] {
-    const subagents = this.runningSubagents();
+    const subagents =
+      this.tasksTab === "history" ? [...this.workerHistory.values()] : this.runningSubagents();
     const shells = this.runningShells();
     return panelBox(
       this.tasksTabs(),
@@ -3603,7 +3625,7 @@ export class App {
       ),
       this.tasksSelected,
       this.stopArmedFor,
-      this.options.callbacks.onStopBackground !== undefined,
+      this.tasksTab !== "history" && this.options.callbacks.onStopBackground !== undefined,
       width,
       this.ctx,
     );
@@ -3628,21 +3650,23 @@ export class App {
       case "right": {
         const tabs = this.tasksTabs();
         if (tabs.length > 1) {
-          this.tasksTab = this.tasksTab === "subagents" ? "shells" : "subagents";
+          const next = tabs.indexOf(this.tasksTab) + (key.name === "right" ? 1 : -1);
+          this.tasksTab = tabs[(next + tabs.length) % tabs.length] as TasksTab;
           this.tasksSelected = 0;
         }
         return true;
       }
       case "return":
         if (selected)
-          this.openItemWindow(this.tasksTab === "subagents" ? "subagent" : "shell", selected.id);
+          this.openItemWindow(this.tasksTab === "shells" ? "shell" : "subagent", selected.id);
         return true;
       case "escape":
         this.mode = "composing";
         return true;
       default:
         if (key.text === "x" && !key.ctrl && !key.alt) {
-          if (!selected || !this.options.callbacks.onStopBackground) return true;
+          if (this.tasksTab === "history" || !selected || !this.options.callbacks.onStopBackground)
+            return true;
           if (armed === selected.id) this.options.callbacks.onStopBackground(selected.id);
           else this.stopArmedFor = selected.id;
           return true;
@@ -3663,7 +3687,9 @@ export class App {
       this.mode = "composing";
       return;
     }
-    const item = this.runningSubagents().find((candidate) => candidate.id === id);
+    const item =
+      this.workerHistory.get(id) ??
+      this.runningSubagents().find((candidate) => candidate.id === id);
     if (!item) return;
     const view = conversationView(
       { cwd: this.main.footerData.cwd, model: "" },
@@ -3705,7 +3731,11 @@ export class App {
     this.windowTask = undefined;
     this.stopArmedFor = undefined;
     if (!window || !this.openTasks()) return;
-    const tab: TasksTab = window.kind === "subagent" ? "subagents" : "shells";
+    const tab: TasksTab = this.workerHistory.has(window.id)
+      ? "history"
+      : window.kind === "subagent"
+        ? "subagents"
+        : "shells";
     if (this.tasksTabs().includes(tab)) this.tasksTab = tab;
     const index = this.tasksList().findIndex((item) => item.id === window.id);
     this.tasksSelected = Math.max(0, index);
@@ -3719,7 +3749,7 @@ export class App {
     const running = this.runningSubagents();
     const item = running.find((candidate) => candidate.id === window.id);
     if (item?.progress) window.progress = item.progress;
-    if (!item) window.ended = true;
+    window.ended = !item;
     const progress = window.progress;
     const messages = progress?.messages ?? [];
     const previous = this.eventView;
@@ -3855,6 +3885,13 @@ export class App {
     return { transcript: [...head, ...rows], managed, dirtyFrom: 0, alternate: true };
   }
 
+  private canMessageWorker(window: ItemWindow): boolean {
+    return (
+      !!this.options.callbacks.onMessageSubagent &&
+      (!window.ended || this.workerHistory.has(window.id))
+    );
+  }
+
   // Keys while a subagent's or shell's window is open (approvals are answered first).
   private handleWindowKey(key: Key): void {
     const window = this.itemWindow;
@@ -3917,7 +3954,7 @@ export class App {
       else this.stopArmedFor = window.id;
       return;
     }
-    if (!editor || window.ended || !this.options.callbacks.onMessageSubagent) return;
+    if (!editor || !this.canMessageWorker(window)) return;
     if (key.name === "return") {
       if (key.shift || key.ctrl || key.alt) {
         editor.newline();
@@ -3926,7 +3963,7 @@ export class App {
       const text = editor.submit();
       if (text.trim().length === 0) return;
       const view = window.view as ConversationView;
-      if (this.options.callbacks.onMessageSubagent(window.id, text)) {
+      if (this.options.callbacks.onMessageSubagent?.(window.id, text)) {
         view.pendingInputs.push({ kind: "steer", text });
         window.scroll = 0;
         return;
@@ -3959,8 +3996,11 @@ export class App {
   private pushBackgroundRow(pending: PendingTool): void {
     const { depth } = this.ctx;
     const args = pending.args as { run_in_background?: unknown };
+    const started =
+      args.run_in_background === true ||
+      (pending.subagentId !== undefined && !pending.backgroundable);
     const verb = styleText(
-      args.run_in_background === true ? "started" : "moved",
+      started ? "started" : "moved",
       {
         bold: true,
         ...(pending.taskId ? { toolExec: true } : {}),
@@ -3983,7 +4023,7 @@ export class App {
           depth,
         );
     const where = styleText(
-      args.run_in_background === true ? ` ${GLYPHS.separator} background` : " to the background",
+      started ? ` ${GLYPHS.separator} background` : " to the background",
       { dim: true },
       depth,
     );
@@ -4118,7 +4158,12 @@ export class App {
   private completeBackgroundSubagent(subagentId: string): string[] | undefined {
     const event = this.backgroundSubagents.get(subagentId)?.ended;
     const owner = this.subagentOwner(subagentId);
-    if (!event || !owner?.result) return undefined;
+    if (!event) return undefined;
+    if (!owner?.result) {
+      if (this.backgroundSubagents.get(subagentId)?.resumed)
+        this.backgroundSubagents.delete(subagentId);
+      return undefined;
+    }
     this.backgroundSubagents.delete(subagentId);
     this.pendingTools.delete(owner.id);
     const info: ToolRenderInfo = {

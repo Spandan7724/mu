@@ -56,6 +56,8 @@ export function backgroundSubagentDetails(details: unknown): { subagentId: strin
 }
 
 export interface LiveSubagent {
+  description: string;
+  resumed?: { prompt: string | undefined };
   startedAt: number;
   progress?: SubagentProgressState;
   ended?: Extract<AgentEvent, { type: "subagent_ended" }>;
