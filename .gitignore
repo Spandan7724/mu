@@ -1,5 +1,5 @@
 # internal planning docs (kept local, not committed)
-/docs/
+docs/
 TODO.md
 CODE_REVIEW.md
 scripts/benchmarks/
@@ -18,11 +18,8 @@ scripts/palette-preview.ts
 .mu/
 AGENTS.md
 scripts/preview-tui.ts
-scripts/browser-tui-preview.ts
 scripts/preview/
 # live checks against real models and sites (local only)
 scripts/live/
-
-mu-transcript-2026-10-19T21-12-49-188Z.md
 
 .tsbuild/
