@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.7 — 2026-12-27
+
+### Fullscreen
+
+- Streaming thinking draws open in place and a click folds it to its one-line row.
+- When thinking commits it stays as an expandable row instead of disappearing.
+- `Ctrl+O` opens every thinking block along with the calls.
+
 ## 0.5.6 — 2026-12-27
 
 ### Highlights
