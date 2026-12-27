@@ -1,5 +1,69 @@
 # Changelog
 
+## 0.5.6 — 2026-12-27
+
+### Highlights
+
+- **Subagents run in the background and resume later.** `task` and `counsel` return an id
+  at once, so the agent keeps working or waits without polling, and reports arrive
+  together. Completed workers keep their conversation for follow-ups in the same session.
+- **Fullscreen subagent screens.** Opening a subagent takes over the whole screen with
+  its own conversation, composer and a kind-coloured `subagent · <kind>` badge; `Esc`
+  returns to the main conversation.
+- **Tinted diffs.** Added and removed rows in the fullscreen `/diff` window carry green
+  and red backgrounds in both layouts.
+
+### Subagents
+
+- `task` and `counsel` always start in the background, and `run_in_background` is gone.
+  Background results arrive together when all workers finish, while errors and reports
+  starting with `Blocked:` arrive sooner.
+- `subagent_status({waitSeconds:600})` waits for running workers. A message from you or
+  the main agent interrupts the wait, and a `task` worker answers questions and continues
+  its assignment.
+- Completed `task` and `counsel` workers appear under `history` in the tasks panel and
+  can be resumed by sending them a message from the panel or with `subagent_send`.
+- Clarified in the docs what the main agent sees from a subagent.
+
+### Fullscreen and inline
+
+- A subagent's screen takes over the terminal, with a kind-coloured badge (`task`,
+  `recall` or `counsel`) and its own composer title. Shell windows still float over the
+  conversation.
+- Each conversation pane keeps its own scroll position, `Ctrl+O` expansion and search
+  state.
+- The tasks panel has a `history` tab, switches tabs with `Left` and `Right`, and its
+  overflow line tracks the scroll window (`… N above`, `N more`).
+
+### Browser agent
+
+- Parallel sub-task browser lanes are uncapped by default (was three). Set
+  `browser.maxLanes` in `~/.mu/config.json` to cap them; the prompt and `/browser` show
+  the limit. Invalid limits are rejected.
+
+### Errors and prompts
+
+- Provider errors in the TUI are shorter: connection drops read `Connection lost`, JSON
+  error payloads show their message, and usage caps report when they reset.
+- A 429 usage cap is no longer retried.
+- The coding prompt prefers Markdown tables and unboxed diagrams in chat.
+
+### Layer packages
+
+`@mu-agent/agent`:
+
+- `ChildControl.stop` is optional; a completed worker only registers `send`.
+- `ChildAgentOptions.initialMessages` starts a child with existing messages.
+- `Agent.onPendingInput` registers a wake callback for pending input; `Agent.notify`
+  accepts related messages.
+- The `task` tool no longer takes `run_in_background`; `task` and `counsel` start in the
+  background, and `subagent_send` resumes a completed same-session worker.
+
+`@mu-agent/ai`:
+
+- `classifyHttpError` returns `api` for a 429 with `usage_limit_reached`, so it is not
+  retried.
+
 ## 0.5.5 — 2026-12-25
 
 ### Highlights
