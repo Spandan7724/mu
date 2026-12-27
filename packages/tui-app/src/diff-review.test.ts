@@ -5,6 +5,7 @@ import {
   type InputEvent,
   type Key,
   setSoftWrapMarks,
+  setTerminalBackground,
   Terminal,
 } from "@mu-agent/tui";
 import { App } from "./app.ts";
@@ -16,6 +17,7 @@ const cleanups: (() => void)[] = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
   setSoftWrapMarks(false);
+  setTerminalBackground(undefined);
 });
 
 // A file of `count` lines with edits: [line, removed, added] replaces lines at `line`.
@@ -70,10 +72,10 @@ const A: Edits = [
 const B: Edits = [[5, [], ["five a", "five b"]]];
 
 function setup(
-  options: { width?: number; height?: number; running?: boolean; color?: boolean } = {},
+  options: { width?: number; height?: number; running?: boolean; color?: boolean | "ansi256" } = {},
 ) {
   const { width = 120, height = 30 } = options;
-  const depth = options.color ? "truecolor" : "none";
+  const depth = options.color === "ansi256" ? "ansi256" : options.color ? "truecolor" : "none";
   const written: string[] = [];
   const terminal = new Terminal({
     write: (data) => void written.push(data),
@@ -250,34 +252,42 @@ describe("the /diff window", () => {
     expect(submitted[0]).not.toContain("\u001b");
   });
 
-  test("added and removed rows carry a green or red tint in both layouts", async () => {
-    const { open, show, screen, key } = setup({ color: true });
-    const before = 'const name = "old";';
-    const after = 'const name = "new";';
-    await open([changed("sample.ts", 3, [[2, [before], [after]]])]);
-    for (const split of [false, true]) {
-      if (split) key("l", { ctrl: true });
-      const lines = show();
-      const row = (part: string) => {
-        const y = lines.findIndex((line) => line.includes(part));
-        expect(y).toBeGreaterThanOrEqual(0);
-        return y;
-      };
-      const bg = (part: string) => {
-        const y = row(part);
-        return screen.styleAt(lines[y]?.indexOf(part) ?? 0, y).bg;
-      };
-      const del = bg(`− ${before}`);
-      const add = bg(`+ ${after}`);
-      expect(del).toBeDefined();
-      expect(add).toBeDefined();
-      expect(del).not.toEqual(add);
-      expect(bg("line 1")).toBeUndefined();
-      // The tint reaches the end of the row, past the text.
-      expect(screen.styleAt(100, row(`+ ${after}`)).bg).toEqual(add);
-    }
-  });
-
+  for (const [color, background, expectedAdd, expectedDel] of [
+    ["ansi256", undefined, 22, 52],
+    ["ansi256", [0, 0, 0], 22, 52],
+    ["ansi256", [255, 255, 255], 157, 217],
+    [true, undefined, 0x10e5b2d, 0x1691421],
+    [true, [0, 0, 0], 0x1004d1d, 0x15c0712],
+    [true, [255, 255, 255], 0x1b3fbd1, 0x1ffc1c6],
+  ] as const) {
+    test(`diff tints in both layouts at ${color === true ? "truecolor" : color} on ${background ?? "default"}`, async () => {
+      setTerminalBackground(background);
+      const { open, show, screen, key } = setup({ color });
+      const before = 'const name = "old";';
+      const after = 'const name = "new";';
+      await open([changed("sample.ts", 3, [[2, [before], [after]]])]);
+      for (const split of [false, true]) {
+        if (split) key("l", { ctrl: true });
+        const lines = show();
+        const row = (part: string) => {
+          const y = lines.findIndex((line) => line.includes(part));
+          expect(y).toBeGreaterThanOrEqual(0);
+          return y;
+        };
+        const bg = (part: string) => {
+          const y = row(part);
+          return screen.styleAt(lines[y]?.indexOf(part) ?? 0, y).bg;
+        };
+        const del = bg(`− ${before}`);
+        const add = bg(`+ ${after}`);
+        expect(del).toBe(expectedDel);
+        expect(add).toBe(expectedAdd);
+        expect(bg("line 1")).toBeUndefined();
+        // The tint reaches the end of the row, past the text.
+        expect(screen.styleAt(100, row(`+ ${after}`)).bg).toEqual(add);
+      }
+    });
+  }
   test("the two revisions carry independent multiline scopes through unchanged lines", async () => {
     const { open, show, screen, key } = setup({ color: true });
     await open([

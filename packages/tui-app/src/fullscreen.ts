@@ -214,8 +214,10 @@ function makeTheme(depth: ColorDepth): Theme {
   const muted = color(light ? [95, 101, 114] : [142, 147, 158], 8);
   const tint = color(oklch(light ? 0.93 : 0.36, light ? 0.06 : 0.07, 82), 3);
   const paper = bg ?? (light ? [255, 255, 255] : [20, 20, 24]);
-  const diffBg = (hue: RGB, amount: number): CellStyle => {
-    if (depth === "none" || depth === "ansi16") return {};
+  const diffBg = (hue: RGB, amount: number, index: number): CellStyle => {
+    // Near black, rounding a blend to the 256-color cube can lose the hue entirely.
+    if (depth === "ansi256") return { bg: index };
+    if (depth !== "truecolor") return {};
     const cell = color(mix(paper, hue, amount), 0);
     return cell === undefined ? {} : { bg: cell };
   };
@@ -233,8 +235,8 @@ function makeTheme(depth: ColorDepth): Theme {
     ok: role(148, 2),
     err: role(25, 1),
     highlight,
-    diffAdd: diffBg(light ? [22, 163, 74] : [34, 197, 94], light ? 0.12 : 0.14),
-    diffDel: diffBg(light ? [220, 38, 38] : [239, 68, 68], light ? 0.1 : 0.16),
+    diffAdd: light ? diffBg([0, 240, 100], 0.3, 157) : diffBg([0, 255, 95], 0.3, 22),
+    diffDel: light ? diffBg([255, 15, 35], 0.26, 217) : diffBg([255, 20, 50], 0.36, 52),
     // Other matches: a pale tint under the text, so they read as found but not chosen.
     match:
       depth === "none" || depth === "ansi16" || tint === undefined
