@@ -159,6 +159,8 @@ export interface FullscreenFrame {
     users: readonly number[];
   };
   live: string[];
+  // Rows of the streaming thinking blocks within `live`, for clicks.
+  liveThinking?: { index: number; start: number; end: number }[];
   composer: {
     // Editor rows without the margin; the caret is the software cursor in them.
     rows: string[];
@@ -1182,6 +1184,7 @@ export class App {
           this.streaming = "";
           this.view.streamingThinking = [];
           this.view.openLiveThinking.clear();
+          this.view.closedLiveThinking.clear();
           this.streamingCache = undefined;
         }
         return [];
@@ -1297,6 +1300,7 @@ export class App {
             this.pushTranscript(item);
           }
           this.view.openLiveThinking.clear();
+          this.view.closedLiveThinking.clear();
           return [];
         }
         return [];
@@ -1731,6 +1735,7 @@ export class App {
     this.streaming = undefined;
     this.view.streamingThinking = [];
     this.view.openLiveThinking.clear();
+    this.view.closedLiveThinking.clear();
     this.streamingCache = undefined;
     this.activitySelection = undefined;
     this.activitySearch = undefined;
@@ -1990,7 +1995,8 @@ export class App {
       render: () => [],
       revealed: () => "",
     };
-    const live = layout ? this.liveRows(layout.tail) : [];
+    const liveThinking: { index: number; start: number; end: number }[] = [];
+    const live = layout ? this.liveRows(layout.tail, liveThinking) : [];
     // Only an untouched session welcomes; command output (a `lines` item) ends it too, but
     // not a startup notice.
     const notices: string[] = [];
@@ -2182,6 +2188,7 @@ export class App {
       ...(this.options.version ? { version: this.options.version } : {}),
       transcript,
       live,
+      ...(liveThinking.length > 0 ? { liveThinking } : {}),
       composer: {
         rows: composerRows.map(strip),
         ...(title ? { title } : {}),
@@ -2418,6 +2425,36 @@ export class App {
     return this.toggleItemAt(index, 0, source);
   }
 
+  // A click on a streaming thinking block in the fullscreen pane: it is not an item yet.
+  toggleLiveThinkingAt(
+    row: number,
+    ranges: readonly { index: number; start: number; end: number }[],
+    source: TranscriptSource = this.activeSource,
+  ): boolean {
+    const view = this.viewForSource(source);
+    const range = ranges.find((candidate) => row >= candidate.start && row < candidate.end);
+    if (!view || !range) return false;
+    this.setLiveThinkingOpen(view, range.index, !this.liveThinkingOpen(view, range.index));
+    return true;
+  }
+
+  // Fullscreen streams thinking whole unless the reader collapsed it; inline opens it in
+  // review only.
+  private liveThinkingOpen(view: ConversationView, index: number): boolean {
+    if (view.openLiveThinking.has(index)) return true;
+    return this.options.fullscreen === true && !view.closedLiveThinking.has(index);
+  }
+
+  private setLiveThinkingOpen(view: ConversationView, index: number, open: boolean): void {
+    if (open) {
+      view.closedLiveThinking.delete(index);
+      view.openLiveThinking.add(index);
+      return;
+    }
+    view.openLiveThinking.delete(index);
+    if (this.options.fullscreen === true) view.closedLiveThinking.add(index);
+  }
+
   // Expands or collapses what a click on `row` of an item's drawn rows lands on: a tool;
   // a group's header (the group, as a list of its calls) or one of its calls; or a
   // thinking block. Returns false when nothing there opens.
@@ -2491,6 +2528,7 @@ export class App {
       else open.add(block.index);
       item.openThinking = open.size > 0 ? open : undefined;
       item.rendered = undefined;
+      item.reviewRendered = undefined;
       return true;
     }
     return false;
@@ -2536,9 +2574,11 @@ export class App {
         const was = item.openThinking;
         item.openThinking = new Set(open);
         item.rendered = undefined;
+        item.reviewRendered = undefined;
         restore = () => {
           item.openThinking = was;
           item.rendered = undefined;
+          item.reviewRendered = undefined;
         };
       } else if (!folded) return undefined;
       this.transcriptChangedFrom(index);
@@ -2570,6 +2610,16 @@ export class App {
           const open = expanded ? this.expandableThinking(item) : new Set<number>();
           item.openThinking = open.size > 0 ? new Set(open) : undefined;
           item.rendered = undefined;
+          item.reviewRendered = undefined;
+        }
+      }
+      if (expanded) {
+        view.closedLiveThinking.clear();
+        for (const { index } of view.streamingThinking) view.openLiveThinking.add(index);
+      } else {
+        view.openLiveThinking.clear();
+        if (this.options.fullscreen === true) {
+          for (const { index } of view.streamingThinking) view.closedLiveThinking.add(index);
         }
       }
       this.transcriptChangedFrom(0);
@@ -2934,23 +2984,25 @@ export class App {
   private liveBlocks(review?: {
     selectedId: string | undefined;
     bodyRows: number;
-  }): { lines: string[]; spacing: Spacing }[] {
+  }): { lines: string[]; spacing: Spacing; thinking?: number }[] {
     const { depth } = this.ctx;
-    const live: { lines: string[]; spacing: Spacing }[] = [];
-    const liveThinking = this.steppedIn(() =>
-      this.showThinkingBlocks
-        ? this.view.streamingThinking.flatMap(({ index, text }) =>
-            review
-              ? this.liveThinkingRows(index, text, review)
+    const live: { lines: string[]; spacing: Spacing; thinking?: number }[] = [];
+    if (this.showThinkingBlocks) {
+      for (const { index, text } of this.view.streamingThinking) {
+        const rows = this.steppedIn(() =>
+          review
+            ? this.liveThinkingRows(index, text, review)
+            : this.options.fullscreen
+              ? this.liveThinkingRows(index, text)
               : thinkingCell(text, this.ctx, { latest: true }),
-          )
-        : [],
-    );
-    if (liveThinking.length > 0) {
-      live.push({
-        lines: liveThinking,
-        spacing: { first: "thinking", last: "thinking", rows: liveThinking.length },
-      });
+        );
+        if (rows.length === 0) continue;
+        live.push({
+          lines: rows,
+          spacing: { first: "thinking", last: "thinking", rows: rows.length },
+          thinking: index,
+        });
+      }
     }
     if (this.streaming && this.streaming.trim().length > 0) {
       const rows = this.streamingRows();
@@ -3037,15 +3089,16 @@ export class App {
   private liveThinkingRows(
     index: number,
     text: string,
-    review: { selectedId: string | undefined; bodyRows: number },
+    review?: { selectedId: string | undefined; bodyRows: number },
   ): string[] {
-    const open = this.view.openLiveThinking.has(index) && thinkingExpandable(text, this.ctx, true);
+    const open =
+      this.liveThinkingOpen(this.view, index) && thinkingExpandable(text, this.ctx, true);
     const rows = thinkingCell(text, this.ctx, {
       latest: true,
       expanded: open,
-      selected: review.selectedId === `${LIVE_THINKING_ID}${index}`,
+      ...(review ? { selected: review.selectedId === `${LIVE_THINKING_ID}${index}` } : {}),
     });
-    if (!open) return rows;
+    if (!open || !review) return rows;
     const [header = "", ...body] = rows;
     return [header, ...newestRows(body, review.bodyRows, this.ctx)];
   }
@@ -3053,11 +3106,15 @@ export class App {
   // The live activity and composer region, rebuilt from state on every paint.
   // The live region above the composer: streaming text, running tools, compaction
   // progress and queued input, spaced against the transcript's tail.
-  private liveRows(tail = () => this.transcriptTail()): string[] {
+  private liveRows(
+    tail = () => this.transcriptTail(),
+    thinkingRows?: { index: number; start: number; end: number }[],
+  ): string[] {
     const { width, depth } = this.ctx;
     const lines: string[] = [];
     // In review the live blocks are part of the review rows instead.
-    const live = this.mode === "activity" ? [] : this.liveBlocks();
+    const live: { lines: string[]; spacing: Spacing; thinking?: number }[] =
+      this.mode === "activity" ? [] : this.liveBlocks();
     if (this.compacting && this.compactionStage && this.mode !== "activity") {
       live.push({
         lines: [
@@ -3113,6 +3170,13 @@ export class App {
     let previous = tail();
     for (const block of live) {
       if (previous && gapBetween(previous, block.spacing) > 0) lines.push("");
+      if (thinkingRows && block.thinking !== undefined) {
+        thinkingRows.push({
+          index: block.thinking,
+          start: lines.length,
+          end: lines.length + block.lines.length,
+        });
+      }
       lines.push(...block.lines);
       previous = block.spacing;
     }
@@ -4690,10 +4754,12 @@ export class App {
     return this.showThinkingBlocks;
   }
 
-  // Committed thinking shows only in review; outside it a run reads as its calls and
-  // speech, and live thinking is the one row that says what the model is on.
+  // Committed thinking shows in inline review and in the fullscreen transcript; the
+  // inline main view reads as its calls and speech, with live thinking the one row.
   private get thinkingInView(): boolean {
-    return this.showThinkingBlocks && this.mode === "activity";
+    return (
+      this.showThinkingBlocks && (this.mode === "activity" || this.options.fullscreen === true)
+    );
   }
 
   // Display only: the blocks stay in the transcript and in what the model is sent.
@@ -4806,6 +4872,7 @@ export class App {
       node.item.openThinking = open;
       if (expanded ?? !open.has(node.thinking)) open.add(node.thinking);
       else open.delete(node.thinking);
+      node.item.rendered = undefined;
       node.item.reviewRendered = undefined;
     } else if (node.tool) node.tool.expanded = expanded ?? !node.tool.expanded;
     else if (node.item.kind === "activity") {
@@ -5668,6 +5735,7 @@ export class App {
       if (item.kind === "assistant" && item.openThinking?.size) {
         changed = true;
         item.openThinking = undefined;
+        item.rendered = undefined;
         item.reviewRendered = undefined;
         continue;
       }
@@ -5679,6 +5747,10 @@ export class App {
     for (const pending of this.pendingTools.values()) {
       changed ||= pending.expanded;
       pending.expanded = false;
+    }
+    for (const { index } of this.view.streamingThinking) {
+      if (this.liveThinkingOpen(this.view, index)) changed = true;
+      this.setLiveThinkingOpen(this.view, index, false);
     }
     if (changed) {
       this.transcriptVersion++;

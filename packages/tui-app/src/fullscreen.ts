@@ -2631,14 +2631,17 @@ export class FullscreenSurface {
       this.dragging = undefined;
       const sel = this.view.selection;
       if (sel && samePoint(sel.anchor, sel.head)) {
-        // A click: expand or collapse the item under it.
+        // A click: expand or collapse the item under it; the live region has no item.
         this.view.selection = undefined;
+        const source = s?.subagent ? "subagent" : "main";
         const index = s?.transcript.ids.indexOf(sel.anchor.id) ?? -1;
-        if (
-          index >= 0 &&
-          app.toggleItemAt(index, sel.anchor.row, s?.subagent ? "subagent" : "main")
-        ) {
-          this.find?.restores.delete(index);
+        const changed =
+          index >= 0
+            ? app.toggleItemAt(index, sel.anchor.row, source)
+            : sel.anchor.id === "live" &&
+              app.toggleLiveThinkingAt(sel.anchor.row, s?.liveThinking ?? [], source);
+        if (changed) {
+          if (index >= 0) this.find?.restores.delete(index);
           this.clicked = { id: sel.anchor.id, row: sel.anchor.row };
         }
       } else this.copySelection();

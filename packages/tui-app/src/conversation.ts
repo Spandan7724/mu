@@ -334,6 +334,8 @@ export interface ConversationState {
   streamingThinking: { index: number; text: string }[];
   // Content indexes of that thinking opened in review; they stay open on commit.
   openLiveThinking: Set<number>;
+  // Fullscreen shows streaming thinking whole unless its index is collapsed here.
+  closedLiveThinking: Set<number>;
   lastError: string | undefined;
   footerData: FooterData;
   thinkingLevel: string;
@@ -365,6 +367,7 @@ export function conversationState(
     streaming: undefined,
     streamingThinking: [],
     openLiveThinking: new Set(),
+    closedLiveThinking: new Set(),
     lastError: undefined,
     footerData,
     thinkingLevel: thinkingLevels[0] ?? "off",

@@ -1464,6 +1464,110 @@ describe("fullscreen surface", () => {
     expect(show().some((line) => line.trim() === "beta")).toBe(false);
   });
 
+  test("thinking streams in place, opens whole and stays readable once committed", () => {
+    const { app, show, mouse } = setup(80, 30);
+    const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    const message = (thinking: string, text?: string) => ({
+      role: "assistant" as const,
+      content: [
+        { type: "thinking" as const, thinking },
+        ...(text ? [{ type: "text" as const, text }] : []),
+      ],
+      model: "fake/fake-1",
+      usage,
+      stopReason: "end" as const,
+      timestamp: 1,
+    });
+    const stream = (text: string) =>
+      app.handleEvent({
+        type: "message_update",
+        message: message(text),
+        delta: { kind: "thinking_delta", contentIndex: 0, text },
+      } as AgentEvent);
+    converse(app, 1);
+    app.handleEvent({ type: "message_start", message: message("") } as AgentEvent);
+    stream("Weighing the cache. It is warm.");
+    let lines = show();
+    // Streaming shows the whole thought in the fullscreen transcript by default.
+    expect(lines.join("\n")).toContain("⌄ thinking");
+    expect(lines.join("\n")).toContain("Weighing the cache. It is warm.");
+    const header = lines.findIndex((line) => line.includes("⌄ thinking"));
+    mouse("press", 6, header);
+    mouse("release", 6, header);
+    stream("Weighing the cache. It is warm.\n\nChecking the key.");
+    lines = show();
+    // Collapsed while streaming, the row follows the latest sentence.
+    expect(lines.join("\n")).toContain("› thinking · Checking the key.");
+    expect(lines.join("\n")).not.toContain("Weighing the cache.");
+    const collapsed = lines.findIndex((line) => line.includes("› thinking"));
+    mouse("press", 6, collapsed);
+    mouse("release", 6, collapsed);
+    lines = show();
+    // Opened again: the whole text so far, not just its latest sentence.
+    expect(lines.join("\n")).toContain("Weighing the cache. It is warm.");
+    expect(lines.join("\n")).toContain("Checking the key.");
+    app.handleEvent({
+      type: "message_end",
+      message: message("Weighing the cache. It is warm.\n\nChecking the key.", "Cached."),
+    } as AgentEvent);
+    lines = show();
+    // Still open after committing, and now a transcript block of its own.
+    expect(lines.join("\n")).toContain("Checking the key.");
+    expect(lines.join("\n")).toContain("Cached.");
+    const committed = lines.findIndex((line) => line.includes("⌄ thinking"));
+    expect(committed).toBeGreaterThanOrEqual(0);
+    mouse("press", 6, committed);
+    mouse("release", 6, committed);
+    lines = show();
+    // Collapsed it keeps its row instead of disappearing.
+    expect(lines.join("\n")).toContain("› thinking · Weighing the cache. It is warm.");
+    expect(lines.join("\n")).not.toContain("Checking the key.");
+    mouse(
+      "press",
+      6,
+      lines.findIndex((line) => line.includes("› thinking")),
+    );
+    mouse(
+      "release",
+      6,
+      lines.findIndex((line) => line.includes("› thinking")),
+    );
+    expect(show().join("\n")).toContain("Checking the key.");
+  });
+
+  test("ctrl+o opens committed thinking in fullscreen and closes it again", () => {
+    const { app, show, send } = setup(80, 30);
+    app.handleEvent({
+      type: "message_end",
+      message: {
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "**Weighing it**\n\nThe cache is warm." },
+          { type: "text", text: "Because it is cached." },
+        ],
+        model: "fake/fake-1",
+        usage: {
+          inputTokens: 0,
+          outputTokens: 0,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+        },
+        stopReason: "end",
+        timestamp: 1,
+      },
+    } as AgentEvent);
+    let lines = show();
+    expect(lines.join("\n")).toContain("› thinking · Weighing it");
+    expect(lines.join("\n")).not.toContain("The cache is warm.");
+    const ctrlO = () =>
+      send({ type: "key", key: { name: "o", ctrl: true, alt: false, shift: false } });
+    ctrlO();
+    lines = show();
+    expect(lines.join("\n")).toContain("The cache is warm.");
+    ctrlO();
+    expect(show().join("\n")).not.toContain("The cache is warm.");
+  });
+
   test("scrolling and resizing leave distant history unrendered until it comes into view", () => {
     const { app, show, send, io } = setup(100, 24);
     converse(app, 500);
