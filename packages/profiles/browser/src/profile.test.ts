@@ -132,6 +132,16 @@ describe("browser profile options", () => {
     expect(warnings[0]).toContain("browser.maxLanes");
   });
 
+  test("SDK lane limits must be positive integers even when overriding a valid file", async () => {
+    const home = tempHome({ browser: { maxLanes: 5 } });
+    for (const maxLanes of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      await expect(browserProfile({ home, maxLanes })).rejects.toThrow("browser.maxLanes");
+    }
+    const profile = await browserProfile({ home, maxLanes: 1 });
+    expect(profile.browser.status().maxLanes).toBe(1);
+    expect(await profile.environment?.()).toMatchObject({ maxLanes: "1" });
+  });
+
   test("extra launch flags come from options over the config file and reach the launch", async () => {
     const configured = tempHome({ browser: { args: ["--lang=de"] } });
     expect(resolveBrowserOptions({ home: configured }).args).toEqual(["--lang=de"]);

@@ -5,6 +5,7 @@ import { DataFlowGuard } from "../agent/dataflow.ts";
 import { type CdpConnection, CdpError, isCdpError } from "../cdp/connection.ts";
 import { CdpSession } from "../cdp/session.ts";
 import type { Protocol } from "../cdp/types.ts";
+import { validateMaxLanes } from "../config.ts";
 import { SecretRegistry } from "../page/secrets.ts";
 import {
   type BrowserLauncher,
@@ -121,6 +122,7 @@ class SharedBrowser {
 export class BrowserManager {
   private readonly shared: SharedBrowser;
   readonly laneId: string;
+  readonly maxLanes: number | undefined;
   // The sub-task this lane runs, shown in approvals; undefined for the main agent.
   readonly label: string | undefined;
   private emulated: Tab | undefined;
@@ -158,6 +160,7 @@ export class BrowserManager {
     shared?: SharedBrowser,
     lane?: { id: string; label: string; background: boolean | undefined },
   ) {
+    this.maxLanes = validateMaxLanes(options.maxLanes);
     this.shared = shared ?? new SharedBrowser(options.downloadsDir);
     this.laneId = lane?.id ?? MAIN;
     this.label = lane?.label;
@@ -778,10 +781,6 @@ export class BrowserManager {
     }
     this.notices = this.notices.filter((notice) => notice !== "The active tab was closed.");
     return undefined;
-  }
-
-  get maxLanes(): number | undefined {
-    return this.options.maxLanes === undefined ? undefined : Math.max(1, this.options.maxLanes);
   }
 
   // A lane for one parallel sub-task, queued only when maxLanes is configured.

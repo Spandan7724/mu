@@ -84,6 +84,12 @@ export const browserConfigSchema = z
   })
   .strict();
 
+export function validateMaxLanes(value: number | undefined): number | undefined {
+  const result = browserConfigSchema.shape.maxLanes.safeParse(value);
+  if (!result.success) throw new Error("browser.maxLanes must be a positive integer");
+  return result.data;
+}
+
 export function readBrowserConfig(
   home: string,
   onWarning: (message: string) => void,
@@ -163,7 +169,7 @@ export function resolveBrowserOptions(
     ...(merged.channel ? { channel: merged.channel } : {}),
     headless,
     background: merged.background,
-    maxLanes: merged.maxLanes,
+    maxLanes: validateMaxLanes(merged.maxLanes),
     args: merged.args ?? [],
     vision: merged.vision ?? "auto",
     viewport: merged.viewport ?? { width: 1280, height: 800 },
