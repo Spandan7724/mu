@@ -12,6 +12,12 @@ The coding agent has three subagents:
 
 Run `/subagents` to see each subagent's description, the model and level it runs on, and an example request.
 
+## What the main agent sees
+
+The main agent receives the subagent's report and can request status updates. Mu doesn't automatically add the subagent's full conversation, file contents, or tool output to the main agent's model context. The report can include excerpts, and Mu includes a note with messages you sent directly to the subagent.
+
+When you or the main agent resume a completed subagent, Mu restores the previous conversation for that subagent only. Opening **history** to read a conversation doesn't start a model call.
+
 ## Talk to a subagent or resume its work
 
 `task` and `counsel` run in the background. You can message the main agent while they work. If it's waiting for subagents, `Enter` or `Tab` interrupts the wait without stopping them. Mu normally sends their reports together. Errors and reports that start with `Blocked:` reach the main agent sooner.
