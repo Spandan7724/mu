@@ -7,6 +7,7 @@ import {
   browserProfile,
   capture,
   choices,
+  closeLists,
   hostFill,
   type PageNode,
   screenshot,
@@ -109,6 +110,16 @@ describeWithBrowser("a host fills fields in the agent's tab", () => {
     expect((await find("combobox", "Disability")).value).toBe("No, I do not");
     expect((await find("combobox", "Community")).field?.shown).toContain("Beta group");
     expect((await screenshot(profile)).length).toBeGreaterThan(1_000);
+  });
+
+  test("a dropdown left open is closed without choosing", async () => {
+    await run("navigate", { url: server.url.href });
+    await run("click", { ref: (await find("combobox", "Community")).ref });
+    expect((await find("combobox", "Community")).states.expanded).toBe(true);
+    await closeLists(profile);
+    const combo = await find("combobox", "Community");
+    expect(combo.states.expanded).toBe(false);
+    expect(combo.field?.shown).toBe("Community Choose");
   });
 
   test("a captcha counts as done once passed, also in an embedded form, though it stays", async () => {

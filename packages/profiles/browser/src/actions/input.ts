@@ -494,7 +494,14 @@ function pickOption(
     const found = named.filter((node) => matches(loose(node.name)));
     if (found.length > 0) return byRole(found);
   }
-  return undefined;
+  return byRole(named.filter((node) => samePlace(node.name, wanted)));
+}
+
+// "Bengaluru, India" is "Bengaluru, Karnataka, India": the same start, and every part named.
+export function samePlace(full: string, short: string): boolean {
+  const parts = (text: string) => text.split(",").map(loose).filter(Boolean);
+  const [named, asked] = [parts(full), parts(short)];
+  return asked.length > 1 && named[0] === asked[0] && asked.every((part) => named.includes(part));
 }
 
 // The list a combobox says it opened: aria-controls/aria-owns, the list holding its
@@ -992,6 +999,15 @@ export async function readChoices(ctx: ActionContext, ref: string): Promise<stri
   if (list.candidates.length === 0 && list.notes.some((note) => LOADING_NOTE.test(note)))
     ({ list } = await awaitOption(ctx, target, before, "\u0000", list, { onlyWhileLoading: true }));
   const names = [...new Set(list.candidates.map((node) => node.name).filter(Boolean))];
+  await closeList(ctx, ref);
+  return names;
+}
+
+// Closes an open dropdown without choosing. Text typed into it but never chosen is dropped or
+// kept as the page decides, so the field then shows what it really holds.
+export async function closeList(ctx: ActionContext, ref: string): Promise<void> {
+  const { tab, signal } = ctx;
+  const target = await resolveRef(tab, ref, signal);
   // Escape last: in a dialog it could close the form.
   for (const close of [
     () => call(target, "function () { this.blur(); }", [], signal),
@@ -1003,7 +1019,6 @@ export async function readChoices(ctx: ActionContext, ref: string): Promise<stri
     await watcher.settle(signal);
     if (!(await call<boolean>(target, IS_OPEN, [], signal).catch(() => false))) break;
   }
-  return names;
 }
 
 export interface FormField {

@@ -1,11 +1,11 @@
 import type { ActionContext } from "./actions/click.ts";
 import { uploadFiles } from "./actions/files.ts";
-import { type FormField, fillForm, readChoices } from "./actions/input.ts";
+import { closeList, type FormField, fillForm, readChoices } from "./actions/input.ts";
 import { Stopwatch } from "./actions/types.ts";
 import { Handoffs, pageBlocker } from "./agent/handoff.ts";
 import type { BrowserManager } from "./browser/manager.ts";
 import type { Tab } from "./browser/tabs.ts";
-import type { PageModel } from "./page/model.ts";
+import type { PageModel, PageNode } from "./page/model.ts";
 import { captureScreenshot } from "./page/screenshot.ts";
 import { capturePage } from "./page/snapshot.ts";
 
@@ -97,6 +97,18 @@ export async function uploadFile(
     if (ctx.signal.aborted) throw error;
     return { ref, ok: false, problem: error instanceof Error ? error.message : String(error) };
   }
+}
+
+// Closes every dropdown left open. Some pages hide the rest of the form while one is.
+export async function closeLists(host: HostContext): Promise<void> {
+  const ctx = await actionContext(host);
+  const open = (node: PageNode): string[] => [
+    ...(node.role === "combobox" && node.ref && String(node.states.expanded) === "true"
+      ? [node.ref]
+      : []),
+    ...node.children.flatMap(open),
+  ];
+  for (const ref of open((await capture(host)).root)) await closeList(ctx, ref);
 }
 
 // Brings the window to the user and resolves once what they were asked to do is done: the

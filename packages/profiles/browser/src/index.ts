@@ -374,6 +374,7 @@ export {
 export {
   capture,
   choices,
+  closeLists,
   type HostContext,
   type HostFill,
   handToUser,
