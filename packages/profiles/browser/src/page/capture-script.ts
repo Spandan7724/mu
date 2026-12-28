@@ -35,10 +35,6 @@ export const CAPTURE_SCRIPT = String.raw`(function capture(opts) {
   var margin = opts.margin || 0, maxText = opts.maxText || 300;
   var nodes = [], els = [];
   var modal = -1;
-  // Regions holding answers the host filled privately (page/private.ts); lost once the
-  // page has replaced one of them.
-  var regions = globalThis.__muPrivate || [];
-  var lost = regions.some(function (r) { return !r.isConnected; }) ? 1 : 0;
 
   // What a field asks for beyond its label, for a host that fills the form itself.
   function details(el) {
@@ -199,7 +195,6 @@ export const CAPTURE_SCRIPT = String.raw`(function capture(opts) {
       // it keeps a ref even unnamed.
       if (focusable) node.foc = 1;
       if (/^h[1-6]$/.test(tag)) node.lvl = Number(tag[1]);
-      if (regions.length && regions.some(function (r) { return r.contains(el); })) node.pv = 1;
       if (opts.details && kind === "i" && (editable || /^(input|select)$/.test(tag) || /^(combobox|listbox|radio|checkbox|switch)$/.test(role)))
         node.fd = details(el);
       if (kind === "i") {
@@ -304,7 +299,7 @@ export const CAPTURE_SCRIPT = String.raw`(function capture(opts) {
     vw: vw, vh: vh,
     sx: Math.round(window.scrollX), sy: Math.round(window.scrollY),
     pw: scroller ? scroller.scrollWidth : vw, ph: scroller ? scroller.scrollHeight : vh,
-    modal: modal, marks: regions.length, lost: lost, nodes: nodes
+    modal: modal, nodes: nodes
   };
   return { info: JSON.stringify(info), els: els };
 })`;

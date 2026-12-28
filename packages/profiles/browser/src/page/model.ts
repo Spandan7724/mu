@@ -58,8 +58,6 @@ export interface PageNode {
   form?: { post: boolean; submit?: boolean; submitLabel?: string };
   dialogTitle?: string;
   field?: FieldDetails;
-  // Filled privately by the host: its answer is masked.
-  private?: boolean;
   children: PageNode[];
 }
 

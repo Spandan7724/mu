@@ -140,8 +140,7 @@ export async function submissionContent(
       { signal, timeoutMs: 2_000 },
     );
     const value = result.result.value as SubmissionContent | null;
-    if (!value?.lines.length) return undefined;
-    return { ...value, lines: value.lines.map((line) => tab.privateFields.scrub(line)) };
+    return value?.lines.length ? value : undefined;
   } catch {
     return undefined;
   }

@@ -22,16 +22,11 @@ const FORM = `<!doctype html><title>Form</title><h1>Apply</h1>
 <div><label for="dis">Disability status</label><select id="dis"><option>Select</option><option>Yes, I have one</option><option>No, I do not</option></select></div>
 <div id="box"><span id="cl">Community</span><div role="combobox" tabindex="0" aria-labelledby="cl" aria-expanded="false" id="combo">Choose</div><ul role="listbox" id="list" hidden><li role="option">Alpha group</li><li role="option">Beta group</li></ul></div>
 <label>City <input id="city"></label>
-<button type="button" id="next">Next</button></form><p id="echo"></p>
+</form>
 <script>
 const combo=document.getElementById("combo"),list=document.getElementById("list");
 combo.onclick=()=>{list.hidden=false;combo.setAttribute("aria-expanded","true")};
 for(const o of list.children)o.onclick=()=>{combo.textContent=o.textContent;list.hidden=true;combo.setAttribute("aria-expanded","false")};
-document.getElementById("next").onclick=()=>{
-  const g=document.querySelector("[name=g]:checked"),d=document.getElementById("dis");
-  document.getElementById("echo").textContent="Gender: "+(g?g.parentElement.textContent.trim():"");
-  const again=document.querySelector("fieldset");again.replaceWith(again.cloneNode(true));
-};
 </script>`;
 
 function nodes(node: PageNode): PageNode[] {
@@ -54,8 +49,8 @@ describeWithBrowser("a host fills fields in the agent's tab", () => {
       image: result.content.some((block) => block.type === "image"),
     };
   };
-  const find = async (role: string, name: string, reveal = false) =>
-    nodes((await capture(profile, reveal ? { reveal } : {})).root).find(
+  const find = async (role: string, name: string) =>
+    nodes((await capture(profile)).root).find(
       (node) => node.role === role && node.name.startsWith(name),
     ) as PageNode;
 
@@ -95,50 +90,15 @@ describeWithBrowser("a host fills fields in the agent's tab", () => {
     expect((await find("textbox", "Full name")).value).toBe("Ada Lovelace");
   });
 
-  test("private answers never show in what the agent reads, and it cannot touch them", async () => {
-    const before = await run("snapshot", { scope: "full" });
-    const radio = await find("radio", "Female");
-    const filled = await hostFill(
-      profile,
-      [
-        { ref: radio.ref as string, value: true },
-        { ref: (await find("combobox", "Disability")).ref as string, value: "No, I do not" },
-        { ref: (await find("combobox", "Community")).ref as string, value: "Beta group" },
-      ],
-      { private: true },
-    );
+  test("the host fills radios and dropdowns and reads back what they hold", async () => {
+    const filled = await hostFill(profile, [
+      { ref: (await find("radio", "Female")).ref as string, value: true },
+      { ref: (await find("combobox", "Disability")).ref as string, value: "No, I do not" },
+      { ref: (await find("combobox", "Community")).ref as string, value: "Beta group" },
+    ]);
     expect(filled.map((one) => one.ok)).toEqual([true, true, true]);
-
-    const after = await run("snapshot", { scope: "full" });
-    const lines = (text: string, name: string) =>
-      text.split("\n").filter((line) => line.includes(name));
-    expect(lines(before.text, "Female")).toEqual(lines(after.text, "Female"));
-    expect(lines(after.text, '"Female"')[0]?.replace("Female", "Male")).toContain(
-      lines(after.text, '"Male"')[0]
-        ?.replace(/\[ref=.*/, "")
-        .trim() as string,
-    );
-    for (const reply of [after, await run("read_page", {}), await run("find", { text: "group" })]) {
-      expect(reply.raw).not.toContain("Beta group");
-      expect(reply.raw).not.toContain("checked");
-      expect(reply.raw).not.toContain('value=\\"No, I do not');
-    }
-    expect((await run("screenshot", {})).image).toBe(false);
-    expect((await run("evaluate", { script: "document.body.innerText" })).text).toContain("is off");
-    expect((await run("click", { ref: radio.ref })).text).toContain("filled privately");
-    const city = await find("textbox", "City");
-    expect((await run("type", { ref: city.ref, text: "Pune" })).text).toContain("Pune");
-
-    // The host still sees what is there, to check it.
-    expect((await find("radio", "Female", true)).states.checked).toBe("true");
-    expect((await find("combobox", "Disability", true)).value).toBe("No, I do not");
+    expect((await find("radio", "Female")).states.checked).toBe("true");
+    expect((await find("combobox", "Disability")).value).toBe("No, I do not");
     expect((await screenshot(profile)).length).toBeGreaterThan(1_000);
-  });
-
-  test("an answer the page repeats or redraws stays masked", async () => {
-    await run("click", { ref: (await find("button", "Next")).ref });
-    const reply = await run("snapshot", { scope: "full" });
-    expect(reply.text).toContain("Gender: ••••");
-    expect(reply.raw).not.toContain("checked");
   });
 });

@@ -40,8 +40,6 @@ interface RawNode {
   req?: 1;
   // Current value of a password/one-time-code field: used for redaction only, never rendered.
   sv?: string;
-  // Inside a region the host filled privately.
-  pv?: 1;
   fd?: FieldDetails;
 }
 
@@ -55,8 +53,6 @@ interface RawInfo {
   pw: number;
   ph: number;
   modal: number;
-  marks: number;
-  lost: 0 | 1;
   nodes: RawNode[];
 }
 
@@ -79,8 +75,6 @@ export interface CaptureOptions {
   details?: boolean;
   // Choices listed per <select> (default 30).
   maxOptions?: number;
-  // Show privately filled answers. For the host's own checks, never for a model.
-  reveal?: boolean;
 }
 
 // Each capture releases only its own objects, so overlapping captures cannot free each
@@ -455,11 +449,6 @@ export async function capturePage(tab: Tab, options: CaptureOptions = {}): Promi
     children: [],
   };
   const documentId = `${mainFrameId}:${tab.frames.get(mainFrameId)?.loaderId ?? ""}`;
-  // A document that should hold marks but reports none lost them with its isolated world.
-  const marks = [...captures.values()].reduce((sum, capture) => sum + capture.info.marks, 0);
-  const lost =
-    [...captures.values()].some((capture) => capture.info.lost === 1) ||
-    (marks === 0 && tab.privateFields.on(documentId));
   const built = new Map<string, PageNode[]>();
   let modal: PageNode | undefined;
   let above = 0;
@@ -478,8 +467,6 @@ export async function capturePage(tab: Tab, options: CaptureOptions = {}): Promi
         framePlacement,
         inViewport || inModal(capture, index),
       );
-      if (!options.reveal)
-        tab.privateFields.mask(nodes[index] as PageNode, documentId, raw.pv === 1, lost);
     });
     built.set(capture.frame.frameId, nodes);
     if (capture === main && modalIndex >= 0) modal = nodes[modalIndex];
@@ -536,7 +523,6 @@ export async function capturePage(tab: Tab, options: CaptureOptions = {}): Promi
         ...(node.editable ? { editable: node.editable } : {}),
         ...(node.form ? { form: node.form } : {}),
         ...(node.dialogTitle ? { dialogTitle: node.dialogTitle } : {}),
-        ...(node.private ? { private: true } : {}),
         ...(node.url && isPageLink(node.url, tab.url) ? { link: true } : {}),
       });
     }

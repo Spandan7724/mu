@@ -8,8 +8,6 @@ export interface RefMeta {
   dialogTitle?: string;
   // A link to another page (http or https), not a script or in-page anchor.
   link?: boolean;
-  // Filled privately by the host; the agent may not touch or read it.
-  private?: boolean;
 }
 
 function normalize(ref: Ref): Ref {
