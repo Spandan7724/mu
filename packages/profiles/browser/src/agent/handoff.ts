@@ -35,6 +35,9 @@ export interface Blocker {
 }
 
 const CHECK_FRAME = "/captcha|challenge|turnstile|arkose|verif/i";
+// Where reCAPTCHA, hCaptcha and Turnstile leave their reply for the form.
+const REPLIES =
+  "[name=g-recaptcha-response],[name=h-captcha-response],[name=cf-turnstile-response]";
 
 // Visible dialogs, password fields and CAPTCHA/challenge frames.
 const BLOCKERS = `(() => {
@@ -45,13 +48,23 @@ const BLOCKERS = `(() => {
   var count = function (selector) {
     return Array.prototype.filter.call(document.querySelectorAll(selector), shown).length;
   };
-  var frames = Array.prototype.filter.call(document.querySelectorAll("iframe"), function (frame) {
-    return shown(frame) && ${CHECK_FRAME}.test((frame.src || "") + " " + (frame.title || ""));
+  // A passed check stays on the page with its reply filled in. The badge of an invisible
+  // check is always there and asks for nothing.
+  var badge = function (el) { return !!el.closest(".grecaptcha-badge"); };
+  var replies = Array.prototype.filter.call(document.querySelectorAll(${JSON.stringify(REPLIES)}), function (reply) { return !badge(reply); });
+  var passed = replies.some(function (reply) { return !!reply.value; });
+  var open = replies.filter(function (reply) {
+    var widget = reply.closest(".g-recaptcha,.h-captcha,.cf-turnstile") || reply.parentElement;
+    return !reply.value && widget && shown(widget);
   }).length;
+  var frames = passed ? 0 : Math.max(open, Array.prototype.filter.call(document.querySelectorAll("iframe"), function (frame) {
+    return shown(frame) && !badge(frame) && ${CHECK_FRAME}.test((frame.src || "") + " " + (frame.title || ""));
+  }).length);
   return {
     dialogs: count("dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true]"),
     passwords: count("input[type=password]"),
     frames: frames,
+    passed: passed,
   };
 })()`;
 
@@ -60,6 +73,7 @@ interface BlockerCounts {
   passwords: number;
   frames: number;
 }
+type Kind = keyof BlockerCounts;
 
 // The element is a check frame, holds one, or sits inside one.
 const IN_CHECK = `function () {
@@ -70,15 +84,46 @@ const IN_CHECK = `function () {
 
 const PROBE_MS = 2_000;
 
-async function countBlockers(tab: Tab, signal?: AbortSignal): Promise<BlockerCounts | undefined> {
-  const reply = await tab.session
-    .send(
-      "Runtime.evaluate",
-      { expression: BLOCKERS, returnByValue: true },
-      { signal, timeoutMs: PROBE_MS },
-    )
-    .catch(() => undefined);
-  return reply?.result.value as BlockerCounts | undefined;
+// Checks inside an embedded form count too; its dialogs and password fields do not.
+async function countBlockers(
+  tab: Tab,
+  signal?: AbortSignal,
+): Promise<(BlockerCounts & { passed: boolean }) | undefined> {
+  const options = { signal, timeoutMs: PROBE_MS };
+  const ask = async (session: Tab["session"], contextId?: number) =>
+    (
+      await session.send(
+        "Runtime.evaluate",
+        {
+          expression: BLOCKERS,
+          returnByValue: true,
+          ...(contextId === undefined ? {} : { contextId }),
+        },
+        options,
+      )
+    ).result.value as BlockerCounts & { passed: boolean };
+  const inside = (tab.frames?.list() ?? []).filter(
+    (frame) =>
+      frame.frameId !== tab.frames.mainFrameId &&
+      !frame.session.detached &&
+      !new RegExp(CHECK_FRAME.slice(1, -2), "i").test(frame.url),
+  );
+  const [page, ...embedded] = await Promise.all(
+    [
+      ask(tab.session).catch(() => undefined),
+      ...inside.map(async (frame) => {
+        const world = await tab.frames.isolatedWorld(frame.frameId, signal);
+        return ask(frame.session, world);
+      }),
+    ].map((one) => one.catch(() => undefined)),
+  );
+  if (!page) return undefined;
+  for (const one of embedded) {
+    if (!one) continue;
+    page.frames += one.frames;
+    page.passed ||= one.passed;
+  }
+  return page;
 }
 
 // The named element, or whatever kinds of blocker the page shows now; gone means
@@ -117,6 +162,7 @@ export async function pageBlocker(
         challenge: true,
         present: async () => {
           const [own, now] = await Promise.all([present(), countBlockers(tab)]);
+          if (now?.passed && now.frames === 0) return false;
           if (own || (now && now.frames > 0)) return true;
           return own === false && now ? false : undefined;
         },
@@ -125,9 +171,9 @@ export async function pageBlocker(
   }
   const start = await countBlockers(tab, signal);
   if (!start) return undefined;
-  const kinds = (Object.keys(start) as (keyof BlockerCounts)[]).filter((kind) => start[kind] > 0);
-  if (kinds.length === 0) return undefined;
   const names = { dialogs: "dialog", passwords: "password field", frames: "check frame" };
+  const kinds = (Object.keys(names) as Kind[]).filter((kind) => start[kind] > 0);
+  if (kinds.length === 0) return undefined;
   return {
     what: `the ${kinds.map((kind) => names[kind]).join(" and ")} on the page`,
     challenge: kinds.length === 1 && kinds[0] === "frames",

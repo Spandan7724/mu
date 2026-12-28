@@ -376,6 +376,7 @@ export {
   choices,
   type HostContext,
   type HostFill,
+  handToUser,
   hostFill,
   screenshot,
   uploadFile,

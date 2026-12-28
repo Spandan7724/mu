@@ -2,7 +2,9 @@ import type { ActionContext } from "./actions/click.ts";
 import { uploadFiles } from "./actions/files.ts";
 import { type FormField, fillForm, readChoices } from "./actions/input.ts";
 import { Stopwatch } from "./actions/types.ts";
+import { Handoffs, pageBlocker } from "./agent/handoff.ts";
 import type { BrowserManager } from "./browser/manager.ts";
+import type { Tab } from "./browser/tabs.ts";
 import type { PageModel } from "./page/model.ts";
 import { captureScreenshot } from "./page/screenshot.ts";
 import { capturePage } from "./page/snapshot.ts";
@@ -95,6 +97,48 @@ export async function uploadFile(
     if (ctx.signal.aborted) throw error;
     return { ref, ok: false, problem: error instanceof Error ? error.message : String(error) };
   }
+}
+
+// Brings the window to the user and resolves once what they were asked to do is done: the
+// check is passed, the pop-up is gone or the page moved on. Undefined without a window.
+export async function handToUser(
+  host: HostContext,
+  reason: string,
+  ref?: string,
+): Promise<string | undefined> {
+  if (host.browser.status().headless) return undefined;
+  const { tab, signal } = await actionContext(host);
+  await host.browser.connection
+    ?.send("Target.activateTarget", { targetId: tab.targetId }, { signal, timeoutMs: 3_000 })
+    .catch(() => {});
+  return userDone(tab, reason, ref, signal);
+}
+
+export async function userDone(
+  tab: Tab,
+  reason: string,
+  ref: string | undefined,
+  signal: AbortSignal,
+): Promise<string> {
+  const handoffs = new Handoffs();
+  let how = "the tab was closed";
+  handoffs.attach({
+    emit: () => {},
+    followUp: (message) => {
+      const content = typeof message === "string" ? message : message.content;
+      how =
+        typeof content === "string"
+          ? content
+          : content.map((block) => (block.type === "text" ? block.text : "")).join("");
+    },
+  });
+  handoffs.start(tab, reason, await pageBlocker(tab, ref, signal).catch(() => undefined));
+  const stop = () => handoffs.cancel();
+  signal.addEventListener("abort", stop, { once: true });
+  await handoffs.pending?.done;
+  signal.removeEventListener("abort", stop);
+  signal.throwIfAborted();
+  return how;
 }
 
 // The page as it stands, for the host's own records.

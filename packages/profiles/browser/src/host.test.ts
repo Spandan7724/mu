@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { rmSync } from "node:fs";
 import type { AnyTool, ToolResult } from "@mu-agent/core";
+import { userDone } from "./host.ts";
 import {
   type BrowserProfile,
   browserProfile,
@@ -108,6 +109,49 @@ describeWithBrowser("a host fills fields in the agent's tab", () => {
     expect((await find("combobox", "Disability")).value).toBe("No, I do not");
     expect((await find("combobox", "Community")).field?.shown).toContain("Beta group");
     expect((await screenshot(profile)).length).toBeGreaterThan(1_000);
+  });
+
+  test("a captcha counts as done once passed, also in an embedded form, though it stays", async () => {
+    const widget = (name: string) =>
+      `<div class="g-recaptcha" style="width:304px;height:78px"><iframe title="reCAPTCHA" srcdoc="tick" width="304" height="78"></iframe><textarea name="${name}" style="display:none"></textarea></div>`;
+    const badge = `<div class="grecaptcha-badge" style="width:256px;height:60px"><iframe title="reCAPTCHA" srcdoc="badge" width="256" height="60"></iframe><textarea name="g-recaptcha-response" style="display:none"></textarea></div>`;
+    const waitOn = async (html: string, solve: string) => {
+      await run("navigate", { url: server.url.href });
+      await run("evaluate", { function: `document.body.innerHTML = ${JSON.stringify(html)}, 1` });
+      await Bun.sleep(300);
+      const tab = profile.browser.currentTab();
+      if (!tab) throw new Error("no tab");
+      let done = false;
+      const waiting = userDone(
+        tab,
+        "complete the captcha",
+        undefined,
+        new AbortController().signal,
+      );
+      void waiting.then(() => {
+        done = true;
+      });
+      await Bun.sleep(2_600);
+      expect(done).toBe(false);
+      await run("evaluate", { function: `${solve}, 1` });
+      return waiting;
+    };
+    const plain = await waitOn(
+      badge + widget("g-recaptcha-response"),
+      `document.querySelector(".g-recaptcha textarea").value = "token"`,
+    );
+    expect(plain).toContain("is gone");
+    const turnstile = await waitOn(
+      `<div class="cf-turnstile" style="width:300px;height:65px"><input type="hidden" name="cf-turnstile-response"></div>`,
+      `document.querySelector("[name=cf-turnstile-response]").value = "token"`,
+    );
+    expect(turnstile).toContain("is gone");
+    const embedded = await waitOn(
+      `<iframe id="form" width="600" height="400" srcdoc='${widget("h-captcha-response")}'></iframe>`,
+      `document.getElementById("form").contentDocument.querySelector("textarea").value = "token"`,
+    );
+    expect(embedded).toContain("is gone");
+    await run("navigate", { url: server.url.href });
   });
 
   // Forms that save as you type often keep their spinner on the page, faded out.
