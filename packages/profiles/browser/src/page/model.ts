@@ -28,6 +28,8 @@ export interface FieldDetails {
   multiple?: boolean;
   // Radios of one question share it.
   group?: string;
+  // Text a custom dropdown shows beside its input: its choice, or its placeholder.
+  shown?: string;
   // Names of the files a file input holds.
   files?: string[];
 }

@@ -5,6 +5,7 @@ import {
   type BrowserProfile,
   browserProfile,
   capture,
+  choices,
   hostFill,
   type PageNode,
   screenshot,
@@ -25,7 +26,7 @@ const FORM = `<!doctype html><title>Form</title><h1>Apply</h1>
 </form>
 <script>
 const combo=document.getElementById("combo"),list=document.getElementById("list");
-combo.onclick=()=>{list.hidden=false;combo.setAttribute("aria-expanded","true")};
+combo.onclick=()=>{list.hidden=!list.hidden;combo.setAttribute("aria-expanded",String(!list.hidden))};
 for(const o of list.children)o.onclick=()=>{combo.textContent=o.textContent;list.hidden=true;combo.setAttribute("aria-expanded","false")};
 </script>`;
 
@@ -81,6 +82,10 @@ describeWithBrowser("a host fills fields in the agent's tab", () => {
     expect(name.field).toMatchObject({ type: "text", maxLength: 40, help: "As on your passport" });
     expect((await find("combobox", "Disability")).options).toHaveLength(3);
     expect((await find("radio", "Female")).field?.group).toBe("g");
+    const community = await find("combobox", "Community");
+    expect(community.field?.shown).toContain("Choose");
+    expect(await choices(profile, community.ref as string)).toEqual(["Alpha group", "Beta group"]);
+    expect((await find("combobox", "Community")).states.expanded).toBe(false);
     const [ok, bad] = await hostFill(profile, [
       { ref: name.ref as string, value: "Ada Lovelace" },
       { ref: (await find("combobox", "Disability")).ref as string, value: "Maybe" },
@@ -99,6 +104,7 @@ describeWithBrowser("a host fills fields in the agent's tab", () => {
     expect(filled.map((one) => one.ok)).toEqual([true, true, true]);
     expect((await find("radio", "Female")).states.checked).toBe("true");
     expect((await find("combobox", "Disability")).value).toBe("No, I do not");
+    expect((await find("combobox", "Community")).field?.shown).toContain("Beta group");
     expect((await screenshot(profile)).length).toBeGreaterThan(1_000);
   });
 });

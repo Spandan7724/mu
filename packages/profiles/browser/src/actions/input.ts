@@ -967,6 +967,44 @@ export async function selectOptions(
   };
 }
 
+const IS_OPEN = `function () {
+  var id = this.getAttribute("aria-controls") || this.getAttribute("aria-owns");
+  var list = id && document.getElementById(id);
+  return this.getAttribute("aria-expanded") === "true" || !!(list && list.getClientRects().length > 0 && list.children.length > 0);
+}`;
+
+// The choices a closed dropdown opens with, which its page state does not list. Empty for a
+// field that only suggests once something is typed. Nothing is chosen, and it is closed again.
+export async function readChoices(ctx: ActionContext, ref: string): Promise<string[]> {
+  const { tab, signal } = ctx;
+  const target = await resolveRef(tab, ref, signal);
+  const before = shown(await capturePage(tab, { scope: "full", signal }));
+  const opened = await clickRef(ctx, ref);
+  if (opened.ok === false) return [];
+  let list = await openedList(ctx, target, before);
+  if (list.candidates.length === 0 && list.expanded === "false") {
+    const watcher = watchSettle(tab, "in-page");
+    await pressCombo(tab.session, parseKeys("ArrowDown"), signal);
+    await watcher.settle(signal);
+    list = await openedList(ctx, target, before);
+  }
+  if (list.candidates.length === 0 && list.notes.some((note) => LOADING_NOTE.test(note)))
+    ({ list } = await awaitOption(ctx, target, before, "\u0000", list, { onlyWhileLoading: true }));
+  const names = [...new Set(list.candidates.map((node) => node.name).filter(Boolean))];
+  // Escape last: in a dialog it could close the form.
+  for (const close of [
+    () => call(target, "function () { this.blur(); }", [], signal),
+    () => clickRef(ctx, ref),
+    () => pressCombo(tab.session, parseKeys("Escape"), signal),
+  ]) {
+    const watcher = watchSettle(tab, "in-page");
+    await close();
+    await watcher.settle(signal);
+    if (!(await call<boolean>(target, IS_OPEN, [], signal).catch(() => false))) break;
+  }
+  return names;
+}
+
 export interface FormField {
   ref: string;
   value: string | boolean | string[];

@@ -36,6 +36,25 @@ export const CAPTURE_SCRIPT = String.raw`(function capture(opts) {
   var nodes = [], els = [];
   var modal = -1;
 
+  // What a custom dropdown shows as chosen: the text of its own box, without its list,
+  // its label or what it announces to screen readers.
+  function shownChoice(el) {
+    var skip = "[role=listbox],[role=option],[role=menu],[aria-live],[role=status],[role=log],label,legend,[hidden]";
+    var box = el;
+    for (var i = 0; i < 5 && box.parentElement; i++) {
+      var up = box.parentElement;
+      if (up.querySelector("label,legend")) break;
+      if (up.querySelectorAll("input:not([type=hidden]),select,textarea,[role=combobox]").length > 1) break;
+      box = up;
+    }
+    var parts = [], walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    for (var n = walker.nextNode(); n; n = walker.nextNode()) {
+      var parent = n.parentElement;
+      if (parent && !parent.closest(skip) && parent.getClientRects().length) parts.push(n.nodeValue);
+    }
+    return parts.join(" ").replace(/\s+/g, " ").trim().slice(0, 400);
+  }
+
   // What a field asks for beyond its label, for a host that fills the form itself.
   function details(el) {
     var text = function (value, max) { return String(value || "").replace(/\s+/g, " ").trim().slice(0, max); };
@@ -52,6 +71,7 @@ export const CAPTURE_SCRIPT = String.raw`(function capture(opts) {
     if (el.pattern) out.pattern = text(el.pattern, 200);
     if (el.accept) out.accept = text(el.accept, 200);
     if (el.multiple) out.multiple = true;
+    if (el.tagName !== "SELECT" && (el.getAttribute("role") === "combobox" || el.getAttribute("aria-haspopup") === "listbox")) out.shown = shownChoice(el);
     if (el.type === "radio" && el.name) out.group = text(el.name, 200);
     if (el.type === "file") out.files = Array.prototype.map.call(el.files || [], function (f) { return f.name; });
     return out;
@@ -195,7 +215,7 @@ export const CAPTURE_SCRIPT = String.raw`(function capture(opts) {
       // it keeps a ref even unnamed.
       if (focusable) node.foc = 1;
       if (/^h[1-6]$/.test(tag)) node.lvl = Number(tag[1]);
-      if (opts.details && kind === "i" && (editable || /^(input|select)$/.test(tag) || /^(combobox|listbox|radio|checkbox|switch)$/.test(role)))
+      if (opts.details && kind === "i" && (editable || /^(input|select)$/.test(tag) || /^(combobox|listbox|radio|checkbox|switch)$/.test(role) || el.getAttribute("aria-haspopup") === "listbox"))
         node.fd = details(el);
       if (kind === "i") {
         // A field's content is its value, never its name: an unlabeled password field

@@ -1,6 +1,6 @@
 import type { ActionContext } from "./actions/click.ts";
 import { uploadFiles } from "./actions/files.ts";
-import { type FormField, fillForm } from "./actions/input.ts";
+import { type FormField, fillForm, readChoices } from "./actions/input.ts";
 import { Stopwatch } from "./actions/types.ts";
 import type { BrowserManager } from "./browser/manager.ts";
 import type { PageModel } from "./page/model.ts";
@@ -37,6 +37,15 @@ export async function capture(
     details: true,
     maxText: 20_000,
     maxOptions: options.maxOptions ?? 300,
+  });
+}
+
+// What a closed dropdown offers; empty when it lists nothing until something is typed.
+export async function choices(host: HostContext, ref: string): Promise<string[]> {
+  const ctx = await actionContext(host);
+  return readChoices(ctx, ref).catch((error) => {
+    if (ctx.signal.aborted) throw error;
+    return [];
   });
 }
 

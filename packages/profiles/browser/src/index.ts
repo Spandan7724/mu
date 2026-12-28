@@ -373,6 +373,7 @@ export {
 } from "./browser/lease.ts";
 export {
   capture,
+  choices,
   type HostContext,
   type HostFill,
   hostFill,
