@@ -3,7 +3,7 @@ import type { Tab } from "../browser/tabs.ts";
 import { isCdpError } from "../cdp/connection.ts";
 import type { Protocol } from "../cdp/types.ts";
 import { CAPTURE_SCRIPT } from "./capture-script.ts";
-import type { NodeKind, NodeStates, PageModel, PageNode } from "./model.ts";
+import type { FieldDetails, NodeKind, NodeStates, PageModel, PageNode } from "./model.ts";
 
 interface RawNode {
   p: number;
@@ -40,6 +40,9 @@ interface RawNode {
   req?: 1;
   // Current value of a password/one-time-code field: used for redaction only, never rendered.
   sv?: string;
+  // Inside a region the host filled privately.
+  pv?: 1;
+  fd?: FieldDetails;
 }
 
 interface RawInfo {
@@ -52,6 +55,8 @@ interface RawInfo {
   pw: number;
   ph: number;
   modal: number;
+  marks: number;
+  lost: 0 | 1;
   nodes: RawNode[];
 }
 
@@ -70,6 +75,12 @@ export interface CaptureOptions {
   // Read the page without assigning refs, so the next observation still sees a new
   // document as new.
   peek?: boolean;
+  // Also read each field's help, limits and format (PageNode.field).
+  details?: boolean;
+  // Choices listed per <select> (default 30).
+  maxOptions?: number;
+  // Show privately filled answers. For the host's own checks, never for a model.
+  reveal?: boolean;
 }
 
 // Each capture releases only its own objects, so overlapping captures cannot free each
@@ -266,6 +277,7 @@ function buildNode(
     };
   }
   if (raw.dlg) node.dialogTitle = raw.dlg;
+  if (raw.fd) node.field = raw.fd;
   if (raw.k === "t" && text.includes(INLINE_MARK)) {
     node.segments = text.split(INLINE_MARK).map((part) => part.replace(/\s+/g, " "));
   }
@@ -285,6 +297,8 @@ export async function capturePage(tab: Tab, options: CaptureOptions = {}): Promi
   const script = `(${CAPTURE_SCRIPT})(${JSON.stringify({
     margin: options.margin ?? 200,
     maxText: options.maxText ?? 300,
+    details: options.details === true,
+    maxOptions: options.maxOptions ?? 30,
   })})`;
   const frames = tab.frames.list().filter((frame) => !frame.session.detached);
   const mainFrameId = tab.frames.mainFrameId;
@@ -440,6 +454,12 @@ export async function capturePage(tab: Tab, options: CaptureOptions = {}): Promi
     inViewport: true,
     children: [],
   };
+  const documentId = `${mainFrameId}:${tab.frames.get(mainFrameId)?.loaderId ?? ""}`;
+  // A document that should hold marks but reports none lost them with its isolated world.
+  const marks = [...captures.values()].reduce((sum, capture) => sum + capture.info.marks, 0);
+  const lost =
+    [...captures.values()].some((capture) => capture.info.lost === 1) ||
+    (marks === 0 && tab.privateFields.on(documentId));
   const built = new Map<string, PageNode[]>();
   let modal: PageNode | undefined;
   let above = 0;
@@ -458,6 +478,8 @@ export async function capturePage(tab: Tab, options: CaptureOptions = {}): Promi
         framePlacement,
         inViewport || inModal(capture, index),
       );
+      if (!options.reveal)
+        tab.privateFields.mask(nodes[index] as PageNode, documentId, raw.pv === 1, lost);
     });
     built.set(capture.frame.frameId, nodes);
     if (capture === main && modalIndex >= 0) modal = nodes[modalIndex];
@@ -497,8 +519,6 @@ export async function capturePage(tab: Tab, options: CaptureOptions = {}): Promi
   for (const capture of captures.values()) {
     for (const raw of capture.info.nodes) if (raw.sv) secrets.push(raw.sv);
   }
-  const mainFrame = tab.frames.get(mainFrameId);
-  const documentId = `${mainFrameId}:${mainFrame?.loaderId ?? ""}`;
   const newDocument = options.peek ? false : tab.refs.beginDocument(documentId, mainFrameId);
   const assign = (node: PageNode) => {
     if (
@@ -516,6 +536,7 @@ export async function capturePage(tab: Tab, options: CaptureOptions = {}): Promi
         ...(node.editable ? { editable: node.editable } : {}),
         ...(node.form ? { form: node.form } : {}),
         ...(node.dialogTitle ? { dialogTitle: node.dialogTitle } : {}),
+        ...(node.private ? { private: true } : {}),
         ...(node.url && isPageLink(node.url, tab.url) ? { link: true } : {}),
       });
     }

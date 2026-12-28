@@ -15,6 +15,23 @@ export interface NodeStates {
 
 export type NodeKind = "interactive" | "text" | "container" | "frame";
 
+// What a form control asks for beyond its label (captured on request).
+export interface FieldDetails {
+  type: string;
+  help?: string;
+  placeholder?: string;
+  maxLength?: number;
+  min?: string;
+  max?: string;
+  pattern?: string;
+  accept?: string;
+  multiple?: boolean;
+  // Radios of one question share it.
+  group?: string;
+  // Names of the files a file input holds.
+  files?: string[];
+}
+
 export interface PageNode {
   kind: NodeKind;
   role: string;
@@ -40,6 +57,9 @@ export interface PageNode {
   // Form and dialog context, for consequential-action classification.
   form?: { post: boolean; submit?: boolean; submitLabel?: string };
   dialogTitle?: string;
+  field?: FieldDetails;
+  // Filled privately by the host: its answer is masked.
+  private?: boolean;
   children: PageNode[];
 }
 

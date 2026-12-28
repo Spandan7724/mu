@@ -35,6 +35,31 @@ export const CAPTURE_SCRIPT = String.raw`(function capture(opts) {
   var margin = opts.margin || 0, maxText = opts.maxText || 300;
   var nodes = [], els = [];
   var modal = -1;
+  // Regions holding answers the host filled privately (page/private.ts); lost once the
+  // page has replaced one of them.
+  var regions = globalThis.__muPrivate || [];
+  var lost = regions.some(function (r) { return !r.isConnected; }) ? 1 : 0;
+
+  // What a field asks for beyond its label, for a host that fills the form itself.
+  function details(el) {
+    var text = function (value, max) { return String(value || "").replace(/\s+/g, " ").trim().slice(0, max); };
+    var help = (el.getAttribute("aria-describedby") || "").split(/\s+/).map(function (id) {
+      var node = id && document.getElementById(id);
+      return node ? text(node.innerText, 400) : "";
+    }).filter(Boolean).join(" ");
+    var out = { type: String(el.type || el.getAttribute("role") || el.tagName).toLowerCase() };
+    if (help) out.help = help;
+    if (el.placeholder) out.placeholder = text(el.placeholder, 200);
+    if (el.maxLength > 0) out.maxLength = el.maxLength;
+    if (el.min) out.min = String(el.min);
+    if (el.max) out.max = String(el.max);
+    if (el.pattern) out.pattern = text(el.pattern, 200);
+    if (el.accept) out.accept = text(el.accept, 200);
+    if (el.multiple) out.multiple = true;
+    if (el.type === "radio" && el.name) out.group = text(el.name, 200);
+    if (el.type === "file") out.files = Array.prototype.map.call(el.files || [], function (f) { return f.name; });
+    return out;
+  }
 
   function hasOwnText(el) {
     for (var c = el.firstChild; c; c = c.nextSibling)
@@ -174,6 +199,9 @@ export const CAPTURE_SCRIPT = String.raw`(function capture(opts) {
       // it keeps a ref even unnamed.
       if (focusable) node.foc = 1;
       if (/^h[1-6]$/.test(tag)) node.lvl = Number(tag[1]);
+      if (regions.length && regions.some(function (r) { return r.contains(el); })) node.pv = 1;
+      if (opts.details && kind === "i" && (editable || /^(input|select)$/.test(tag) || /^(combobox|listbox|radio|checkbox|switch)$/.test(role)))
+        node.fd = details(el);
       if (kind === "i") {
         // A field's content is its value, never its name: an unlabeled password field
         // would otherwise be named after the password.
@@ -205,7 +233,7 @@ export const CAPTURE_SCRIPT = String.raw`(function capture(opts) {
           node.dlg = title.replace(/\s+/g, " ").trim().slice(0, 80);
         }
         if (tag === "select") {
-          node.opts = Array.prototype.slice.call(el.options, 0, 30).map(function (o) { return o.label || o.text; });
+          node.opts = Array.prototype.slice.call(el.options, 0, opts.maxOptions || 30).map(function (o) { return o.label || o.text; });
           node.optCount = el.options.length;
         }
       }
@@ -276,7 +304,7 @@ export const CAPTURE_SCRIPT = String.raw`(function capture(opts) {
     vw: vw, vh: vh,
     sx: Math.round(window.scrollX), sy: Math.round(window.scrollY),
     pw: scroller ? scroller.scrollWidth : vw, ph: scroller ? scroller.scrollHeight : vh,
-    modal: modal, nodes: nodes
+    modal: modal, marks: regions.length, lost: lost, nodes: nodes
   };
   return { info: JSON.stringify(info), els: els };
 })`;

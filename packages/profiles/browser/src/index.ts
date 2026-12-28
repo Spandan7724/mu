@@ -156,6 +156,40 @@ function redacting(tool: AnyTool, secrets: SecretRegistry): AnyTool {
   };
 }
 
+const SHOWS_PAGE = new Set(["screenshot", "evaluate", "click_xy"]);
+
+function refsIn(args: unknown): string[] {
+  if (Array.isArray(args)) return args.flatMap(refsIn);
+  if (!args || typeof args !== "object") return [];
+  return Object.entries(args).flatMap(([key, value]) =>
+    typeof value === "string" ? (/ref$|^(from|to)$/i.test(key) ? [value] : []) : refsIn(value),
+  );
+}
+
+// Fields the host filled privately are off limits to the agent: it cannot change them,
+// and nothing it can do shows them unmasked.
+function guardingPrivate(tool: AnyTool, browser: BrowserManager): AnyTool {
+  const refuse = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true });
+  return {
+    ...tool,
+    execute: async (...args) => {
+      const tab = browser.currentTab();
+      if (tab?.privateFields.active) {
+        if (SHOWS_PAGE.has(tool.name))
+          return refuse(
+            `${tool.name} is off: this form holds private answers that were filled for you. Use snapshot, read_page or find, and act by ref.`,
+          );
+        const ref = refsIn(args[1]).find((candidate) => tab.refs.meta(candidate)?.private);
+        if (ref)
+          return refuse(
+            `${tab.refs.label(ref)} was filled privately and is done. Leave it as it is and continue with the other fields.`,
+          );
+      }
+      return tool.execute(...args);
+    },
+  };
+}
+
 export async function browserProfile(options: BrowserProfileOptions = {}): Promise<BrowserProfile> {
   const diagnostics: string[] = [];
   const config = resolveBrowserOptions(options, (message) => diagnostics.push(message));
@@ -184,7 +218,8 @@ export async function browserProfile(options: BrowserProfileOptions = {}): Promi
     const deps = {
       browser: lane,
       config,
-      vision: (acceptsImages: boolean) => visionEnabled(config.vision, acceptsImages),
+      vision: (acceptsImages: boolean) =>
+        visionEnabled(config.vision, acceptsImages) && !lane.currentTab()?.privateFields.active,
       notes: () => formatNotes(laneState.notes.entries()),
     };
     const interaction = interactionTools(deps);
@@ -223,7 +258,10 @@ export async function browserProfile(options: BrowserProfileOptions = {}): Promi
     ] as AnyTool[];
     const tools = rawTools.map((candidate) =>
       observingDataFlow(
-        redacting(recordingCommits(candidate, lane, laneState), lane.secrets),
+        guardingPrivate(
+          redacting(recordingCommits(candidate, lane, laneState), lane.secrets),
+          lane,
+        ),
         lane,
       ),
     );
@@ -371,4 +409,14 @@ export {
   ProfileInUseError,
   profileInUseMessage,
 } from "./browser/lease.ts";
+export {
+  capture,
+  type HostContext,
+  type HostFill,
+  hostFill,
+  screenshot,
+  uploadFile,
+} from "./host.ts";
+export type { FieldDetails, PageModel, PageNode } from "./page/model.ts";
+export { pageMarkdown } from "./page/text.ts";
 export default browserProfile;

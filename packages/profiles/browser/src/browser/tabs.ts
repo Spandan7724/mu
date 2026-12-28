@@ -1,6 +1,7 @@
 import type { CdpConnection } from "../cdp/connection.ts";
 import { attachToTarget, type CdpSession } from "../cdp/session.ts";
 import { NetworkTracker } from "../page/network.ts";
+import { PrivateFields } from "../page/private.ts";
 import { RefTable } from "../page/refs.ts";
 import { FrameRegistry } from "./frames.ts";
 
@@ -71,6 +72,7 @@ export class Tab {
   // Link targets captured since the last tool result drained them.
   readonly links = new Set<string>();
   readonly network = new NetworkTracker();
+  readonly privateFields = new PrivateFields();
   // What the previous observation showed, for `*` change markers.
   previous: { documentId: string; refs: Set<string>; texts: Set<string> } | undefined;
   // Fingerprint of the latest observation, to tell whether an action changed anything visible.
