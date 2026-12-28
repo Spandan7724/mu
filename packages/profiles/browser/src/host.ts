@@ -100,6 +100,6 @@ export async function uploadFile(
 // The page as it stands, for the host's own records.
 export async function screenshot(host: HostContext): Promise<Uint8Array> {
   const { tab, signal } = await actionContext(host);
-  const shot = await captureScreenshot(tab, host.browser.secrets, { signal, fullPage: true });
+  const shot = await captureScreenshot(tab, { signal, fullPage: true });
   return new Uint8Array(Buffer.from(shot.data, "base64"));
 }

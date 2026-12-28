@@ -19,10 +19,6 @@ export class SecretRegistry {
     return this.values.size;
   }
 
-  list(): string[] {
-    return [...this.values];
-  }
-
   redact(text: string): string {
     if (this.values.size === 0 || !text) return text;
     let result = text;

@@ -3,7 +3,6 @@ import type { ToolResult } from "@mu-agent/core";
 import { navigateTo } from "../actions/navigate.ts";
 import { type BrowserProfile, browserProfile } from "../index.ts";
 import { captureScreenshot } from "../page/screenshot.ts";
-import { SecretRegistry } from "../page/secrets.ts";
 import { describeWithBrowser, tempUserDataDir, testBrowserPath } from "../testing/chrome.ts";
 import { type FixtureSite, startFixtureSite } from "../testing/fixture-site.ts";
 import { until } from "../testing/wait.ts";
@@ -51,9 +50,7 @@ describeWithBrowser("background browser", () => {
           );
         }
         await tab.session.send("Input.insertText", { text: "test" }, { signal });
-        expect(
-          (await captureScreenshot(tab, new SecretRegistry(), { signal })).data.length,
-        ).toBeGreaterThan(500);
+        expect((await captureScreenshot(tab, { signal })).data.length).toBeGreaterThan(500);
         expect(
           await evaluate(
             tab,
@@ -140,9 +137,7 @@ describeWithBrowser("background browser", () => {
           { signal },
         );
       await tab.session.send("Input.insertText", { text: "test" }, { signal });
-      expect(
-        (await captureScreenshot(tab, new SecretRegistry(), { signal })).data.length,
-      ).toBeGreaterThan(500);
+      expect((await captureScreenshot(tab, { signal })).data.length).toBeGreaterThan(500);
       const { result } = await tab.session.send("Runtime.evaluate", {
         expression: "document.querySelector('input').value",
       });

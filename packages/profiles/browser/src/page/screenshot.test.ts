@@ -5,7 +5,6 @@ import { type BrowserProfile, browserProfile } from "../index.ts";
 import { describeWithBrowser, tempUserDataDir, testBrowserPath } from "../testing/chrome.ts";
 import { type FixtureSite, startFixtureSite } from "../testing/fixture-site.ts";
 import { captureScreenshot, screenshotHeader, visionEnabled } from "./screenshot.ts";
-import { SecretRegistry } from "./secrets.ts";
 
 function jpegSize(base64: string): { width: number; height: number } {
   const bytes = Buffer.from(base64, "base64");
@@ -101,11 +100,9 @@ describeWithBrowser("screenshots in real headless Chrome", () => {
       deviceScaleFactor: 2,
       mobile: false,
     });
-    const shot = await captureScreenshot(tab, new SecretRegistry());
+    const shot = await captureScreenshot(tab);
     expect(jpegSize(shot.data)).toEqual({ width: 1280, height: 800 });
-    const element = await captureScreenshot(tab, new SecretRegistry(), {
-      box: { x: 10, y: 20, w: 200, h: 100 },
-    });
+    const element = await captureScreenshot(tab, { box: { x: 10, y: 20, w: 200, h: 100 } });
     expect(jpegSize(element.data)).toEqual({ width: 200, height: 100 });
     expect([element.originX, element.originY]).toEqual([10, 20]);
     await tab.session.send("Emulation.setDeviceMetricsOverride", {

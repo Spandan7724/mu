@@ -116,7 +116,7 @@ export function screenshotTool(deps: BrowserToolDeps) {
         if (!box) throw new Error(`ref ${ref} has no visible box`);
       }
       const shot = await stopwatch.time("screenshotMs", () =>
-        captureScreenshot(tab, deps.browser.secrets, { signal: actionSignal, box, fullPage }),
+        captureScreenshot(tab, { signal: actionSignal, box, fullPage }),
       );
       const header = renderHeader(
         { url: tab.url },
