@@ -2,6 +2,7 @@ import type { FrameInfo } from "../browser/frames.ts";
 import type { Tab } from "../browser/tabs.ts";
 import { isCdpError } from "../cdp/connection.ts";
 import type { Protocol } from "../cdp/types.ts";
+import { captchaFrame } from "./captcha.ts";
 import { CAPTURE_SCRIPT } from "./capture-script.ts";
 import type { FieldDetails, NodeKind, NodeStates, PageModel, PageNode } from "./model.ts";
 
@@ -524,6 +525,10 @@ export async function capturePage(tab: Tab, options: CaptureOptions = {}): Promi
         ...(node.form ? { form: node.form } : {}),
         ...(node.dialogTitle ? { dialogTitle: node.dialogTitle } : {}),
         ...(node.url && isPageLink(node.url, tab.url) ? { link: true } : {}),
+        ...(node.frameId !== tab.frames.mainFrameId &&
+        captchaFrame(tab.frames.get(node.frameId)?.url)
+          ? { captcha: true }
+          : {}),
       });
     }
     for (const child of node.children) assign(child);

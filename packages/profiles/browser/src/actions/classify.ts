@@ -83,7 +83,7 @@ export function commitStrength(
 }
 
 function clickTarget(meta: RefMeta | undefined, page?: PageContext): string | undefined {
-  if (!meta) return undefined;
+  if (!meta || meta.captcha) return undefined;
   if (MONEY.test(meta.name)) return `"${meta.name}" names an amount of money`;
   if (
     page &&

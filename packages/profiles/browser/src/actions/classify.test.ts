@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { rmSync } from "node:fs";
 import { permissionPreviewLines, type ToolResult } from "@mu-agent/core";
 import { type BrowserProfile, browserProfile } from "../index.ts";
+import { captchaFrame } from "../page/captcha.ts";
 import type { RefMeta } from "../page/refs.ts";
 import { describeWithBrowser, tempUserDataDir, testBrowserPath } from "../testing/chrome.ts";
 import { type FixtureSite, startFixtureSite } from "../testing/fixture-site.ts";
@@ -20,6 +21,28 @@ function scope(tool: string, args: Record<string, unknown>, metas: Record<string
 }
 
 describe("consequential-action classifier", () => {
+  test("a CAPTCHA's own buttons send nothing, told by the frame's address", () => {
+    const metas = { e1: button("Submit", { captcha: true }), e2: button("Submit") };
+    expect(scope("click", { ref: "e1" }, metas)).toBe("browser:interact");
+    expect(scope("click", { ref: "e1", commit: true }, metas)).toBe("browser:commit");
+    expect(scope("click", { ref: "e2" }, metas)).toBe("browser:commit");
+    for (const url of [
+      "https://www.google.com/recaptcha/api2/bframe?k=1",
+      "https://newassets.hcaptcha.com/captcha/v1/x/static/hcaptcha.html",
+      "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile",
+    ])
+      expect(captchaFrame(url)).toBe(true);
+    for (const url of [
+      "https://shop.example/captcha",
+      "https://www.google.com/search?q=/recaptcha/",
+      "https://challenges.cloudflare.com.shop.example/",
+      "http://www.google.com/recaptcha/api2/bframe",
+      "about:srcdoc",
+      undefined,
+    ])
+      expect(captchaFrame(url)).toBe(false);
+  });
+
   test("commit lexicon", () => {
     for (const name of [
       "Send",

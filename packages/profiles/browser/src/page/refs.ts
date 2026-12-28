@@ -8,6 +8,8 @@ export interface RefMeta {
   dialogTitle?: string;
   // A link to another page (http or https), not a script or in-page anchor.
   link?: boolean;
+  // Inside a CAPTCHA provider's own frame.
+  captcha?: boolean;
 }
 
 function normalize(ref: Ref): Ref {

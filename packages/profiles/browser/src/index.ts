@@ -381,6 +381,7 @@ export {
   screenshot,
   uploadFile,
 } from "./host.ts";
+export { captchaFrame } from "./page/captcha.ts";
 export type { FieldDetails, PageModel, PageNode } from "./page/model.ts";
 export { pageMarkdown } from "./page/text.ts";
 export default browserProfile;

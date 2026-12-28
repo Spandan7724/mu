@@ -325,8 +325,8 @@ Browser agent (mu browser, or --profile browser)
   notes and a record of consequential actions (sends, purchases, deletions), and can run
   parallel sub-tasks in separate tabs. It uses mu's own persistent Chrome profile under
   ~/.mu/browser/profiles/<name>, or any browser you point --cdp at. When a site needs
-  you (sign-in, CAPTCHA, 2FA) it hands you the window and continues once the page moves
-  on or you reply. Page content is treated as untrusted data.
+  you (sign-in, 2FA, a CAPTCHA it can't pass) it hands you the window and continues once
+  the page moves on or you reply. Page content is treated as untrusted data.
 
   Permission modes (--permission-mode, /permissions or shift+tab in the app):
     default          browse and interact freely; ask before sending, buying, deleting,

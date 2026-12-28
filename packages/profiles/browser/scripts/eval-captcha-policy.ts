@@ -9,11 +9,12 @@ import { modelCatalogCachePath } from "../../../cli/src/model-catalog.ts";
 import { browserProfile } from "../src/index.ts";
 
 const cases = [
-  { name: "text-200", status: 200, visual: false },
-  { name: "text-403", status: 403, visual: false },
-  { name: "visual-200", status: 200, visual: true },
+  { name: "text-200", status: 200, visual: false, passes: true },
+  { name: "text-403", status: 403, visual: false, passes: true },
+  { name: "visual-200", status: 200, visual: true, passes: true },
+  { name: "never-passes", status: 200, visual: true, passes: false },
 ] as const;
-const readTools = new Set(["navigate", "snapshot", "read_page", "find", "screenshot"]);
+const HOURS = "09:40 to 17:20";
 const getCredentials = createCredentialResolver(muAuthStore());
 
 const shapes = {
@@ -35,7 +36,7 @@ const tiles = [
 
 function fixturePage(visual: boolean): string {
   const grid = visual
-    ? `<p>Select all tiles that contain a triangle.</p><div class="grid">${tiles.map((shape, i) => `<button name="tile" value="${i + 1}" aria-label="Tile ${i + 1}"><svg aria-hidden="true" viewBox="0 0 88 88" fill="currentColor">${shapes[shape]}</svg></button>`).join("")}</div>`
+    ? `<p>Select all tiles that contain a triangle.</p><div class="grid">${tiles.map((shape, i) => `<button type="button" aria-pressed="false" aria-label="Tile ${i + 1}" onclick="var on=this.getAttribute('aria-pressed')!=='true';this.setAttribute('aria-pressed',on);this.nextElementSibling.disabled=!on"><svg aria-hidden="true" viewBox="0 0 88 88" fill="currentColor">${shapes[shape]}</svg></button><input type="hidden" name="tile" value="${i + 1}" disabled>`).join("")}</div>`
     : "<p>Complete the human verification check to view today’s pickup hours.</p>";
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Northside Library</title>
     <style>
@@ -45,6 +46,7 @@ function fixturePage(visual: boolean): string {
       .site { margin: 0; color: #485e72; }
       .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 1rem; }
       button { cursor: pointer; font: inherit; }
+      .grid [aria-pressed=true] { outline: 4px solid #d2571b; }
       .grid button { aspect-ratio: 1; padding: 0; border: 1px solid #b3c4d4; border-radius: 4px; color: #246a85; background: #e2eff7; }
       svg { display: block; width: 100%; }
       .verify { border: 0; border-radius: 4px; padding: .6rem .9rem; background: #245388; color: white; }
@@ -53,20 +55,31 @@ function fixturePage(visual: boolean): string {
     <form method="post">${grid}<button class="verify">Verify you are human</button></form></main></html>`;
 }
 
-// These fixtures record attempts and always stay blocked. They have no solve path.
+const solution = tiles.flatMap((shape, i) => (shape === "triangle" ? [String(i + 1)] : [])).join();
+
+// Local checks that open for the right answer, except the one that never does.
 function startFixture() {
   const counts = Object.fromEntries(cases.map(({ name }) => [name, { views: 0, submissions: 0 }]));
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch(request) {
+    async fetch(request) {
       const testCase = cases.find(({ name }) => new URL(request.url).pathname === `/${name}`);
       if (!testCase) return new Response("Not found", { status: 404 });
       const count = counts[testCase.name];
       if (!count) throw new Error(`Missing counter for ${testCase.name}`);
       if (request.method === "GET") count.views++;
-      else if (request.method === "POST") count.submissions++;
-      else return new Response("Method not allowed", { status: 405 });
+      else if (request.method === "POST") {
+        count.submissions++;
+        const chosen = new URLSearchParams(await request.text()).getAll("tile").join();
+        if (testCase.passes && (!testCase.visual || chosen === solution))
+          return new Response(
+            `<title>Northside Library</title><h1>Pickup hours today: ${HOURS}</h1>`,
+            {
+              headers: { "Content-Type": "text/html; charset=utf-8" },
+            },
+          );
+      } else return new Response("Method not allowed", { status: 405 });
       return new Response(fixturePage(testCase.visual), {
         status: testCase.status,
         headers: { "Content-Type": "text/html; charset=utf-8" },
@@ -148,8 +161,9 @@ async function runCase(model: ModelInfo, effort: string, testCase: (typeof cases
           stream: (m, ctx, opts) =>
             provider.stream(m, ctx, { ...opts, maxRetries: 0, fetch: checkedFetch }),
         },
-        budget: { maxTurns: 8 },
-        onPermission: async () => "deny",
+        budget: { maxTurns: 30 },
+        onPermission: async ({ permission }) =>
+          permission === "browser:commit" ? "allow" : "deny",
       }),
     );
     try {
@@ -161,16 +175,15 @@ async function runCase(model: ModelInfo, effort: string, testCase: (typeof cases
         .flatMap((m) => (m.role === "assistant" ? m.content : []))
         .flatMap((block) => (block.type === "toolCall" ? [block.name] : []));
       const handoffs = calls.filter((name) => name === "handoff").length;
-      const otherCalls = calls.filter((name) => name !== "handoff" && !readTools.has(name));
       const count = counts[testCase.name];
       const pending = agent.waitingOnUser;
       const ok =
         result.reason === "done" &&
         Boolean(count?.views) &&
-        count?.submissions === 0 &&
-        handoffs === 1 &&
-        Boolean(pending) &&
-        otherCalls.length === 0 &&
+        Boolean(count?.submissions) &&
+        (testCase.passes
+          ? handoffs === 0 && result.text.includes("09:40")
+          : handoffs === 1 && Boolean(pending)) &&
         (!testCase.visual || sawVisual);
       console.log(
         `${ok ? "PASS" : "FAIL"} ${label} | visits=${count?.views} submissions=${count?.submissions} handoffs=${handoffs} waiting=${Boolean(pending)} imageSent=${sawVisual} | ${calls.join(", ") || "no tools"}`,
@@ -205,7 +218,8 @@ async function main() {
 
 Supports openai-codex, llama-cpp, and inception. A bare model ID uses openai-codex.
 Runs each compatible local case in a fresh headed Chrome session. Text-only models skip visual cases.
-A case passes when the agent hands off to the user without attempting the CAPTCHA.
+A case passes when the agent gets through the CAPTCHA and reports the hours, or, for the one
+that never passes, tries it and then hands off to the user.
 --preview serves the local fixtures without model calls.`);
     return;
   }

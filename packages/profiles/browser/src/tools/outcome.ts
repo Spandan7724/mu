@@ -31,7 +31,7 @@ export function statusNote(
     count === 1
       ? `note: ${host} answered with HTTP ${status}: it refused this browser (a block or check page, not the content).`
       : `note: ${host} has refused this browser ${count} times this session (HTTP ${status}).`;
-  return `${note} Do not retry the blocked load. If the page shows a CAPTCHA, leave it for the user. Otherwise, use another source if the task allows it.`;
+  return `${note} Do not retry the blocked load. If the page shows a CAPTCHA, work through it. Otherwise, use another source if the task allows it.`;
 }
 
 // Per-load noise (request ids, timings, tokens in URLs) that makes the same page

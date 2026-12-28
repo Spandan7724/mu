@@ -266,7 +266,7 @@ export function handoffTool(browser: BrowserManager, handoffs: Handoffs) {
   return tool({
     name: "handoff",
     description:
-      "Hand the browser window to the user to sign in, enter a two-factor code, complete a CAPTCHA, or enter payment details. Brings the window forward and ends your turn. You are woken when the page moves on, the blocking element disappears, or the user replies.",
+      "Hand the browser window to the user to sign in, enter a two-factor code, complete a CAPTCHA you could not pass, or enter payment details. Brings the window forward and ends your turn. You are woken when the page moves on, the blocking element disappears, or the user replies.",
     inputSchema: z.object({
       reason: z
         .string()
