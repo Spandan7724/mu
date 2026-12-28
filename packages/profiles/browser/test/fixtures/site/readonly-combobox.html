@@ -1,0 +1,21 @@
+<!doctype html><title>Read-only dropdowns</title>
+<!-- Like Workable's: a read-only input opens a list with a search box of its own above it. -->
+<form onsubmit="return false">
+<p id="nl">Notice period</p>
+<div><input id="notice" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="notice-list" aria-autocomplete="list" aria-labelledby="nl" placeholder="Select an option…" readonly></div>
+</form>
+<script>
+const field = document.getElementById("notice");
+const close = () => { document.getElementById("popup")?.remove(); field.setAttribute("aria-expanded", "false"); };
+field.onclick = () => {
+  if (document.getElementById("popup")) return close();
+  const popup = document.createElement("div");
+  popup.id = "popup";
+  popup.innerHTML = '<input type="search" aria-label="Search"><ul role="listbox" id="notice-list">'
+    + ["Immediate", "15 Days", "30 Days"].map((name) => `<li role="option"><div style="cursor:pointer">${name}</div></li>`).join("") + "</ul>";
+  for (const option of popup.querySelectorAll("li")) option.onclick = () => { field.value = option.textContent; close(); };
+  field.parentElement.append(popup);
+  field.setAttribute("aria-expanded", "true");
+  popup.querySelector("input").focus();
+};
+</script>

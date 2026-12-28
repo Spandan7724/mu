@@ -514,6 +514,17 @@ describeWithBrowser("browser actions on the fixture site (real headless Chrome)"
     expect(shown.result.value).toBe("|CA");
   });
 
+  test("a read-only combobox is opened with a click and picked from", async () => {
+    await open("readonly-combobox");
+    const ref = refIn(page, "combobox", "Notice period");
+    const filled = await run("fill_form", { fields: [{ ref, value: "30 days" }] });
+    expect(filled.text).toStartWith('filled 1 field (combobox "Notice period"');
+    const picked = await run("select", { ref, options: ["15 Days"] });
+    expect(picked.text).toStartWith('selected "15 Days" in combobox "Notice period"');
+    const none = await run("select", { ref, options: ["90 Days"] });
+    expect(none.text).toContain('"30 Days"');
+  });
+
   test("a placeholder coming back after an ignored click is not taken for the choice", async () => {
     await open("country-select");
     const ignored = await run("select", { ref: refIn(page, "combobox", "Size"), options: ["XL"] });

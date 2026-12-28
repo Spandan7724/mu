@@ -872,7 +872,8 @@ export async function selectOptions(
     };
   }
   // ARIA / custom dropdowns: open, then click the option by its visible name.
-  const typeable = info.combobox && info.editable !== "none";
+  // A read-only one (Workable) opens on a click and has its search box, if any, in the list.
+  const typeable = info.combobox && info.editable !== "none" && !info.readOnly;
   const chosen: string[] = [];
   for (const wanted of options) {
     const before = shown(
@@ -1332,6 +1333,7 @@ async function fillField(ctx: ActionContext, field: FormField): Promise<ActionRe
       DATE_FIELD.test(ctx.tab.refs.label(field.ref)))
   )
     return setDate(ctx, field.ref, field.value, date, info);
+  if (info.combobox && info.readOnly) return selectOptions(ctx, field.ref, [field.value]);
   if (info.combobox) return fillCombobox(ctx, target, field.value);
   return typeText(ctx, field.ref, field.value, { settle: false });
 }
