@@ -110,6 +110,27 @@ describeWithBrowser("a host fills fields in the agent's tab", () => {
     expect((await screenshot(profile)).length).toBeGreaterThan(1_000);
   });
 
+  test("a registered value can't be read off a picture, typed or shown by the page", async () => {
+    const show = async (value: string) => {
+      const shown = `${value.slice(0, 4)} ${value.slice(4)}`;
+      await run("evaluate", {
+        function: `document.getElementById("city").value = "${value}", document.getElementById("hint").innerHTML = "Number <b>${shown}</b>", 1`,
+      });
+      return Buffer.from(await screenshot(profile)).toString("base64");
+    };
+    const plain = [await show("41118888"), await show("73926055")];
+    expect(plain[0]).not.toBe(plain[1] as string);
+    for (const value of ["41118888", "73926055"]) profile.browser.secrets.add(value);
+    expect(await show("41118888")).toBe(await show("73926055"));
+    const { text } = await run("evaluate", {
+      function: `[...document.querySelectorAll("[style*=text-security]")].length`,
+    });
+    expect(text).toMatch(/\b0\b/);
+    await run("evaluate", {
+      function: `document.getElementById("city").value = "", document.getElementById("hint").textContent = "As on your passport", 1`,
+    });
+  });
+
   // Forms that save as you type often keep their spinner on the page, faded out.
   test("a spinner nobody can see doesn't hold up a field that saves itself", async () => {
     const started = performance.now();

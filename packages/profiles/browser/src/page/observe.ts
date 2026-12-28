@@ -99,7 +99,7 @@ export async function observe(
 ): Promise<Observation> {
   let shot =
     options.screenshot === true && !tab.dialog
-      ? stopwatch.time("screenshotMs", () => captureScreenshot(tab, { signal }))
+      ? stopwatch.time("screenshotMs", () => captureScreenshot(tab, manager.secrets, { signal }))
       : undefined;
   // Keep a rejected screenshot from surfacing as an unhandled rejection before it is awaited.
   shot?.catch(() => {});
@@ -166,7 +166,9 @@ export async function observe(
       typeof options.screenshot === "function" &&
       options.screenshot(model, rendered.text, fingerprint)
     ) {
-      shot = stopwatch.time("screenshotMs", () => captureScreenshot(tab, { signal }));
+      shot = stopwatch.time("screenshotMs", () =>
+        captureScreenshot(tab, manager.secrets, { signal }),
+      );
       shot.catch(() => {});
     }
     return {

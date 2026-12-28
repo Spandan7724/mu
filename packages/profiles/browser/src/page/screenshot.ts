@@ -1,4 +1,6 @@
 import type { Tab } from "../browser/tabs.ts";
+import { whileCovered } from "./cover.ts";
+import type { SecretRegistry } from "./secrets.ts";
 
 export const MAX_SCREENSHOT_WIDTH = 1280;
 const MAX_FULL_PAGE_HEIGHT = 10_000;
@@ -34,6 +36,7 @@ export function screenshotHeader(shot: Screenshot): string {
 
 export async function captureScreenshot(
   tab: Tab,
+  secrets: SecretRegistry,
   options: {
     signal?: AbortSignal | undefined;
     box?: { x: number; y: number; w: number; h: number } | undefined;
@@ -78,16 +81,18 @@ export async function captureScreenshot(
     };
   }
   const scale = Math.min(1, MAX_SCREENSHOT_WIDTH / region.width);
-  const shot = await tab.session.send(
-    "Page.captureScreenshot",
-    {
-      format: "jpeg",
-      quality: options.quality ?? 70,
-      clip: { ...region, scale: scale / dpr },
-      captureBeyondViewport: options.fullPage === true,
-      optimizeForSpeed: true,
-    },
-    send,
+  const shot = await whileCovered(tab, secrets, options.signal, () =>
+    tab.session.send(
+      "Page.captureScreenshot",
+      {
+        format: "jpeg",
+        quality: options.quality ?? 70,
+        clip: { ...region, scale: scale / dpr },
+        captureBeyondViewport: options.fullPage === true,
+        optimizeForSpeed: true,
+      },
+      send,
+    ),
   );
   return {
     data: shot.data,
