@@ -23,6 +23,8 @@ const FORM = `<!doctype html><title>Form</title><h1>Apply</h1>
 <div><label for="dis">Disability status</label><select id="dis"><option>Select</option><option>Yes, I have one</option><option>No, I do not</option></select></div>
 <div id="box"><span id="cl">Community</span><div role="combobox" tabindex="0" aria-labelledby="cl" aria-expanded="false" id="combo">Choose</div><ul role="listbox" id="list" hidden><li role="option">Alpha group</li><li role="option">Beta group</li></ul></div>
 <label>City <input id="city"></label>
+<label>Notes <input id="notes" oninput="fetch('/save',{method:'POST'})"></label>
+<span role="progressbar" aria-label="Loading" style="display:block;width:34px;height:34px;opacity:0"></span>
 </form>
 <script>
 const combo=document.getElementById("combo"),list=document.getElementById("list");
@@ -106,5 +108,15 @@ describeWithBrowser("a host fills fields in the agent's tab", () => {
     expect((await find("combobox", "Disability")).value).toBe("No, I do not");
     expect((await find("combobox", "Community")).field?.shown).toContain("Beta group");
     expect((await screenshot(profile)).length).toBeGreaterThan(1_000);
+  });
+
+  // Forms that save as you type often keep their spinner on the page, faded out.
+  test("a spinner nobody can see doesn't hold up a field that saves itself", async () => {
+    const started = performance.now();
+    const [notes] = await hostFill(profile, [
+      { ref: (await find("textbox", "Notes")).ref as string, value: "hello" },
+    ]);
+    expect(notes?.ok).toBe(true);
+    expect(performance.now() - started).toBeLessThan(5_000);
   });
 });

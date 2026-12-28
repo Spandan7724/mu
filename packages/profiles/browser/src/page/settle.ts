@@ -41,13 +41,14 @@ const PROBE_FRESH_MS = 50;
 // While a loading indicator shows, or a page still shows nothing, read it again this often.
 const RECHECK_MS = 250;
 
-// A visible loading indicator: aria-busy, or a progress bar with no value. A progress bar
-// with a value is a meter (wizard steps, playback) and says nothing about loading.
+// A loading indicator someone can see (sites keep faded-out spinners in the page): aria-busy,
+// or a progress bar with no value. A progress bar with a value is a meter (wizard steps,
+// playback) and says nothing about loading.
 const PAGE_BUSY = `(function () {
   var els = document.querySelectorAll('[aria-busy="true"],[role="progressbar"]:not([aria-valuenow]),progress:not([value])');
   for (var i = 0; i < els.length; i++) {
     var r = els[i].getBoundingClientRect();
-    if (r.width > 0 && r.height > 0) return true;
+    if (r.width > 0 && r.height > 0 && els[i].checkVisibility({ opacityProperty: true, visibilityProperty: true })) return true;
   }
   return false;
 })()`;
