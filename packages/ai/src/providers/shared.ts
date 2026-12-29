@@ -1,5 +1,6 @@
 import { computeCostUsd } from "../cost.ts";
 import { AiError, classifyHttpError, isAiError } from "../errors.ts";
+import { DEFAULT_STREAM_IDLE_TIMEOUT_MS } from "../sse.ts";
 import { AssistantStream } from "../stream.ts";
 import type { AssistantMessage, ModelInfo, StreamOpts } from "../types.ts";
 
@@ -65,18 +66,31 @@ export async function postSse(
   opts?: StreamOpts,
 ): Promise<Response> {
   const doFetch = opts?.fetch ?? fetch;
+  // The provider may accept the request and never begin its reply.
+  const idleTimeoutMs = opts?.idleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS;
+  const silent = new AbortController();
+  const timer = idleTimeoutMs > 0 ? setTimeout(() => silent.abort(), idleTimeoutMs) : undefined;
+  const signal = opts?.signal ? AbortSignal.any([opts.signal, silent.signal]) : silent.signal;
   let response: Response;
   try {
     response = await doFetch(url, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "text/event-stream", ...headers },
       body: JSON.stringify(body),
-      ...(opts?.signal ? { signal: opts.signal } : {}),
+      signal,
     });
   } catch (error) {
     if (opts?.signal?.aborted) throw error;
+    if (silent.signal.aborted) {
+      throw new AiError(
+        "network",
+        `no reply from the provider for ${Math.round(idleTimeoutMs / 1000)}s`,
+      );
+    }
     const message = error instanceof Error ? error.message : String(error);
     throw new AiError("network", message);
+  } finally {
+    clearTimeout(timer);
   }
   if (!response.ok) {
     const text = await response.text();

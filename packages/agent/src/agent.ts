@@ -132,6 +132,10 @@ export interface AgentOptions {
   sessionProfile?: string;
   sessionEnvironment?: Record<string, string>;
   thinkingLevel?: ThinkingLevel;
+  // How long the provider may stay silent before the request is made again; 0 waits without end.
+  idleTimeoutMs?: number;
+  // How long one reply may take before it counts as runaway and is asked for again; none unless set.
+  replyTimeoutMs?: number;
   apiKey?: string;
   // Resolved for the active provider before every model request. Returning
   // undefined preserves that provider's explicit/env API-key fallback.
@@ -685,6 +689,7 @@ export class Agent {
         : {}),
       thinkingLevel: options.thinkingLevel ?? this.currentThinking,
       ...(this.options.apiKey ? { apiKey: this.options.apiKey } : {}),
+      ...this.patience(),
       ...(this.options.getCredentials ? { getCredentials: this.options.getCredentials } : {}),
       ...(options.refreshContext
         ? { refreshContext: options.refreshContext }
@@ -1386,6 +1391,7 @@ export class Agent {
         streamOpts: {
           sessionId: this._sessionId,
           ...(this.options.apiKey ? { apiKey: this.options.apiKey } : {}),
+          ...this.patience(),
         },
         focus,
         layer: 2,
@@ -2454,6 +2460,7 @@ export class Agent {
       streamOpts: {
         sessionId: this._sessionId,
         ...(this.options.apiKey ? { apiKey: this.options.apiKey } : {}),
+        ...this.patience(),
         ...(credentialResolver
           ? { getCredentials: () => untilAborted(credentialResolver(runModel.provider), signal) }
           : {}),
@@ -2900,6 +2907,14 @@ export class Agent {
     });
     await sleep(delayMs, this.controller.signal).catch(() => {});
     return true;
+  }
+
+  private patience(): Pick<StreamOpts, "idleTimeoutMs" | "replyTimeoutMs"> {
+    const { idleTimeoutMs, replyTimeoutMs } = this.options;
+    return {
+      ...(idleTimeoutMs !== undefined ? { idleTimeoutMs } : {}),
+      ...(replyTimeoutMs !== undefined ? { replyTimeoutMs } : {}),
+    };
   }
 
   private withoutRefusedImages(model: ModelInfo): ModelInfo {

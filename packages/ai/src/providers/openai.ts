@@ -459,7 +459,12 @@ export function streamOpenAI(
     let sawFunctionCall = false;
     const responseBody = response.body as ReadableStream<Uint8Array>;
 
-    for await (const sse of iterateSse(responseBody, opts?.signal, opts?.idleTimeoutMs)) {
+    for await (const sse of iterateSse(
+      responseBody,
+      opts?.signal,
+      opts?.idleTimeoutMs,
+      opts?.replyTimeoutMs,
+    )) {
       if (!sse.data || sse.data === "[DONE]") continue;
       const event = JSON.parse(sse.data) as Json;
       const type = event.type as string;

@@ -59,8 +59,10 @@ export async function* iterateSse(
   body: ReadableStream<Uint8Array>,
   signal?: AbortSignal,
   idleTimeoutMs = DEFAULT_STREAM_IDLE_TIMEOUT_MS,
+  replyTimeoutMs = 0,
 ): AsyncGenerator<SseEvent> {
   const reader = body.getReader();
+  const began = Date.now();
   const decoder = new TextDecoder();
   const state: SseState = { event: null, data: [] };
   let buffer = "";
@@ -94,6 +96,13 @@ export async function* iterateSse(
       let chunk: Awaited<ReturnType<typeof reader.read>>;
       try {
         chunk = await within(reader.read(), idleTimeoutMs);
+        // A model can fall into repeating itself: never silent, never done.
+        if (replyTimeoutMs > 0 && Date.now() - began > replyTimeoutMs) {
+          throw new AiError(
+            "network",
+            `runaway reply: still going after ${Math.round(replyTimeoutMs / 1000)}s`,
+          );
+        }
       } catch (error) {
         await reader.cancel().catch(() => {});
         throw error;

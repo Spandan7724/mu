@@ -86,6 +86,12 @@ describe("Agent", () => {
     expect(providers).toEqual(["fake"]);
   });
 
+  test("passes how long to wait for a reply to every provider request", async () => {
+    const provider = new FakeProvider([{ content: [{ type: "text", text: "ok" }] }]);
+    await agentWith(provider, { idleTimeoutMs: 5, replyTimeoutMs: 9 }).run("go");
+    expect(provider.streamOptions[0]).toMatchObject({ idleTimeoutMs: 5, replyTimeoutMs: 9 });
+  });
+
   test("an abort ends a run whose credentials never arrive", async () => {
     const agent = new Agent({
       model: "openai/gpt-5.2",

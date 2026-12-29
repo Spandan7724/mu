@@ -99,6 +99,25 @@ describe("iterateSse idle timeout", () => {
     expect(cancelled()).toBe(true);
   });
 
+  test("a reply that never ends fails as a retryable network error", async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        await Bun.sleep(5);
+        controller.enqueue(new TextEncoder().encode("data: again\n\n"));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const read = async () => {
+      for await (const _ of iterateSse(body, undefined, 1000, 40));
+    };
+    expect(read()).rejects.toMatchObject({ kind: "network", retryable: true });
+    await Bun.sleep(80);
+    expect(cancelled).toBe(true);
+  });
+
   test("0 disables the limit", async () => {
     const { body } = stallAfter("data: 1\n\n");
     const iterator = iterateSse(body, undefined, 0);

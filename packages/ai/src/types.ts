@@ -222,8 +222,11 @@ export interface StreamOpts {
   maxRetries?: number;
   // Called before each request-level retry sleeps.
   onRetry?: (retry: RequestRetry) => void;
-  // Longest silence tolerated mid-stream before it counts as dropped; 0 disables.
+  // Longest silence tolerated before a reply begins or within it before it counts as dropped;
+  // 0 disables.
   idleTimeoutMs?: number;
+  // Longest one reply may take before it counts as runaway and is asked for again; none unless set.
+  replyTimeoutMs?: number;
   headers?: Record<string, string>;
   // Injectable for the record/replay test harness.
   fetch?: typeof fetch;

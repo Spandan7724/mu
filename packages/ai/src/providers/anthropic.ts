@@ -226,7 +226,12 @@ export function streamAnthropic(
     const blocks = new Map<number, BlockState>();
     const responseBody = response.body as ReadableStream<Uint8Array>;
 
-    for await (const sse of iterateSse(responseBody, opts?.signal, opts?.idleTimeoutMs)) {
+    for await (const sse of iterateSse(
+      responseBody,
+      opts?.signal,
+      opts?.idleTimeoutMs,
+      opts?.replyTimeoutMs,
+    )) {
       if (sse.event === "error") throw classifyStreamError(sse.data, sse.data);
       if (!sse.data) continue;
       const event = JSON.parse(sse.data) as Json;

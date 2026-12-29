@@ -223,7 +223,12 @@ export function streamGemini(
       }
     };
 
-    for await (const sse of iterateSse(responseBody, opts?.signal, opts?.idleTimeoutMs)) {
+    for await (const sse of iterateSse(
+      responseBody,
+      opts?.signal,
+      opts?.idleTimeoutMs,
+      opts?.replyTimeoutMs,
+    )) {
       if (!sse.data) continue;
       const chunk = JSON.parse(sse.data) as Json;
       const candidate = (chunk.candidates as Json[] | undefined)?.[0];
