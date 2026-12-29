@@ -1,14 +1,12 @@
 # Mu
 
-Mu is an AI agent for the terminal and for TypeScript programs. `mu` starts a coding agent that reads, searches and edits the project you run it in, runs shell commands and background processes, and checkpoints each prompt so `/undo` can restore your files. `mu browser` starts a browser agent that drives a Chrome-family browser installed on your machine.
+Mu is an open-source AI agent for your terminal. It comes with a coding agent, a browser agent, and a TypeScript SDK for building your own.
 
 ![Mu terminal interface](assets/demo.gif)
 
-You can use the same agent three ways:
+Run `mu` in a project to start a coding session, or `mu browser` to work in a browser. You can also run Mu from scripts, embed it in another application, or use its individual packages without the CLI.
 
-- `mu` opens the interactive app [fullscreen](packages/cli/docs/using-mu.md#fullscreen), with mouse controls, floating windows and search in the conversation. Run `mu --tui-mode inline` to use your terminal's normal screen and scrollback.
-- `mu -p` and `mu --rpc`: one-shot runs for scripts and CI, and a JSON-lines protocol for other programs.
-- `@mu-agent/mu`: a TypeScript SDK.
+[Documentation](packages/cli/docs/README.md) · [Quickstart](packages/cli/docs/quickstart.md) · [SDK](packages/cli/docs/sdk.md) · [Changelog](CHANGELOG.md)
 
 ## Install
 
@@ -22,41 +20,168 @@ curl -fsSL https://raw.githubusercontent.com/Spandan7724/mu/main/scripts/install
 irm https://raw.githubusercontent.com/Spandan7724/mu/main/scripts/install.ps1 | iex
 ```
 
-The installer doesn't need Bun or Node.js. With Bun 1.3 or later, you can run `bun install -g @mu-agent/mu` instead.
-
-## Get started
+The standalone installer doesn't require Bun or Node.js. With Bun 1.3 or later, you can install Mu with:
 
 ```sh
-cd path/to/your-project
-mu
+bun install -g @mu-agent/mu
 ```
 
-Type `/login` to connect a provider account or API key, `/model` to choose a model, and then describe a task. Mu reads files freely and asks before it edits a file or runs a command.
+## Running Mu
 
-The [quickstart](packages/cli/docs/quickstart.md) walks through the first session.
+```sh
+mu                         # Interactive coding agent
+mu --tui-mode inline       # Keep your terminal's normal scrollback
+mu browser                 # Interactive browser agent
+mu agents                  # Run several coding sessions side by side
+mu -p "Explain this repo"  # Run a single prompt and print the result
+mu --rpc                   # Control Mu over stdio
+```
 
-## Documentation
+For your first session, run `mu` in your project directory. Use `/login` to connect a provider and `/model` to choose a model. Then describe a task.
 
-The [documentation](packages/cli/docs/README.md) covers:
+By default, the coding agent can read and search your project. It asks before editing files or running shell commands, except for read-only inspection. With `-p`, Mu denies actions that would require approval.
 
-- Using the coding agent: [the app](packages/cli/docs/using-mu.md), [permissions](packages/cli/docs/permissions.md), [checkpoints](packages/cli/docs/checkpoints.md), [sessions](packages/cli/docs/sessions.md) and [subagents](packages/cli/docs/subagents.md).
-- The [browser agent](packages/cli/docs/browser.md).
-- Configuration: [providers and models](packages/cli/docs/providers.md), [project instructions](packages/cli/docs/instructions.md), [Markdown commands](packages/cli/docs/commands.md), [skills](packages/cli/docs/skills.md), [MCP servers](packages/cli/docs/mcp.md) and [extensions](packages/cli/docs/extensions.md).
-- Automation: [headless runs](packages/cli/docs/headless.md), the [TypeScript SDK](packages/cli/docs/sdk.md) and [RPC mode](packages/cli/docs/rpc.md).
-- Reference: the [CLI](packages/cli/docs/cli.md), [slash commands](packages/cli/docs/slash-commands.md), [keybindings](packages/cli/docs/keybindings.md), [configuration files](packages/cli/docs/configuration.md), [environment variables](packages/cli/docs/environment.md), [event types](packages/cli/docs/events.md) and the [session file format](packages/cli/docs/session-format.md).
+[Permission rules](packages/cli/docs/permissions.md) apply inside Mu. They don't limit what a command can do once it runs. For operating system isolation, run Mu in a container or virtual machine.
 
-Mu's permission checks are rules inside Mu, not an operating system sandbox. Read [Permissions](packages/cli/docs/permissions.md) before you run Mu unattended.
+## Working with Mu
+
+### Terminal interface
+
+Mu opens [fullscreen](packages/cli/docs/using-mu.md#fullscreen) by default. You can search the conversation, expand tool calls, and review changes side by side in a floating window.
+
+Inline mode keeps the conversation in your terminal's normal scrollback. You can resume the same session in either view. To work on several tasks in the same project, open the [session dashboard](packages/cli/docs/several-sessions.md) with `mu agents`.
+
+### Changes and checkpoints
+
+Mu records the state of your workspace before each prompt. Open `/diff` in fullscreen to review the changes. Select a few lines and start typing to send feedback to the agent along with the relevant code.
+
+| Command | Action |
+|---|---|
+| `/diff` | Review changes from the whole session or the last prompt |
+| `/undo` | Restore checkpointed files and the conversation to before the last prompt |
+| `/redo` | Reapply the most recent undo |
+| `/fork` | Start a new session from an earlier prompt without losing the original |
+| `/resume` | Continue a previous session |
+
+Mu stores [checkpoints](packages/cli/docs/checkpoints.md) in a separate Git repository under `~/.mu/checkpoints`. It doesn't touch your project's commits, branches, or staging area.
+
+### Subagents
+
+Mu can delegate work to background agents while you continue the conversation. Each has its own context and history. You can open a worker's conversation, message it directly, or resume it after it finishes.
+
+The coding profile includes three [subagents](packages/cli/docs/subagents.md):
+
+| Subagent | Purpose |
+|---|---|
+| `task` | Delegate work or split independent tasks across agents |
+| `counsel` | Get a second opinion on a plan, implementation, or difficult bug |
+| `recall` | Search earlier project sessions when you explicitly ask for Recall |
+
+### Browser agent
+
+`mu browser` uses a Chrome-family browser installed on your machine. It can navigate pages, fill out forms, upload and download files, and work across multiple tabs in parallel.
+
+Mu keeps a separate browser profile for logins and cookies. For sites that require an account, sign in first:
+
+```sh
+mu browser login
+```
+
+Close the window when you're done, then run `mu browser`. Later sessions reuse the same profile.
+
+The [browser agent](packages/cli/docs/browser.md) is under active development.
+
+## Customization
+
+Mu reads project instructions from `AGENTS.md`. You can add a reusable prompt as a Markdown command or write a TypeScript extension to change how the agent works.
+
+| Configuration | What you can do |
+|---|---|
+| [Providers](packages/cli/docs/providers.md) | Connect providers and configure models |
+| [Instructions](packages/cli/docs/instructions.md) | Give Mu project-specific context and conventions |
+| [Commands](packages/cli/docs/commands.md) | Define slash commands in Markdown |
+| [Skills](packages/cli/docs/skills.md) | Load instructions for specific tasks |
+| [MCP](packages/cli/docs/mcp.md) | Connect external tools and services |
+| [Extensions](packages/cli/docs/extensions.md) | Register tools, providers, commands, UI renderers, and lifecycle hooks |
+
+## Architecture
+
+Mu separates the agent loop from the work an agent does. The core handles model calls, tool execution, permissions, sessions, and context management. It knows nothing about files, Git, or browsers. Those belong to profiles.
+
+```mermaid
+flowchart TD
+    TUI[Terminal app] --> SDK[Agent SDK]
+    CLI[Headless CLI] --> SDK
+    RPC[RPC] --> SDK
+    SDK --> Core[Agent core]
+    SDK --> Profiles
+    SDK --> Extensions
+    Profiles --> Coding[Coding]
+    Profiles --> Browser[Browser]
+    Profiles --> Custom[Custom profiles]
+    Core --> AI[Model providers]
+```
+
+A profile defines the tools, system prompts, permission defaults, commands, and UI renderers for a particular kind of agent. The coding and browser profiles use the same extension API available to custom profiles.
+
+The terminal app, SDK, and RPC interface share a typed, serializable [event stream](packages/cli/docs/events.md). A tool call, for example, produces the same events whether you're watching it in the terminal or handling it in your own application.
+
+[How Mu works](packages/cli/docs/how-mu-works.md)
+
+## TypeScript SDK
+
+The CLI uses the same SDK you can import in your own programs. With Bun 1.3 or later, install the package and set your [provider's API key](packages/cli/docs/providers.md) in the environment.
+
+```sh
+bun add @mu-agent/mu
+```
+
+```ts
+import { createAgent } from "@mu-agent/mu";
+
+const agent = await createAgent({
+  profile: "coding",
+  profileOptions: { root: process.cwd() },
+  budget: { maxCostUsd: 2 },
+});
+
+try {
+  const result = await agent.run("Explain how authentication works in this project");
+  console.log(result.text);
+} finally {
+  await agent.shutdown();
+}
+```
+
+Use `createAgent` to load an existing profile, or `new Agent()` to start with your own tools and instructions. The SDK supports streaming, structured output, persistent sessions, and token, cost, and turn budgets.
+
+Without an `onPermission` callback, Mu denies tool calls that require approval. For scripts and CI, you can also use `mu -p` without writing TypeScript. Other languages can communicate with Mu over its JSON-lines RPC protocol.
+
+[SDK](packages/cli/docs/sdk.md) · [Headless mode](packages/cli/docs/headless.md) · [RPC](packages/cli/docs/rpc.md)
 
 ## Packages
 
-Mu is built from layers that are being prepared for release as separate packages, for agents built on Mu rather than as a Mu profile.
+Mu's underlying libraries are published separately. You can use them to build an agent without installing the full application.
 
-- [`@mu-agent/ai`](packages/ai/README.md): provider clients, the model catalog, retries, and usage and cost.
-- [`@mu-agent/core`](packages/core/README.md): the agent loop, events, tools, permissions, sessions and compaction.
-- [`@mu-agent/agent`](packages/agent/README.md): `Agent` with session stores, budgets, structured output, MCP, skills and subagents.
-- [`@mu-agent/tui`](packages/tui/README.md): a terminal UI library.
+| Package | Description |
+|---|---|
+| [`@mu-agent/mu`](packages/cli/README.md) | CLI, SDK, and built-in profiles |
+| [`@mu-agent/agent`](packages/agent/README.md) | Agent runtime, session stores, budgets, structured output, MCP, and subagents |
+| [`@mu-agent/core`](packages/core/README.md) | Agent loop, events, tools, permissions, sessions, and context compaction |
+| [`@mu-agent/ai`](packages/ai/README.md) | Provider clients, model catalog, streaming, retries, and usage tracking |
+| [`@mu-agent/tui`](packages/tui/README.md) | Terminal UI library |
 
-[How Mu works](packages/cli/docs/how-mu-works.md) explains how the layers and profiles fit together.
+## Documentation
+
+- [Getting started](packages/cli/docs/quickstart.md)
+- [Using Mu](packages/cli/docs/using-mu.md)
+- [Sessions](packages/cli/docs/sessions.md)
+- [Configuration](packages/cli/docs/configuration.md)
+- [Permissions](packages/cli/docs/permissions.md)
+- [CLI reference](packages/cli/docs/cli.md)
+- [Slash commands](packages/cli/docs/slash-commands.md)
+- [Keyboard shortcuts](packages/cli/docs/keybindings.md)
+- [All documentation](packages/cli/docs/README.md)
 
 ## Development
 
@@ -64,7 +189,8 @@ Development uses Bun 1.4.4, strict TypeScript, Biome and `bun test`.
 
 ```sh
 bun install
-bun run ci          # typecheck, lint, tests, kernel-purity and layer-identity checks
+bun run test:fast   # run tests excluding browser suites
+bun run ci          # typecheck, lint, tests, kernel purity, layer identity, and docs links
 bun run build       # dist/mu
 bun run build:npm   # package CLI and SDK outputs
 bun run verify:npm  # build and exercise an external SDK consumer
@@ -78,5 +204,7 @@ bun run build:linux
 bun run build:macos
 bun run build:windows
 ```
+
+## License
 
 Mu is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution requirements.
