@@ -31,6 +31,10 @@ const composer: KeybindingGroup = {
     { keys: "/ in an empty composer", description: "open the command menu" },
     { keys: "ctrl+p", description: "open the command menu while keeping your draft" },
     {
+      keys: "shift+↑ · shift+↓",
+      description: "increase · decrease the model's reasoning level when no draft text is selected",
+    },
+    {
       keys: "↑ · ↓",
       description:
         "press ↑ in an empty composer to recall history, then browse older · newer messages",
@@ -166,9 +170,9 @@ export const FULLSCREEN_KEYBINDING_GROUPS: KeybindingGroup[] = [
         description: "open a link (over SSH: copy it); alt where ctrl+click is the terminal's",
       },
       {
-        keys: "drag · shift+arrows",
+        keys: "drag · shift+←→",
         description:
-          "select draft text (shift+home/end to line boundaries, ctrl+shift+←→ by word) — ctrl+c copies, ctrl+x cuts, typing replaces it",
+          "select draft text (shift+↑↓ extends a selection, shift+home/end to line boundaries, ctrl+shift+←→ by word) — ctrl+c copies, ctrl+x cuts, typing replaces it",
       },
       { keys: "shift+drag", description: "the terminal's own selection" },
     ],

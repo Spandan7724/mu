@@ -298,6 +298,7 @@ export interface AppCallbacks {
   // Shift+Tab. The surface owns the mode list (profile-defined), so this is
   // just a "cycle to the next one" signal, same shape as onAbort/onExit.
   onCyclePermissionMode?: () => void;
+  onThinkingChange?: (level: string) => void;
 }
 
 export interface AppOptions {
@@ -1006,6 +1007,15 @@ export class App {
       ? level
       : (this.thinkingLevels[0] ?? "off");
     this.eventView = previous;
+  }
+
+  get canAdjustThinking(): boolean {
+    return (
+      this.mode === "composing" &&
+      !this.itemWindow &&
+      !!this.options.callbacks.onThinkingChange &&
+      this.thinkingLevels.length > 1
+    );
   }
 
   get thinking(): string {
@@ -5299,6 +5309,19 @@ export class App {
     if (this.mode === "select" || this.mode === "mention") {
       if (this.mode === "mention") this.handleMentionKey(key);
       else this.handleSelectKey(key);
+      return;
+    }
+
+    if (
+      key.shift &&
+      !key.ctrl &&
+      !key.alt &&
+      (key.name === "up" || key.name === "down") &&
+      this.canAdjustThinking
+    ) {
+      const index = this.thinkingLevels.indexOf(this.thinkingLevel);
+      const next = this.thinkingLevels[index + (key.name === "up" ? 1 : -1)];
+      if (next) this.options.callbacks.onThinkingChange?.(next);
       return;
     }
 

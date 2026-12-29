@@ -656,6 +656,8 @@ export async function runInteractive(
       },
       onMentionQuery: (query) => fileMentions.query(query),
       onCyclePermissionMode: () => cyclePermissionMode(),
+      onThinkingChange: (level) =>
+        void applyThinking(level as ThinkingLevel, app.activeConversation),
       onPermissionReply: (id, outcome, remember, source, message) => {
         if (source === "side") return;
         const pending = runtime.pendingPermissions.get(id);

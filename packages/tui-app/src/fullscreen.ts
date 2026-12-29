@@ -2874,6 +2874,13 @@ export class FullscreenSurface {
       if (!arrow && name !== "up" && name !== "down" && name !== "home" && name !== "end")
         return false;
       if (!arrow && (k.ctrl || k.alt)) return false;
+      if (
+        (name === "up" || name === "down") &&
+        !editor.selection &&
+        !review?.visible &&
+        this.app().canAdjustThinking
+      )
+        return false;
       if (!editor.selection) this.clearSelections();
       editor.extendSelection(name, k.ctrl || k.alt);
     } else if (!editor.selection) return false;

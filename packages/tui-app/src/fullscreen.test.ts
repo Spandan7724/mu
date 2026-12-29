@@ -73,6 +73,7 @@ function setup(
       onAbort: () => {},
       onExit: () => {},
       onCommand: (name: string) => void commands.push(name),
+      onThinkingChange: (level: string) => app.setThinking(level),
       onApproval: (id: string, outcome: string) => void replies.push(`${id}:${outcome}`),
       onPermissionReply: (id: string, outcome: string, remember: unknown) =>
         void replies.push(`${id}:${outcome}:${remember}`),
@@ -834,6 +835,22 @@ describe("fullscreen surface", () => {
     drag();
     type("z");
     expect(app.editor.text).toBe("alpha z");
+  });
+
+  test("shift+up and down adjust reasoning without moving the draft cursor", () => {
+    const { app, show, type, send } = setup();
+    app.setThinking("low", ["low", "high"]);
+    type("draft");
+    show();
+    const shift = (name: string) =>
+      send({ type: "key", key: { name, ctrl: false, alt: false, shift: true } });
+    shift("up");
+    expect(app.thinking).toBe("high");
+    shift("down");
+    expect(app.thinking).toBe("low");
+    expect(app.editor.text).toBe("draft");
+    expect(app.editor.offset).toBe(5);
+    expect(app.editor.selection).toBeUndefined();
   });
 
   test("double and triple clicks and shift+arrows select in the draft; one selection at a time", () => {

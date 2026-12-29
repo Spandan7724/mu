@@ -1853,6 +1853,27 @@ describe("input handling", () => {
   });
 
   for (const fullscreen of [false, true]) {
+    test(`Shift+Up/Down step through supported reasoning levels in ${fullscreen ? "fullscreen" : "inline"}`, () => {
+      const changes: string[] = [];
+      const { app } = harness(
+        {
+          onThinkingChange(level) {
+            changes.push(level);
+            app.setThinking(level);
+          },
+        },
+        { fullscreen },
+      );
+      app.setThinking("high", ["low", "high", "max"]);
+      const up = "\u001b[1;2A";
+      const down = "\u001b[1;2B";
+      feed(app, up + up + down + down + down);
+      expect(changes).toEqual(["max", "high", "low"]);
+      app.setThinking("off", ["off"]);
+      feed(app, up + down);
+      expect(changes).toHaveLength(3);
+    });
+
     test(`Ctrl+P keeps a draft in ${fullscreen ? "fullscreen" : "inline"}`, () => {
       const h = harness({}, { fullscreen });
       h.app.setCommands([{ label: "model" }]);

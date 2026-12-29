@@ -22,6 +22,7 @@ for (const [view, groups] of [
         "ctrl+z",
         "ctrl+b",
         "shift+tab",
+        "shift+↑ · shift+↓",
         "backspace after [image N]",
       ]) {
         expect(all).toContain(key);

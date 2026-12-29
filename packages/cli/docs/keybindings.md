@@ -30,6 +30,7 @@
 | `Esc` | Stop a running turn and return queued messages to the composer; clear a started `!` command; close an idle side conversation |
 | `/` in an empty composer | Open the command menu |
 | `Ctrl+P` | Open the command menu while keeping your draft |
+| `Shift+Up`, `Shift+Down` | Increase or decrease the model's reasoning level by one supported step. During a run, the change applies to the next turn |
 | `@` | Mention a file |
 | `Ctrl+V`, `Alt+V` | Attach the clipboard's image |
 | `Backspace` after `[image N]` | Remove that image |
@@ -72,7 +73,7 @@ In [fullscreen](using-mu.md#fullscreen), you review output in the conversation.
 | Click an approval option | Answer the request. Click **Deny** once to enter an optional reason and again to confirm |
 | Drag, double-click, triple-click | Copy the selection, a word or a whole line |
 | Drag, double-click, triple-click in the composer | Select draft text, a word or a line. `Ctrl+C` copies it, `Ctrl+X` cuts it, and typing or pasting replaces it |
-| `Shift` with an arrow key, `Home` or `End` | Select draft text. Add `Ctrl` to `Left` or `Right` to select by word |
+| `Shift` with `Left`, `Right`, `Home` or `End` | Select draft text. Add `Ctrl` to `Left` or `Right` to select by word. `Shift+Up` and `Shift+Down` extend an existing selection instead of changing reasoning |
 | `Ctrl+click`, `Alt+click` | Open an HTTP, HTTPS or file link. Over SSH, Mu copies the address |
 
 ### The `/diff` window
