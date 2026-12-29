@@ -145,13 +145,20 @@ export async function userDone(
           : content.map((block) => (block.type === "text" ? block.text : "")).join("");
     },
   });
-  handoffs.start(tab, reason, await pageBlocker(tab, ref, signal).catch(() => undefined));
+  signal.throwIfAborted();
+  const blocker = await pageBlocker(tab, ref, signal).catch(() => undefined);
+  signal.throwIfAborted();
   const stop = () => handoffs.cancel();
   signal.addEventListener("abort", stop, { once: true });
-  await handoffs.pending?.done;
-  signal.removeEventListener("abort", stop);
-  signal.throwIfAborted();
-  return how;
+  try {
+    handoffs.start(tab, reason, blocker);
+    await handoffs.pending?.done;
+    signal.throwIfAborted();
+    return how;
+  } finally {
+    signal.removeEventListener("abort", stop);
+    handoffs.cancel();
+  }
 }
 
 // The page as it stands, for the host's own records.

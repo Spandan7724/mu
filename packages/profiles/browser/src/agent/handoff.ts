@@ -52,19 +52,20 @@ const BLOCKERS = `(() => {
   // check is always there and asks for nothing.
   var badge = function (el) { return !!el.closest(".grecaptcha-badge"); };
   var replies = Array.prototype.filter.call(document.querySelectorAll(${JSON.stringify(REPLIES)}), function (reply) { return !badge(reply); });
-  var passed = replies.some(function (reply) { return !!reply.value; });
+  var widget = function (el) { return el.closest(".g-recaptcha,.h-captcha,.cf-turnstile") || el.parentElement; };
+  var solved = new Set(replies.filter(function (reply) { return !!reply.value; }).map(widget));
   var open = replies.filter(function (reply) {
-    var widget = reply.closest(".g-recaptcha,.h-captcha,.cf-turnstile") || reply.parentElement;
-    return !reply.value && widget && shown(widget);
+    var box = widget(reply);
+    return !reply.value && box && shown(box);
   }).length;
-  var frames = passed ? 0 : Math.max(open, Array.prototype.filter.call(document.querySelectorAll("iframe"), function (frame) {
-    return shown(frame) && !badge(frame) && ${CHECK_FRAME}.test((frame.src || "") + " " + (frame.title || ""));
+  var frames = Math.max(open, Array.prototype.filter.call(document.querySelectorAll("iframe"), function (frame) {
+    return shown(frame) && !badge(frame) && !solved.has(widget(frame)) && ${CHECK_FRAME}.test((frame.src || "") + " " + (frame.title || ""));
   }).length);
   return {
     dialogs: count("dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true]"),
     passwords: count("input[type=password]"),
     frames: frames,
-    passed: passed,
+    passed: solved.size > 0,
   };
 })()`;
 
@@ -135,27 +136,28 @@ export async function pageBlocker(
 ): Promise<Blocker | undefined> {
   if (ref) {
     const label = tab.refs.label(ref);
-    const ask = async (functionDeclaration: string) => {
+    const ask = async (functionDeclaration: string, probeSignal?: AbortSignal) => {
       // A reload or a new document takes the element with it.
-      const target = await resolveRef(tab, ref).catch(() => undefined);
+      const target = await resolveRef(tab, ref, probeSignal).catch(() => undefined);
       if (!target) return false;
       const reply = await target.session
         .send(
           "Runtime.callFunctionOn",
           { objectId: target.objectId, functionDeclaration, returnByValue: true },
-          { timeoutMs: PROBE_MS },
+          { signal: probeSignal, timeoutMs: PROBE_MS },
         )
         .catch((error: unknown) => (isCdpError(error, "stale-node") ? null : undefined));
       if (reply === null) return false;
       return reply === undefined ? undefined : reply.result.value === true;
     };
-    const present = () =>
+    const present = (probeSignal?: AbortSignal) =>
       ask(
         "function () { var r = this.getBoundingClientRect(); return this.isConnected && r.width > 0 && r.height > 0 && this.checkVisibility({ visibilityProperty: true, opacityProperty: true }); }",
+        probeSignal,
       );
     // Not shown yet (still fading in): what the page shows instead is watched.
-    if (await present()) {
-      if (!(await ask(IN_CHECK))) return { what: label, present };
+    if (await present(signal)) {
+      if (!(await ask(IN_CHECK, signal))) return { what: label, present };
       // A failed check reloads with a new widget, which the old ref does not reach.
       return {
         what: label,
@@ -284,8 +286,9 @@ export function handoffTool(browser: BrowserManager, handoffs: Handoffs) {
     changesState: false,
     permissionScope: () => "browser:observe",
     execute: async ({ reason, ref }, { signal }) => {
-      const { headless, hidden } = browser.status();
-      if (headless || hidden) {
+      const { headless } = browser.status();
+      const tab = headless ? undefined : await browser.activeTab(signal);
+      if (!tab || browser.status().hidden) {
         return {
           content: [
             {
@@ -296,11 +299,11 @@ export function handoffTool(browser: BrowserManager, handoffs: Handoffs) {
           isError: true,
         };
       }
-      const tab = await browser.activeTab(signal);
       await browser.connection
         ?.send("Target.activateTarget", { targetId: tab.targetId }, { signal, timeoutMs: 3_000 })
         .catch(() => {});
       const blocker = await pageBlocker(tab, ref, signal).catch(() => undefined);
+      signal.throwIfAborted();
       handoffs.start(tab, reason, blocker);
       const handoff = {
         reason,

@@ -3,6 +3,7 @@ import { rmSync } from "node:fs";
 import type { AgentMessage, CustomMessage } from "@mu-agent/core";
 import type { BrowserManager } from "../browser/manager.ts";
 import type { Tab } from "../browser/tabs.ts";
+import { userDone } from "../host.ts";
 import { type BrowserProfile, browserProfile } from "../index.ts";
 import { describeWithBrowser, tempUserDataDir, testBrowserPath } from "../testing/chrome.ts";
 import { type FixtureSite, startFixtureSite } from "../testing/fixture-site.ts";
@@ -106,6 +107,39 @@ test("a pending hand-off settles once the agent is woken, or when it is cancelle
   handoffs.cancel();
   await second?.done;
   expect(handoffs.pending).toBeUndefined();
+});
+
+test("a first handoff checks the screen after the browser starts", async () => {
+  let hidden = false;
+  const browser = {
+    status: () => ({ headless: false, hidden }),
+    activeTab: async () => {
+      hidden = true;
+      return fakeTab("https://example.com/login");
+    },
+  } as unknown as BrowserManager;
+  const { handoffs } = harness();
+  const result = await handoffTool(browser, handoffs).execute(
+    "h1",
+    { reason: "sign in" },
+    new AbortController().signal,
+  );
+  expect(result.isError).toBe(true);
+  expect(result.terminate).toBeUndefined();
+  expect(handoffs.pending).toBeUndefined();
+});
+
+test("a host cancellation during the initial blocker probe ends the wait", async () => {
+  const controller = new AbortController();
+  const tab = Object.assign(fakeTab("https://example.com/login"), {
+    session: {
+      send: async () => {
+        controller.abort();
+        throw new Error("probe cancelled");
+      },
+    },
+  });
+  await expect(userDone(tab, "sign in", undefined, controller.signal)).rejects.toThrow();
 });
 
 test("a headless browser has no window to hand over, so handoff fails without waiting", async () => {

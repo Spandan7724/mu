@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { rmSync } from "node:fs";
 import type { AnyTool, ToolResult } from "@mu-agent/core";
+import { pageBlocker } from "./agent/handoff.ts";
 import { userDone } from "./host.ts";
 import {
   type BrowserProfile,
@@ -157,6 +158,17 @@ describeWithBrowser("a host fills fields in the agent's tab", () => {
       await run("evaluate", { function: `${solve}, 1` });
       return waiting;
     };
+    await run("navigate", { url: server.url.href });
+    const pair = widget("g-recaptcha-response").repeat(2);
+    await run("evaluate", { function: `document.body.innerHTML = ${JSON.stringify(pair)}, 1` });
+    const blocker = await pageBlocker(await profile.browser.activeTab(), undefined);
+    await run("evaluate", { function: 'document.querySelector("textarea").value = "first", 1' });
+    expect(await blocker?.present()).toBe(true);
+    await run("evaluate", {
+      function: 'document.querySelectorAll("textarea")[1].value = "second", 1',
+    });
+    expect(await blocker?.present()).toBe(false);
+
     const plain = await waitOn(
       badge + widget("g-recaptcha-response"),
       `document.querySelector(".g-recaptcha textarea").value = "token"`,
