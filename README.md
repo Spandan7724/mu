@@ -108,26 +108,6 @@ Mu reads project instructions from `AGENTS.md`. You can add a reusable prompt as
 
 Mu separates the agent loop from the work an agent does. The core handles model calls, tool execution, permissions, sessions, and context management. It knows nothing about files, Git, or browsers. Those belong to profiles.
 
-```mermaid
-flowchart TD
-    TUI[Terminal app] --> CLI[CLI runtime]
-    Headless[Headless CLI] --> CLI
-    RPC[RPC] --> CLI
-
-    CLI --> Agent[Agent]
-    SDK[TypeScript SDK] --> Agent
-
-    Coding[Coding] --> Profiles
-    Browser[Browser] --> Profiles
-    Custom[Custom profiles] --> Profiles
-
-    Profiles -.->|Configuration| Agent
-    Extensions -.->|Tools and hooks| Agent
-
-    Agent --> Core[Agent core]
-    Core --> AI[Model providers]
-```
-
 A profile defines the tools, system prompts, permission defaults, commands, and UI renderers for a particular kind of agent. The coding and browser profiles use the same extension API available to custom profiles.
 
 The terminal app, SDK, and RPC interface share a typed, serializable [event stream](packages/cli/docs/events.md). A tool call, for example, produces the same events whether you're watching it in the terminal or handling it in your own application.
