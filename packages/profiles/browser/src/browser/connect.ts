@@ -133,6 +133,7 @@ export interface ManagedConnectOptions {
   userDataDir: string;
   headless: boolean;
   hidden?: boolean | undefined;
+  keepOpen?: boolean | undefined;
   viewport: Size;
   executable?: string | undefined;
   channel?: string | undefined;
@@ -195,6 +196,7 @@ export async function connectManaged(options: ManagedConnectOptions): Promise<Co
     userDataDir: options.userDataDir,
     headless: options.headless,
     hidden: options.hidden,
+    keepOpen: options.keepOpen,
     viewport: options.viewport,
     args: options.args,
     url: options.url,

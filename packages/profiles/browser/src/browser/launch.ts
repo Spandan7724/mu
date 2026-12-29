@@ -23,6 +23,8 @@ export interface LaunchOptions {
   headless: boolean;
   // On a private virtual screen; an ordinary window where there is none (needs Linux and Xvfb).
   hidden?: boolean | undefined;
+  // Whether it may outlive this process.
+  keepOpen?: boolean | undefined;
   viewport: Size;
   args?: string[] | undefined;
   url?: string | undefined;
@@ -105,7 +107,7 @@ export async function launchBrowser(options: LaunchOptions): Promise<BrowserEndp
   const log = openSync(join(options.userDataDir, LAUNCH_LOG), "w", 0o600);
   const screen =
     options.hidden && !options.headless
-      ? await hiddenScreen(options.userDataDir, options.viewport)
+      ? await hiddenScreen(options.userDataDir, options.viewport, !options.keepOpen)
       : undefined;
   const child = spawn(
     options.path,

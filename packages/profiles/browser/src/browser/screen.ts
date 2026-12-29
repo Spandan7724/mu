@@ -36,15 +36,23 @@ function authority(cookie: Buffer): Buffer {
 }
 
 // Undefined where there is no Xvfb. The screen ends by itself when the browser on it closes
-// (-terminate), also when mu is gone by then.
-export async function hiddenScreen(dir: string, size: Size): Promise<HiddenScreen | undefined> {
+// (-terminate), also when mu is gone by then. A tied one ends with this process, however that
+// ends, and takes its browser along: nobody would see that one was left.
+export async function hiddenScreen(
+  dir: string,
+  size: Size,
+  tied = false,
+): Promise<HiddenScreen | undefined> {
   if (!hiddenScreenAvailable()) return undefined;
   const auth = join(dir, AUTH);
   // Without it, every user of this computer could look at the screen.
   writeFileSync(auth, authority(randomBytes(16)), { mode: 0o600 });
+  const tie = tied && Bun.which("setpriv") ? ["setpriv", "--pdeathsig", "TERM"] : [];
+  const [command = "", ...before] = [...tie, "Xvfb"];
   const child = spawn(
-    "Xvfb",
+    command,
     [
+      ...before,
       ...["-displayfd", "3", "-screen", "0", `${size.width}x${size.height}x24`],
       ...["-nolisten", "tcp", "-auth", auth, "-terminate"],
     ],

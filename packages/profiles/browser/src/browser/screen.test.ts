@@ -130,4 +130,36 @@ run("a browser on a hidden screen", () => {
     await other.browser.shutdown({ close: true });
     await until(() => screens() === "");
   });
+
+  test("nothing is left when the program is killed, unless it is to stay open", async () => {
+    const left = async (keepOpen: boolean) => {
+      const home = tempUserDataDir();
+      const program = Bun.spawn(
+        [
+          process.execPath,
+          "-e",
+          `const { browserProfile } = await import(${JSON.stringify(join(import.meta.dir, "../index.ts"))});
+const own = await browserProfile(${JSON.stringify({ home, hidden: true, keepOpen, executable: testBrowserPath })});
+await own.browser.openTab("about:blank"); console.log("open"); setInterval(() => {}, 1000);`,
+        ],
+        { stdout: "pipe", stderr: "inherit" },
+      );
+      await program.stdout.getReader().read();
+      const running = () => Bun.spawnSync(["pgrep", "-f", home]).stdout.toString().trim();
+      program.kill("SIGKILL");
+      await program.exited;
+      return { home, running };
+    };
+    const [closed, kept] = await Promise.all([left(false), left(true)]);
+    await until(() => closed.running() === "");
+    expect(kept.running()).not.toBe("");
+    const again = await browserProfile({
+      home: kept.home,
+      hidden: true,
+      executable: testBrowserPath,
+    });
+    await again.browser.openTab("about:blank");
+    await again.browser.shutdown({ close: true });
+    await until(() => kept.running() === "");
+  });
 });

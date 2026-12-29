@@ -254,6 +254,7 @@ export class BrowserManager {
           userDataDir: this.options.userDataDir,
           headless: this.options.headless,
           hidden: this.options.hidden,
+          keepOpen: this.options.keepOpen,
           viewport: this.options.viewport,
           executable: this.options.executable,
           channel: this.options.channel,
