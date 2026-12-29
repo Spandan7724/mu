@@ -11,70 +11,127 @@ export interface KeybindingGroup {
   bindings: Keybinding[];
 }
 
+const sharedGlobal: Keybinding[] = [
+  {
+    keys: "ctrl+c",
+    description: "stop a run or clear the draft; press twice on an empty composer to exit",
+  },
+  { keys: "ctrl+z", description: "move eligible running tools to the background" },
+  { keys: "alt+t", description: "collapse all expanded tool activity" },
+  {
+    keys: "shift+tab",
+    description: "cycle permission modes",
+  },
+  { keys: "ctrl+b", description: "switch between the main and side conversations" },
+];
+
+const composer: KeybindingGroup = {
+  title: "Composer",
+  bindings: [
+    { keys: "/ in an empty composer", description: "open the command menu" },
+    { keys: "ctrl+p", description: "open the command menu while keeping your draft" },
+    {
+      keys: "↑ · ↓",
+      description:
+        "press ↑ in an empty composer to recall history, then browse older · newer messages",
+    },
+    {
+      keys: "enter",
+      description: "submit — while the agent is running, queues the message for after the run",
+    },
+    { keys: "ctrl+j", description: "insert a newline in the composer" },
+    {
+      keys: "shift+enter · ctrl+enter · alt+enter",
+      description: "insert a newline, on terminals that report the modifier",
+    },
+    { keys: "\\ then enter", description: "insert a newline — works on every terminal" },
+    { keys: "ctrl+u · ctrl+k", description: "delete to the start · end of the line" },
+    { keys: "ctrl+w · alt+backspace", description: "delete the word before the cursor" },
+    { keys: "ctrl+backspace", description: "delete the word before the cursor" },
+    { keys: "ctrl+a · ctrl+e", description: "move to the start · end of the line (home · end)" },
+    {
+      keys: "alt+← · alt+→",
+      description: "move a word back · forward (also ctrl+← · ctrl+→ or alt+b · alt+f)",
+    },
+    {
+      keys: "tab",
+      description:
+        "complete the highlighted command or file; while the agent is running, send the draft now (or the newest queued message when the draft is empty)",
+    },
+    { keys: "alt+up", description: "edit the most recently queued message" },
+    {
+      keys: "escape",
+      description:
+        "abort a running turn (queued messages return to the composer), clear a started !shell line, or close an idle side conversation",
+    },
+    { keys: "@", description: "open the file-mention popup" },
+    {
+      keys: "ctrl+v · alt+v",
+      description:
+        "attach the clipboard's image; pasting or dropping an image file's path attaches it too",
+    },
+    { keys: "backspace after [image N]", description: "remove that image" },
+    {
+      keys: "! at the start of an empty line",
+      description: "enter shell mode — a direct local command, no model call",
+    },
+  ],
+};
+
+const tasks: KeybindingGroup = {
+  title: "Subagents and shells",
+  bindings: [
+    { keys: "↓ in an empty composer", description: "list running work and completed subagents" },
+    { keys: "←→ · ↑↓ · enter", description: "switch tabs · select an item · open it" },
+    {
+      keys: "x twice",
+      description: "stop the selected running task or the command in a shell window",
+    },
+    {
+      keys: "ctrl+← · ctrl+→",
+      description: "in a subagent window, switch between running subagents",
+    },
+    { keys: "enter", description: "send a message to a subagent or resume a completed one" },
+    { keys: "esc", description: "clear the draft or close the window" },
+  ],
+};
+
+const menuKeys: Keybinding[] = [
+  { keys: "↑↓ · enter · esc", description: "select · choose · close" },
+  { keys: "tab in /resume", description: "switch between this folder and all folders" },
+  {
+    keys: "delete twice",
+    description: "remove a saved permission rule or a session in this folder in /resume",
+  },
+  { keys: "space · enter", description: "cycle the selected skill's state in /skills" },
+];
+
 export const KEYBINDING_GROUPS: KeybindingGroup[] = [
   {
     title: "Global",
     bindings: [
-      { keys: "ctrl+c", description: "exit mu" },
+      ...sharedGlobal,
       {
         keys: "ctrl+o",
         description: "review activity and search the transcript with /",
       },
-      { keys: "alt+t", description: "collapse all expanded tool activity" },
-      {
-        keys: "shift+tab",
-        description: "cycle permission modes",
-      },
-      { keys: "ctrl+b", description: "switch between the main and side conversations" },
-      { keys: "ctrl+j", description: "insert a newline in the composer" },
     ],
   },
   {
     title: "Transcript review",
-    bindings: [{ keys: "x twice", description: "stop the selected background subagent" }],
-  },
-  {
-    title: "Composer",
     bindings: [
-      {
-        keys: "enter",
-        description: "submit — while the agent is running, queues the message for after the run",
-      },
-      {
-        keys: "shift+enter · ctrl+enter · alt+enter",
-        description: "insert a newline, on terminals that report the modifier",
-      },
-      { keys: "\\ then enter", description: "insert a newline — works on every terminal" },
-      { keys: "ctrl+u · ctrl+k", description: "delete to the start · end of the line" },
-      { keys: "ctrl+w · alt+backspace", description: "delete the word before the cursor" },
-      { keys: "ctrl+a · ctrl+e", description: "move to the start · end of the line" },
-      { keys: "alt+← · alt+→", description: "move a word back · forward (ctrl+← → too)" },
-      {
-        keys: "tab",
-        description:
-          "complete the highlighted command or file; while the agent is running, sends the draft now (or the newest queued message when the draft is empty)",
-      },
-      { keys: "alt+up", description: "edit the most recently queued message" },
-      {
-        keys: "escape",
-        description:
-          "abort a running turn (queued messages return to the composer), clear a started !shell line, or close an idle side conversation",
-      },
-      { keys: "/ in an empty composer", description: "open the command menu" },
-      { keys: "ctrl+p", description: "open the command menu while keeping your draft" },
-      { keys: "@", description: "open the file-mention popup" },
-      {
-        keys: "ctrl+v · alt+v",
-        description:
-          "attach the clipboard's image; pasting or dropping an image file's path attaches it too",
-      },
-      { keys: "backspace after [image N]", description: "remove that image" },
-      {
-        keys: "! at the start of an empty line",
-        description: "enter shell mode — a direct local command, no model call",
-      },
+      { keys: "↑↓ · pgup · pgdn", description: "move by row or page" },
+      { keys: "enter · → · ←", description: "enter or → expands the row; ← collapses it" },
+      { keys: "/ then enter", description: "search the transcript" },
+      { keys: "n · N", description: "next · previous match" },
+      { keys: "b", description: "move the selected eligible tool to the background" },
+      { keys: "x twice", description: "stop the selected background subagent" },
+      { keys: "esc", description: "close search or transcript review" },
     ],
   },
+  composer,
+  tasks,
+  { title: "Menus", bindings: menuKeys },
 ];
 
 // The fullscreen view: the composer keys are the same; the conversation is a pane of
@@ -92,12 +149,12 @@ export const FULLSCREEN_KEYBINDING_GROUPS: KeybindingGroup[] = [
         description: "open or close a call, a group (then each call in it) or thinking",
       },
       { keys: "ctrl+o", description: "open every call and thinking block; again to close them" },
-      { keys: "alt+t", description: "close everything that is open" },
       {
         keys: "ctrl+f",
         description:
           "find in the conversation — enter or ↑ older, ↓ newer; opens calls whose output matches",
       },
+      { keys: "ctrl+u · esc", description: "clear the search query · close search" },
       {
         keys: "drag",
         description: "copy the selection (wrapped lines are joined again), in windows too",
@@ -111,54 +168,14 @@ export const FULLSCREEN_KEYBINDING_GROUPS: KeybindingGroup[] = [
       {
         keys: "drag · shift+arrows",
         description:
-          "in the composer: select draft text (ctrl+shift+←→ by word) — ctrl+c copies, ctrl+x cuts, typing replaces it",
+          "select draft text (shift+home/end to line boundaries, ctrl+shift+←→ by word) — ctrl+c copies, ctrl+x cuts, typing replaces it",
       },
       { keys: "shift+drag", description: "the terminal's own selection" },
     ],
   },
-  {
-    title: "Composer",
-    bindings: [
-      { keys: "enter", description: "send — while mu works, queue it for after the run" },
-      { keys: "tab", description: "while mu works, send the draft now (or the newest queued one)" },
-      {
-        keys: "shift+enter",
-        description: "a new line (ctrl+enter and alt+enter too, where the terminal reports them)",
-      },
-      { keys: "\\ enter", description: "a new line on every terminal" },
-      { keys: "ctrl+u · ctrl+k", description: "cut to the line's start · to its end" },
-      { keys: "ctrl+w · alt+⌫", description: "cut the word before the cursor" },
-      { keys: "ctrl+a · ctrl+e", description: "the line's start · its end" },
-      { keys: "alt+← alt+→", description: "a word back · forward (ctrl too)" },
-      { keys: "alt+↑", description: "edit the most recently queued message" },
-      { keys: "/", description: "the command palette, at the start of a line" },
-      { keys: "@", description: "mention a file" },
-      {
-        keys: "!",
-        description: "shell mode, at the start of a line: runs a command, no model call",
-      },
-      {
-        keys: "ctrl+v · alt+v",
-        description: "attach the clipboard's image (or paste an image path)",
-      },
-    ],
-  },
-  {
-    title: "Anywhere",
-    bindings: [
-      {
-        keys: "esc",
-        description: "stop a run (queued messages return to the composer), or close what is open",
-      },
-      { keys: "ctrl+c twice", description: "exit mu" },
-      { keys: "shift+tab", description: "cycle permission modes" },
-      {
-        keys: "↓ on an empty composer",
-        description: "the running subagents and shells (clicking `N running` does too)",
-      },
-      { keys: "ctrl+b", description: "switch between the main and side conversations" },
-    ],
-  },
+  composer,
+  tasks,
+  { title: "Anywhere", bindings: sharedGlobal },
   {
     title: "/diff",
     bindings: [
@@ -175,6 +192,11 @@ export const FULLSCREEN_KEYBINDING_GROUPS: KeybindingGroup[] = [
       },
       { keys: "ctrl+f", description: "filter files by path; ↑↓ choose, enter apply, esc clear" },
       { keys: "←→", description: "the previous · next file" },
+      {
+        keys: "↑↓ · pgup · pgdn",
+        description: "move by line or page; home · end jump to the start · end",
+      },
+      { keys: "esc", description: "discard the draft, clear the selection or close the diff" },
       { keys: "space", description: "select the file's whole diff (clicking its name does too)" },
       { keys: "shift+↑↓ · drag", description: "select lines; ctrl+c copies them" },
       { keys: "ctrl+l", description: "before and after side by side, on a wide terminal" },
@@ -184,10 +206,13 @@ export const FULLSCREEN_KEYBINDING_GROUPS: KeybindingGroup[] = [
   {
     title: "Menus and windows",
     bindings: [
-      { keys: "↑↓ · click", description: "select · choose" },
-      { keys: "enter · tab", description: "choose · complete a command to add arguments" },
-      { keys: "←→", description: "the thinking level, in /model" },
-      { keys: "esc · click outside", description: "close" },
+      ...menuKeys,
+      {
+        keys: "ctrl+f",
+        description: "search a subagent or shell window (/ also works in a shell)",
+      },
+      { keys: "←→", description: "change the thinking level in /model or /subagents" },
+      { keys: "click · click outside", description: "choose · close" },
       {
         keys: "click an approval option",
         description: "answer with it; deny takes a second click, so a reason can be typed",
