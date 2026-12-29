@@ -27,6 +27,7 @@ const FORM = `<!doctype html><title>Form</title><h1>Apply</h1>
 <label>City <input id="city"></label>
 <label>Notes <input id="notes" oninput="fetch('/save',{method:'POST'})"></label>
 <span role="progressbar" aria-label="Loading" style="display:block;width:34px;height:34px;opacity:0"></span>
+<button type="button" onclick="this.textContent='Sent'">Send</button>
 </form>
 <script>
 const combo=document.getElementById("combo"),list=document.getElementById("list");
@@ -97,6 +98,15 @@ describeWithBrowser("a host fills fields in the agent's tab", () => {
     expect(ok).toEqual({ ref: name.ref as string, ok: true });
     expect(bad?.problem).toContain("Yes, I have one");
     expect((await find("textbox", "Full name")).value).toBe("Ada Lovelace");
+  });
+
+  test("reading choices leaves buttons alone and reads a native select without choosing", async () => {
+    const send = await find("button", "Send");
+    expect(await choices(profile, send.ref as string)).toEqual([]);
+    expect((await find("button", "Send")).ref).toBe(send.ref);
+    const native = await find("combobox", "Disability");
+    expect(await choices(profile, native.ref as string)).toEqual(native.options);
+    expect((await find("combobox", "Disability")).value).toBe(native.value);
   });
 
   test("the host fills radios and dropdowns and reads back what they hold", async () => {

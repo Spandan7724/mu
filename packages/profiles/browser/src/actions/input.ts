@@ -24,6 +24,7 @@ interface FieldInfo {
   disabled: boolean;
   readOnly: boolean;
   combobox: boolean;
+  listPopup: boolean;
   checkable: boolean;
   checked?: boolean;
   multiple?: boolean;
@@ -45,6 +46,7 @@ const FIELD_INFO = `function () {
     disabled: !!this.disabled || this.getAttribute("aria-disabled") === "true",
     readOnly: !!this.readOnly || this.getAttribute("aria-readonly") === "true",
     combobox: role === "combobox" || this.hasAttribute("aria-autocomplete") || (tag === "input" && this.hasAttribute("list")),
+    listPopup: this.getAttribute("aria-haspopup") === "listbox",
     checkable: checkable,
     checked: type === "checkbox" || type === "radio" ? this.checked : ariaChecked === null ? undefined : ariaChecked === "true",
     multiple: tag === "select" ? this.multiple : undefined
@@ -986,6 +988,16 @@ const IS_OPEN = `function () {
 export async function readChoices(ctx: ActionContext, ref: string): Promise<string[]> {
   const { tab, signal } = ctx;
   const target = await resolveRef(tab, ref, signal);
+  const info = await fieldInfo(target, signal);
+  if (info.tag === "select")
+    return call<string[]>(
+      target,
+      "function () { return Array.from(this.options, o => o.label || o.text); }",
+      [],
+      signal,
+    );
+  if (!(info.role === "combobox" || info.listPopup || (info.combobox && info.editable !== "none")))
+    return [];
   const before = shown(await capturePage(tab, { scope: "full", signal }));
   const opened = await clickRef(ctx, ref);
   if (opened.ok === false) return [];
