@@ -1,0 +1,133 @@
+// The hidden screen: an ordinary Chrome window nobody sees, looked at and used through the host.
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { statSync } from "node:fs";
+import { join } from "node:path";
+import { act, browserProfile, picture, toPopup } from "../index.ts";
+import { tempUserDataDir, testBrowserPath } from "../testing/chrome.ts";
+import { until } from "../testing/wait.ts";
+import { hiddenScreenAvailable } from "./screen.ts";
+
+setDefaultTimeout(30_000);
+
+const FRAME = `<body style="margin:0"><input id="f" style="position:absolute;left:0;top:0;width:200px;height:40px"></body>
+<script>document.getElementById("f").oninput=(e)=>parent.postMessage(e.target.value,"*")</script>`;
+const page = (
+  other: string,
+) => `<!doctype html><title>Check</title><body style="margin:0;height:3000px">
+<input id="a" style="position:absolute;left:20px;top:20px;width:200px;height:40px">
+<div id="box" style="position:absolute;left:20px;top:100px;width:100px;height:50px;background:gold"></div>
+<a href="/popup" target="_blank" style="position:absolute;left:20px;top:200px;width:100px;height:30px">open</a>
+<iframe src="${other}/frame" style="position:absolute;left:300px;top:20px;width:300px;height:100px;border:0"></iframe>
+<script>const seen=[];const box=document.getElementById("box");
+for(const t of ["mousedown","mousemove","mouseup","click","dblclick"])box.addEventListener(t,(e)=>seen.push(t+(e.isTrusted?"":"!")+(e.buttons)));
+onmessage=(e)=>{window.framed=e.data}</script>`;
+
+const run = testBrowserPath && hiddenScreenAvailable() ? describe : describe.skip;
+run("a browser on a hidden screen", () => {
+  let server: ReturnType<typeof Bun.serve>;
+  let profile: Awaited<ReturnType<typeof browserProfile>>;
+  const home = tempUserDataDir();
+  const open = (more: object = {}) =>
+    browserProfile({ home, hidden: true, executable: testBrowserPath, ...more });
+  const read = async (expression: string) => {
+    const tab = await profile.browser.activeTab();
+    const { result } = await tab.session.send("Runtime.evaluate", {
+      expression,
+      returnByValue: true,
+    });
+    return result.value;
+  };
+  beforeAll(async () => {
+    server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (request) => {
+        const { pathname, port } = new URL(request.url);
+        const body =
+          pathname === "/frame"
+            ? FRAME
+            : pathname === "/popup"
+              ? "<title>Popup</title><body style='background:teal'>popup"
+              : page(`http://localhost:${port}`);
+        return new Response(body, { headers: { "content-type": "text/html" } });
+      },
+    });
+    profile = await open();
+    await profile.browser.openTab(`http://127.0.0.1:${server.port}/`);
+    await until(
+      async () => (await read("document.readyState + document.title")) === "completeCheck",
+    );
+  });
+  afterAll(async () => {
+    await profile.browser.shutdown({ close: true });
+    server.stop(true);
+  });
+
+  test("it is an ordinary window with focus and graphics, and only this user can look at it", async () => {
+    expect(profile.browser.status()).toMatchObject({ headless: false, hidden: true });
+    expect(await read("navigator.userAgent")).not.toContain("Headless");
+    expect(await read("document.hasFocus() && document.visibilityState")).toBe("visible");
+    expect(await read("!!document.createElement('canvas').getContext('webgl')")).toBe(true);
+    const auth = join(profile.config.userDataDir, "mu-screen-auth");
+    expect(statSync(auth).mode & 0o777).toBe(0o600);
+  });
+
+  test("the user sees the page and uses it: mouse, drag, wheel, text and keys", async () => {
+    const shown = await picture(profile);
+    expect(shown?.jpeg.slice(0, 2)).toEqual(new Uint8Array([0xff, 0xd8]));
+    expect(shown?.width).toBeGreaterThan(1000);
+    expect(shown?.title).toBe("Check");
+    const press = async (x: number, y: number) => {
+      await act(profile, { kind: "down", x, y });
+      await act(profile, { kind: "up", x, y });
+    };
+    await press(50, 40);
+    await act(profile, { kind: "text", text: "48 21" });
+    await act(profile, { kind: "key", key: "Backspace" });
+    expect(await read("document.getElementById('a').value")).toBe("48 2");
+    await act(profile, { kind: "down", x: 30, y: 110 });
+    await act(profile, { kind: "move", x: 60, y: 120, held: true });
+    await act(profile, { kind: "up", x: 60, y: 120 });
+    expect(await read("seen.join()")).toBe("mousedown1,mousemove1,mouseup0,click0");
+    await act(profile, { kind: "wheel", x: 400, y: 400, dx: 0, dy: 300 });
+    await until(async () => (await read("scrollY")) > 200);
+    await act(profile, { kind: "wheel", x: 400, y: 400, dx: 0, dy: -2000 });
+    await until(async () => (await read("scrollY")) === 0);
+  });
+
+  test("another site's frame on the page, as captchas use, takes clicks and typing", async () => {
+    await act(profile, { kind: "down", x: 350, y: 40 });
+    await act(profile, { kind: "up", x: 350, y: 40 });
+    await act(profile, { kind: "text", text: "inside" });
+    await until(async () => (await read("window.framed")) === "inside");
+  });
+
+  test("a pop-up is shown while it is open, then the page again", async () => {
+    const since = Date.now();
+    await act(profile, { kind: "down", x: 40, y: 210 });
+    await act(profile, { kind: "up", x: 40, y: 210 });
+    await until(async () => {
+      await toPopup(profile, since);
+      return (await picture(profile))?.title === "Popup";
+    });
+    const popup = profile.browser.status().activeTab;
+    await profile.browser.closeTab(popup?.tabId ?? "");
+    await profile.browser.activeTab();
+    expect((await picture(profile))?.title).toBe("Check");
+  });
+
+  test("the screen ends with its browser", async () => {
+    const other = await browserProfile({
+      home: tempUserDataDir(),
+      hidden: true,
+      executable: testBrowserPath,
+    });
+    await other.browser.openTab("about:blank");
+    // Its Xvfb is the one started with this profile's own key.
+    const screens = () =>
+      Bun.spawnSync(["pgrep", "-f", `Xvfb.*${other.config.userDataDir}`]).stdout.toString();
+    expect(screens()).not.toBe("");
+    await other.browser.shutdown({ close: true });
+    await until(() => screens() === "");
+  });
+});

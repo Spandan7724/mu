@@ -132,6 +132,7 @@ export async function waitForUnlock(
 export interface ManagedConnectOptions {
   userDataDir: string;
   headless: boolean;
+  hidden?: boolean | undefined;
   viewport: Size;
   executable?: string | undefined;
   channel?: string | undefined;
@@ -155,13 +156,22 @@ export async function connectManaged(options: ManagedConnectOptions): Promise<Co
       signal: options.signal,
     });
     const wanted = options.args ?? [];
-    const sameFlags =
-      wanted.length === 0 || launchedArgs(options.userDataDir) === JSON.stringify(wanted);
-    if ((options.headless || !userAgent.includes("Headless")) && sameFlags) {
-      return { connection, endpoint: { wsUrl: existing, launched: false } };
+    const before = launchedWith(options.userDataDir);
+    const sameFlags = wanted.length === 0 || JSON.stringify(before.args) === JSON.stringify(wanted);
+    const seen = !userAgent.includes("Headless") && !before.hidden;
+    const suits = options.headless || seen || (options.hidden === true && before.hidden);
+    if (suits && sameFlags) {
+      return {
+        connection,
+        endpoint: {
+          wsUrl: existing,
+          launched: false,
+          ...(before.hidden ? { hidden: true } : {}),
+        },
+      };
     }
-    // A headless run left this profile's browser running and a visible window was asked
-    // for, or it runs without the flags (a proxy) this session asks for.
+    // A run nobody could see left this profile's browser running and a visible window was
+    // asked for, or it runs without the flags (a proxy) this session asks for.
     await connection.send("Browser.close", undefined, { timeoutMs: 2_000 }).catch(() => {});
     await Promise.race([connection.closed, Bun.sleep(3_000)]);
     await connection.close();
@@ -184,6 +194,7 @@ export async function connectManaged(options: ManagedConnectOptions): Promise<Co
     path: browser.path,
     userDataDir: options.userDataDir,
     headless: options.headless,
+    hidden: options.hidden,
     viewport: options.viewport,
     args: options.args,
     url: options.url,
@@ -191,22 +202,31 @@ export async function connectManaged(options: ManagedConnectOptions): Promise<Co
   });
   const connection = await connectCdp(endpoint.wsUrl, { signal: options.signal });
   try {
-    writeFileSync(join(options.userDataDir, LAUNCH_ARGS), JSON.stringify(options.args ?? []), {
+    const launched: Launched = { args: options.args ?? [], hidden: endpoint.hidden ?? false };
+    writeFileSync(join(options.userDataDir, LAUNCH_ARGS), JSON.stringify(launched), {
       mode: 0o600,
     });
   } catch {}
   return { connection, endpoint, browser };
 }
 
-// The extra flags the profile's running browser was started with; the browser itself
-// only reports them under --enable-automation, which mu never sets.
+// The extra flags the profile's running browser was started with, and whether its window is
+// on a hidden screen; the browser itself only reports flags under --enable-automation,
+// which mu never sets.
 const LAUNCH_ARGS = "mu-launch-args.json";
 
-function launchedArgs(userDataDir: string): string {
+interface Launched {
+  args: string[];
+  hidden: boolean;
+}
+
+function launchedWith(userDataDir: string): Launched {
   try {
-    return readFileSync(join(userDataDir, LAUNCH_ARGS), "utf8");
+    const saved = JSON.parse(readFileSync(join(userDataDir, LAUNCH_ARGS), "utf8"));
+    // Earlier versions wrote the flags alone.
+    return Array.isArray(saved) ? { args: saved, hidden: false } : saved;
   } catch {
-    return "[]";
+    return { args: [], hidden: false };
   }
 }
 

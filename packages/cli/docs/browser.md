@@ -92,7 +92,8 @@ Put a `browser` object in `~/.mu/config.json` to change the defaults. Command-li
 | `args` | Extra command-line flags for a browser Mu launches, such as `["--proxy-server=host:port"]`. |
 | `background` | Open and control tabs without selecting them in Chrome. Defaults to `true` for a visible browser and `false` for a headless browser. |
 | `headless` | `true` to run without a window. |
-| `keepOpen` | Keep the browser open after Mu exits. Defaults to `true` for a visible window and `false` for a headless one. |
+| `hidden` | Run the ordinary browser on a private virtual screen, so no window appears. For applications that embed Mu and show the page themselves. Needs Linux with Xvfb; elsewhere the window is visible. Defaults to `false`. |
+| `keepOpen` | Keep the browser open after Mu exits. Defaults to `true` for a visible window and `false` for a headless or hidden one. |
 | `vision` | `"auto"`, `"on"` or `"off"`. Whether the agent sends screenshots to the model. `"auto"` sends them only to models that accept images. |
 | `viewport` | Page size. Defaults to `{ "width": 1280, "height": 800 }`. |
 | `downloadsDir` | Where downloads go. Defaults to `~/.mu/browser/downloads`. |

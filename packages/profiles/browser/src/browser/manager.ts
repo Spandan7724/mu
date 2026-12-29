@@ -27,6 +27,7 @@ export interface BrowserManagerOptions {
   executable?: string | undefined;
   channel?: string | undefined;
   headless: boolean;
+  hidden?: boolean | undefined;
   background?: boolean | undefined;
   maxLanes?: number | undefined;
   viewport: Size;
@@ -51,6 +52,8 @@ export interface BrowserStatus {
   version?: string;
   executable?: string;
   headless: boolean;
+  // Its window is on a private virtual screen: there, but nobody sees it.
+  hidden: boolean;
   background: boolean;
   maxLanes: number | undefined;
   runningLanes: number;
@@ -126,7 +129,7 @@ export class BrowserManager {
   // The sub-task this lane runs, shown in approvals; undefined for the main agent.
   readonly label: string | undefined;
   private emulated: Tab | undefined;
-  // Undefined until the user chooses: on for a visible browser, off for a headless one.
+  // Undefined until the user chooses: on for a visible browser, off for one nobody sees.
   private backgroundChoice: boolean | undefined;
 
   // Whether this lane works in tabs Chrome does not show, or in the shown tab with a
@@ -134,8 +137,14 @@ export class BrowserManager {
   get background(): boolean {
     return (
       this.backgroundChoice ??
-      (this.shared.product ? this.shared.headedBrowser : !this.options.headless)
+      (this.shared.product
+        ? this.shared.headedBrowser && !this.hidden
+        : !this.options.headless && !this.options.hidden)
     );
+  }
+
+  private get hidden(): boolean {
+    return this.shared.connected?.endpoint.hidden ?? false;
   }
 
   // Applies from the main agent's next action. Running sub-tasks keep the mode they
@@ -244,6 +253,7 @@ export class BrowserManager {
         connected = await connectManaged({
           userDataDir: this.options.userDataDir,
           headless: this.options.headless,
+          hidden: this.options.hidden,
           viewport: this.options.viewport,
           executable: this.options.executable,
           channel: this.options.channel,
@@ -591,7 +601,8 @@ export class BrowserManager {
       .then(async (tab) => {
         // Only one window has focus, and a sub-task's window rarely does; pages
         // that check focus (blur validation, focus-gated widgets) must still work.
-        if (!this.background && page.owner !== MAIN)
+        // A hidden screen has no window manager to give focus at all.
+        if (!this.background && (page.owner !== MAIN || this.hidden))
           await tab.session
             .send(
               "Emulation.setFocusEmulationEnabled",
@@ -855,6 +866,7 @@ export class BrowserManager {
       ...(endpoint?.pid ? { pid: endpoint.pid } : {}),
       ...(this.shared.product ?? {}),
       headless: this.options.headless,
+      hidden: this.hidden,
       background: this.background,
       maxLanes: this.maxLanes,
       runningLanes: [...this.shared.lanes].filter((lane) => lane.laneId !== MAIN).length,

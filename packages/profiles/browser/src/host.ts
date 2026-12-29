@@ -1,6 +1,7 @@
 import type { ActionContext } from "./actions/click.ts";
 import { uploadFiles } from "./actions/files.ts";
 import { closeList, type FormField, fillForm, readChoices } from "./actions/input.ts";
+import { parseKeys, pressCombo } from "./actions/keyboard.ts";
 import { Stopwatch } from "./actions/types.ts";
 import { Handoffs, pageBlocker } from "./agent/handoff.ts";
 import type { BrowserManager } from "./browser/manager.ts";
@@ -111,7 +112,7 @@ export async function closeLists(host: HostContext): Promise<void> {
   for (const ref of open((await capture(host)).root)) await closeList(ctx, ref);
 }
 
-// Brings the window to the user and resolves once what they were asked to do is done: the
+// Brings the window to the user (on a hidden screen the host shows it: picture and act below) and resolves once what they were asked to do is done: the
 // check is passed, the pop-up is gone or the page moved on. Undefined without a window.
 export async function handToUser(
   host: HostContext,
@@ -158,4 +159,87 @@ export async function screenshot(host: HostContext): Promise<Uint8Array> {
   const { tab, signal } = await actionContext(host);
   const shot = await captureScreenshot(tab, { signal, fullPage: true });
   return new Uint8Array(Buffer.from(shot.data, "base64"));
+}
+
+// The part of the page the tab shows, small enough to send often. Unlike the calls above, it
+// may be taken while the agent acts: it only looks. Undefined when there is nothing to show.
+export interface Picture {
+  jpeg: Uint8Array;
+  // CSS pixels it covers: the space `act` takes its points in.
+  width: number;
+  height: number;
+  url: string;
+  title: string;
+}
+
+export async function picture(host: HostContext, quality = 60): Promise<Picture | undefined> {
+  const tab = host.browser.currentTab();
+  // A page under a dialog never answers.
+  if (!tab || tab.detached || tab.dialog) return undefined;
+  const signal = host.browser.actionSignal(host.signal);
+  // Chrome's own record of a tab's title runs behind the page.
+  const [shot, title] = await Promise.all([
+    captureScreenshot(tab, { signal, quality }).catch(() => undefined),
+    tab.session
+      .send(
+        "Runtime.evaluate",
+        { expression: "document.title", returnByValue: true },
+        { signal, timeoutMs: 3_000 },
+      )
+      .then(({ result }) => String(result.value ?? ""))
+      .catch(() => tab.title),
+  ]);
+  if (!shot) return undefined;
+  return {
+    jpeg: new Uint8Array(Buffer.from(shot.data, "base64")),
+    width: shot.cssWidth,
+    height: shot.cssHeight,
+    url: tab.url,
+    title,
+  };
+}
+
+// A pop-up the page opened since then, such as a sign-in window, becomes the tab that is shown.
+export async function toPopup(host: HostContext, since: number): Promise<void> {
+  const tab = await host.browser.activeTab(host.browser.actionSignal(host.signal));
+  const popup = host.browser.openedSince(since, [tab.targetId]).at(-1);
+  if (popup && !popup.active) await host.browser.switchTab(popup.tabId, host.signal);
+}
+
+// One thing the user did to a picture of the page: the mouse, the wheel, text or a key.
+export type UserAct =
+  | { kind: "move" | "down" | "up"; x: number; y: number; held?: boolean; clicks?: number }
+  | { kind: "wheel"; x: number; y: number; dx: number; dy: number }
+  | { kind: "text"; text: string }
+  | { kind: "key"; key: string };
+
+const MOUSE = { move: "mouseMoved", down: "mousePressed", up: "mouseReleased" } as const;
+
+// For the time the page is handed to the user; the agent waits.
+export async function act(host: HostContext, one: UserAct): Promise<void> {
+  const { tab, signal } = await actionContext(host);
+  const options = { signal, timeoutMs: 5_000 };
+  if (one.kind === "text") await tab.session.send("Input.insertText", { text: one.text }, options);
+  else if (one.kind === "key") await pressCombo(tab.session, parseKeys(one.key), signal);
+  else if (one.kind === "wheel")
+    await tab.session.send(
+      "Input.dispatchMouseEvent",
+      { type: "mouseWheel", x: one.x, y: one.y, deltaX: one.dx, deltaY: one.dy },
+      options,
+    );
+  else {
+    const held = one.kind === "down" || (one.kind === "move" && one.held === true);
+    await tab.session.send(
+      "Input.dispatchMouseEvent",
+      {
+        type: MOUSE[one.kind],
+        x: one.x,
+        y: one.y,
+        button: held || one.kind === "up" ? "left" : "none",
+        buttons: held ? 1 : 0,
+        clickCount: one.kind === "move" ? 0 : (one.clicks ?? 1),
+      },
+      options,
+    );
+  }
 }

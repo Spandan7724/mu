@@ -49,8 +49,11 @@ export function browserCommands(
             : "Background tabs off: Chrome shows the tab the agent works in, and each sub-task opens its own window.",
           "Sub-tasks already running are not affected.",
         ];
-        if (browser.status().headless)
-          lines.push("The browser is running headless, so there is no window to see either way.");
+        const { headless, hidden } = browser.status();
+        if (headless || hidden)
+          lines.push(
+            `The browser is running ${headless ? "headless" : "on a hidden screen"}, so there is no window to see either way.`,
+          );
         try {
           await saveBackground(background);
         } catch (error) {
@@ -96,12 +99,13 @@ export function browserCommands(
         await browser.connection
           ?.send("Target.activateTarget", { targetId: tab.targetId }, { timeoutMs: 3_000 })
           .catch(() => {});
-        const headless = browser.status().headless;
+        const { headless, hidden } = browser.status();
         return {
           handled: true,
-          message: headless
-            ? "The browser is running headless, so there is no window to sign in with. Restart without --headless (or run `mu browser login`) to sign in."
-            : `Switched the browser window to ${tab.tabId}${target ? ` (${target})` : ""}. Sign in there, then tell me to continue.`,
+          message:
+            headless || hidden
+              ? `The browser is running ${headless ? "headless" : "on a hidden screen"}, so there is no window to sign in with. Restart ${headless ? "without --headless" : "with browser.hidden off"} (or run \`mu browser login\`) to sign in.`
+              : `Switched the browser window to ${tab.tabId}${target ? ` (${target})` : ""}. Sign in there, then tell me to continue.`,
         };
       },
     },

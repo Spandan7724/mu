@@ -167,6 +167,7 @@ export async function browserProfile(options: BrowserProfileOptions = {}): Promi
     executable: config.executable,
     channel: config.channel,
     headless: config.headless,
+    hidden: config.hidden,
     background: config.background,
     maxLanes: config.maxLanes,
     args: config.args,
@@ -372,6 +373,7 @@ export {
   profileInUseMessage,
 } from "./browser/lease.ts";
 export {
+  act,
   capture,
   choices,
   closeLists,
@@ -379,7 +381,11 @@ export {
   type HostFill,
   handToUser,
   hostFill,
+  type Picture,
+  picture,
   screenshot,
+  toPopup,
+  type UserAct,
   uploadFile,
 } from "./host.ts";
 export { captchaFrame } from "./page/captcha.ts";

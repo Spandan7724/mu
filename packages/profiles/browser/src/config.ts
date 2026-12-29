@@ -13,6 +13,9 @@ export interface BrowserProfileOptions {
   executable?: string | undefined;
   channel?: "chrome" | "chromium" | "brave" | "edge" | undefined;
   headless?: boolean | undefined;
+  // An ordinary window on a private virtual screen (Linux with Xvfb; a visible window
+  // elsewhere). Whoever embeds mu shows it to the user when they are needed (host.ts).
+  hidden?: boolean | undefined;
   background?: boolean | undefined;
   // Optional cap on parallel sub-task browser lanes; unset means no limit.
   maxLanes?: number | undefined;
@@ -41,6 +44,7 @@ export interface ResolvedBrowserOptions {
   executable?: string;
   channel?: "chrome" | "chromium" | "brave" | "edge";
   headless: boolean;
+  hidden: boolean;
   background?: boolean | undefined;
   maxLanes?: number | undefined;
   args: string[];
@@ -68,6 +72,7 @@ export const browserConfigSchema = z
     executable: z.string().min(1).optional(),
     channel: z.enum(["chrome", "chromium", "brave", "edge"]).optional(),
     headless: z.boolean().optional(),
+    hidden: z.boolean().optional(),
     background: z.boolean().optional(),
     maxLanes: z.number().int().min(1).optional(),
     args: z.array(z.string().min(1)).optional(),
@@ -168,13 +173,14 @@ export function resolveBrowserOptions(
     ...(merged.executable ? { executable: merged.executable } : {}),
     ...(merged.channel ? { channel: merged.channel } : {}),
     headless,
+    hidden: merged.hidden ?? false,
     background: merged.background,
     maxLanes: validateMaxLanes(merged.maxLanes),
     args: merged.args ?? [],
     vision: merged.vision ?? "auto",
     viewport: merged.viewport ?? { width: 1280, height: 800 },
-    // A headless browser is invisible, so leaving it running after mu exits only leaks it.
-    keepOpen: merged.keepOpen ?? !headless,
+    // An invisible browser left running after mu exits only leaks.
+    keepOpen: merged.keepOpen ?? !(headless || merged.hidden),
     downloadsDir: resolve(merged.downloadsDir ?? join(home, ".mu", "browser", "downloads")),
     allowedHosts: merged.allowedHosts ?? [],
     blockedHosts: merged.blockedHosts ?? [],

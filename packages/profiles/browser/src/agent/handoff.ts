@@ -284,12 +284,13 @@ export function handoffTool(browser: BrowserManager, handoffs: Handoffs) {
     changesState: false,
     permissionScope: () => "browser:observe",
     execute: async ({ reason, ref }, { signal }) => {
-      if (browser.status().headless) {
+      const { headless, hidden } = browser.status();
+      if (headless || hidden) {
         return {
           content: [
             {
               type: "text",
-              text: `The browser is running headless, so there is no window to hand to the user. Ask them to rerun without --headless so they can ${reason}. If they only need to sign in, they can use \`mu browser login\` first.`,
+              text: `The browser is running ${headless ? "headless" : "on a hidden screen"}, so there is no window to hand to the user. Ask them to rerun ${headless ? "without --headless" : "with browser.hidden off"} so they can ${reason}. If they only need to sign in, they can use \`mu browser login\` first.`,
             },
           ],
           isError: true,

@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, rmSync, watch } from "node:fs";
 import { join } from "node:path";
 import { CdpError } from "../cdp/connection.ts";
+import { hiddenScreen } from "./screen.ts";
 
 export interface Size {
   width: number;
@@ -12,12 +13,16 @@ export interface BrowserEndpoint {
   wsUrl: string;
   launched: boolean;
   pid?: number;
+  // Its window is on a private virtual screen.
+  hidden?: boolean;
 }
 
 export interface LaunchOptions {
   path: string;
   userDataDir: string;
   headless: boolean;
+  // On a private virtual screen; an ordinary window where there is none (needs Linux and Xvfb).
+  hidden?: boolean | undefined;
   viewport: Size;
   args?: string[] | undefined;
   url?: string | undefined;
@@ -98,10 +103,14 @@ export async function launchBrowser(options: LaunchOptions): Promise<BrowserEndp
   ensureProfileDir(options.userDataDir);
   rmSync(join(options.userDataDir, "DevToolsActivePort"), { force: true });
   const log = openSync(join(options.userDataDir, LAUNCH_LOG), "w", 0o600);
+  const screen =
+    options.hidden && !options.headless
+      ? await hiddenScreen(options.userDataDir, options.viewport)
+      : undefined;
   const child = spawn(
     options.path,
-    [...managedArgs(options), ...(options.url ? [options.url] : [])],
-    { detached: true, stdio: ["ignore", log, log] },
+    [...managedArgs(options), ...(screen?.args ?? []), ...(options.url ? [options.url] : [])],
+    { detached: true, stdio: ["ignore", log, log], ...(screen ? { env: screen.env } : {}) },
   );
   closeSync(log);
   child.unref();
@@ -119,11 +128,13 @@ export async function launchBrowser(options: LaunchOptions): Promise<BrowserEndp
       child.off("error", onError);
       if (error) {
         if (child.exitCode === null) killBrowserProcess(child.pid);
+        screen?.stop();
         reject(error);
       } else {
         resolve({
           wsUrl: wsUrl as string,
           launched: true,
+          ...(screen ? { hidden: true } : {}),
           ...(child.pid ? { pid: child.pid } : {}),
         });
       }
