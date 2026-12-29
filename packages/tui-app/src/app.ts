@@ -1009,15 +1009,6 @@ export class App {
     this.eventView = previous;
   }
 
-  get canAdjustThinking(): boolean {
-    return (
-      this.mode === "composing" &&
-      !this.itemWindow &&
-      !!this.options.callbacks.onThinkingChange &&
-      this.thinkingLevels.length > 1
-    );
-  }
-
   get thinking(): string {
     return this.thinkingLevel;
   }
@@ -5317,11 +5308,14 @@ export class App {
       !key.ctrl &&
       !key.alt &&
       (key.name === "up" || key.name === "down") &&
-      this.canAdjustThinking
+      this.mode === "composing" &&
+      this.editor.text === "" &&
+      this.thinkingLevels.length > 1 &&
+      this.options.callbacks.onThinkingChange
     ) {
       const index = this.thinkingLevels.indexOf(this.thinkingLevel);
       const next = this.thinkingLevels[index + (key.name === "up" ? 1 : -1)];
-      if (next) this.options.callbacks.onThinkingChange?.(next);
+      if (next) this.options.callbacks.onThinkingChange(next);
       return;
     }
 

@@ -1869,6 +1869,9 @@ describe("input handling", () => {
       const down = "\u001b[1;2B";
       feed(app, up + up + down + down + down);
       expect(changes).toEqual(["max", "high", "low"]);
+      feed(app, "draft" + up + down);
+      expect(changes).toHaveLength(3);
+      app.editor.setText("");
       app.setThinking("off", ["off"]);
       feed(app, up + down);
       expect(changes).toHaveLength(3);

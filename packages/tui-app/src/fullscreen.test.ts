@@ -837,10 +837,9 @@ describe("fullscreen surface", () => {
     expect(app.editor.text).toBe("alpha z");
   });
 
-  test("shift+up and down adjust reasoning without moving the draft cursor", () => {
-    const { app, show, type, send } = setup();
+  test("shift+up and down adjust reasoning only in an empty composer", () => {
+    const { app, show, send } = setup();
     app.setThinking("low", ["low", "high"]);
-    type("draft");
     show();
     const shift = (name: string) =>
       send({ type: "key", key: { name, ctrl: false, alt: false, shift: true } });
@@ -848,9 +847,15 @@ describe("fullscreen surface", () => {
     expect(app.thinking).toBe("high");
     shift("down");
     expect(app.thinking).toBe("low");
-    expect(app.editor.text).toBe("draft");
-    expect(app.editor.offset).toBe(5);
-    expect(app.editor.selection).toBeUndefined();
+
+    app.editor.setText("one\ntwo");
+    show();
+    shift("up");
+    expect(app.editor.selectedText).toBe("\ntwo");
+    expect(app.thinking).toBe("low");
+    app.editor.setOffset(0);
+    shift("down");
+    expect(app.editor.selectedText).toBe("one\n");
   });
 
   test("double and triple clicks and shift+arrows select in the draft; one selection at a time", () => {
