@@ -106,7 +106,11 @@ describeWithBrowser("a host fills fields in the agent's tab", () => {
     expect(await choices(profile, send.ref as string)).toEqual([]);
     expect((await find("button", "Send")).ref).toBe(send.ref);
     const native = await find("combobox", "Disability");
-    expect(await choices(profile, native.ref as string)).toEqual(native.options);
+    expect(await choices(profile, native.ref as string)).toEqual([
+      "Select",
+      "Yes, I have one",
+      "No, I do not",
+    ]);
     expect((await find("combobox", "Disability")).value).toBe(native.value);
   });
 
