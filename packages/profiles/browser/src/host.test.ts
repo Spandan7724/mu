@@ -26,6 +26,7 @@ const FORM = `<!doctype html><title>Form</title><h1>Apply</h1>
 <div><label for="dis">Disability status</label><select id="dis"><option>Select</option><option>Yes, I have one</option><option>No, I do not</option></select></div>
 <div id="box"><span id="cl">Community</span><div role="combobox" tabindex="0" aria-labelledby="cl" aria-expanded="false" id="combo">Choose</div><ul role="listbox" id="list" hidden><li role="option">Alpha group</li><li role="option">Beta group</li></ul></div>
 <label>City <input id="city"></label>
+<input id="course" placeholder="B.Tech">
 <label>Notes <input id="notes" oninput="fetch('/save',{method:'POST'})"></label>
 <span role="progressbar" aria-label="Loading" style="display:block;width:34px;height:34px;opacity:0"></span>
 <button type="button" onclick="this.textContent='Sent'">Send</button>
@@ -189,6 +190,16 @@ describeWithBrowser("a host fills fields in the agent's tab", () => {
     );
     expect(embedded).toContain("is gone");
     await run("navigate", { url: server.url.href });
+  });
+
+  test("a field that holds the same words as its example text is read as filled", async () => {
+    const course = await find("textbox", "B.Tech");
+    expect(course.value).toBeUndefined();
+    await hostFill(profile, [{ ref: course.ref as string, value: "B.Tech" }]);
+    expect((await find("textbox", "B.Tech")).value).toBe("B.Tech");
+    expect((await run("snapshot", { scope: "full" })).text).toMatch(
+      /textbox "B\.Tech" \[ref=\w+\][^\n]*: B\.Tech/,
+    );
   });
 
   // Forms that save as you type often keep their spinner on the page, faded out.

@@ -86,6 +86,15 @@ describe("Agent", () => {
     expect(providers).toEqual(["fake"]);
   });
 
+  test("an abort ends a run whose credentials never arrive", async () => {
+    const agent = new Agent({
+      model: "openai/gpt-5.2",
+      getCredentials: () => new Promise(() => {}),
+    });
+    setTimeout(() => agent.abort(), 20);
+    expect((await agent.run("go")).reason).toBe("aborted");
+  }, 5000);
+
   test("passes the stable session id to every provider request", async () => {
     const provider = new FakeProvider([{ content: [{ type: "text", text: "ok" }] }]);
     const agent = agentWith(provider, { sessionId: "session-for-provider" });

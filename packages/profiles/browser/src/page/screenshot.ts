@@ -32,15 +32,30 @@ export function screenshotHeader(shot: Screenshot): string {
   return `screenshot: ${size}${scale}${origin}`;
 }
 
-export async function captureScreenshot(
-  tab: Tab,
-  options: {
-    signal?: AbortSignal | undefined;
-    box?: { x: number; y: number; w: number; h: number } | undefined;
-    fullPage?: boolean | undefined;
-    quality?: number | undefined;
-  } = {},
-): Promise<Screenshot> {
+interface ScreenshotOptions {
+  signal?: AbortSignal | undefined;
+  box?: { x: number; y: number; w: number; h: number } | undefined;
+  fullPage?: boolean | undefined;
+  quality?: number | undefined;
+}
+
+// Chrome resizes the page for a full-page shot; another shot meanwhile leaves the first one
+// repeating the viewport. One at a time per tab.
+const taking = new WeakMap<Tab, Promise<unknown>>();
+
+export function captureScreenshot(tab: Tab, options: ScreenshotOptions = {}): Promise<Screenshot> {
+  const shot = (taking.get(tab) ?? Promise.resolve()).then(() => {
+    options.signal?.throwIfAborted();
+    return takeScreenshot(tab, options);
+  });
+  taking.set(
+    tab,
+    shot.catch(() => {}),
+  );
+  return shot;
+}
+
+async function takeScreenshot(tab: Tab, options: ScreenshotOptions): Promise<Screenshot> {
   const send = { signal: options.signal, timeoutMs: 10_000 };
   const [metrics, ratio] = await Promise.all([
     tab.session.send("Page.getLayoutMetrics", undefined, send),

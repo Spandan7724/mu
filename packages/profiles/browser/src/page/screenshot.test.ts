@@ -92,6 +92,40 @@ describeWithBrowser("screenshots in real headless Chrome", () => {
     );
   });
 
+  test("shots of one tab are taken one at a time, and one that fails doesn't stop the next", async () => {
+    const tab = await vision.browser.activeTab();
+    const { session } = tab;
+    const send = session.send.bind(session);
+    let open = 0;
+    let most = 0;
+    session.send = (async (method: string, ...rest: unknown[]) => {
+      if (method !== "Page.captureScreenshot") return send(method as never, ...(rest as []));
+      most = Math.max(most, ++open);
+      try {
+        return await send(method as never, ...(rest as []));
+      } finally {
+        open--;
+      }
+    }) as never;
+    try {
+      const shots = await Promise.allSettled([
+        captureScreenshot(tab, { fullPage: true }),
+        captureScreenshot(tab, { signal: AbortSignal.abort() }),
+        captureScreenshot(tab),
+        captureScreenshot(tab, { fullPage: true }),
+      ]);
+      expect(shots.map((shot) => shot.status)).toEqual([
+        "fulfilled",
+        "rejected",
+        "fulfilled",
+        "fulfilled",
+      ]);
+      expect(most).toBe(1);
+    } finally {
+      session.send = send as never;
+    }
+  });
+
   test("high-DPR pages are captured at CSS size", async () => {
     const tab = await vision.browser.activeTab();
     await tab.session.send("Emulation.setDeviceMetricsOverride", {

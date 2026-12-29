@@ -399,6 +399,16 @@ interface RunState {
   budgetHalt: HaltReason | undefined;
 }
 
+// A resolver may wait on a lock or the network without end; aborting the run must still end it.
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(new DOMException("Aborted", "AbortError"));
+    if (signal.aborted) abort();
+    signal.addEventListener("abort", abort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
 export class Agent {
   private readonly options: AgentOptions;
   private readonly systemPrompts = new Map<string, PromptSection[]>();
@@ -2429,6 +2439,7 @@ export class Agent {
     const checkpointReady = this.beginCheckpoint(this.tree.head, this.controller.signal);
 
     const credentialResolver = this.options.getCredentials;
+    const { signal } = this.controller;
     const run: RunState = {
       model: runModel,
       provider: runProvider,
@@ -2444,7 +2455,7 @@ export class Agent {
         sessionId: this._sessionId,
         ...(this.options.apiKey ? { apiKey: this.options.apiKey } : {}),
         ...(credentialResolver
-          ? { getCredentials: () => credentialResolver(runModel.provider) }
+          ? { getCredentials: () => untilAborted(credentialResolver(runModel.provider), signal) }
           : {}),
       },
       emit,
@@ -2944,6 +2955,7 @@ export class Agent {
   ) {
     const { compactor, layer, emit } = request;
     const credentialResolver = this.options.getCredentials;
+    const { signal } = this.controller;
     return compactContext(working, {
       provider: compactor.provider,
       model: compactor.model,
@@ -2956,7 +2968,10 @@ export class Agent {
       streamOpts: {
         ...request.streamOpts,
         ...(credentialResolver
-          ? { getCredentials: () => credentialResolver(compactor.model.provider) }
+          ? {
+              getCredentials: () =>
+                untilAborted(credentialResolver(compactor.model.provider), signal),
+            }
           : {}),
       },
       ...(this.options.carryoverExtractor

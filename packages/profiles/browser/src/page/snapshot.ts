@@ -251,7 +251,8 @@ function buildNode(
     children: [],
   };
   const value = valueFor(raw, ax);
-  if (value !== undefined && value !== node.name) node.value = value;
+  // A field named after its example text can hold that very text: only elsewhere is it a repeat.
+  if (value !== undefined && (value !== node.name || raw.ed || raw.opts)) node.value = value;
   if (ax?.backendDOMNodeId) node.backendNodeId = ax.backendDOMNodeId;
   if (raw.href) node.url = raw.href;
   if (raw.ed) node.editable = raw.ed;
