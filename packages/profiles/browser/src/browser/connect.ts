@@ -5,6 +5,7 @@ import { type CdpConnection, CdpError, connectCdp } from "../cdp/connection.ts";
 import { type DiscoveredBrowser, discoverBrowser } from "./discover.ts";
 import {
   type BrowserEndpoint,
+  killBrowserProcess,
   type LaunchOptions,
   launchBrowser,
   readDevToolsActivePort,
@@ -160,6 +161,12 @@ export async function connectManaged(options: ManagedConnectOptions): Promise<Co
     const before = launchedWith(options.userDataDir);
     const sameFlags = wanted.length === 0 || JSON.stringify(before.args) === JSON.stringify(wanted);
     const seen = !userAgent.includes("Headless") && !before.hidden;
+    if (options.hidden && !options.headless && seen) {
+      await connection.close();
+      throw new Error(
+        "This browser profile is open in a visible window. Close it or use another profile to run on a hidden screen.",
+      );
+    }
     const suits = options.headless || seen || (options.hidden === true && before.hidden);
     if (suits && sameFlags) {
       return {
@@ -202,7 +209,13 @@ export async function connectManaged(options: ManagedConnectOptions): Promise<Co
     url: options.url,
     signal: options.signal,
   });
-  const connection = await connectCdp(endpoint.wsUrl, { signal: options.signal });
+  let connection: CdpConnection;
+  try {
+    connection = await connectCdp(endpoint.wsUrl, { signal: options.signal });
+  } catch (error) {
+    if (endpoint.launched) killBrowserProcess(endpoint.pid);
+    throw error;
+  }
   try {
     const launched: Launched = { args: options.args ?? [], hidden: endpoint.hidden ?? false };
     writeFileSync(join(options.userDataDir, LAUNCH_ARGS), JSON.stringify(launched), {

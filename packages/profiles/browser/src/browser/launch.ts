@@ -104,17 +104,26 @@ export async function launchBrowser(options: LaunchOptions): Promise<BrowserEndp
   if (options.signal?.aborted) throw new CdpError("aborted", "launch", "aborted");
   ensureProfileDir(options.userDataDir);
   rmSync(join(options.userDataDir, "DevToolsActivePort"), { force: true });
-  const log = openSync(join(options.userDataDir, LAUNCH_LOG), "w", 0o600);
   const screen =
     options.hidden && !options.headless
       ? await hiddenScreen(options.userDataDir, options.viewport, !options.keepOpen)
       : undefined;
-  const child = spawn(
-    options.path,
-    [...managedArgs(options), ...(screen?.args ?? []), ...(options.url ? [options.url] : [])],
-    { detached: true, stdio: ["ignore", log, log], ...(screen ? { env: screen.env } : {}) },
-  );
-  closeSync(log);
+  let child: ReturnType<typeof spawn>;
+  let log: number | undefined;
+  try {
+    if (options.signal?.aborted) throw new CdpError("aborted", "launch", "aborted");
+    log = openSync(join(options.userDataDir, LAUNCH_LOG), "w", 0o600);
+    child = spawn(
+      options.path,
+      [...managedArgs(options), ...(screen?.args ?? []), ...(options.url ? [options.url] : [])],
+      { detached: true, stdio: ["ignore", log, log], ...(screen ? { env: screen.env } : {}) },
+    );
+  } catch (error) {
+    screen?.stop();
+    throw error;
+  } finally {
+    if (log !== undefined) closeSync(log);
+  }
   child.unref();
 
   return new Promise<BrowserEndpoint>((resolve, reject) => {

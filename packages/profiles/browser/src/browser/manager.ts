@@ -15,7 +15,7 @@ import {
   waitForUnlock,
 } from "./connect.ts";
 import { DownloadTracker } from "./downloads.ts";
-import type { Size } from "./launch.ts";
+import { killBrowserProcess, type Size } from "./launch.ts";
 import { ProfileLease } from "./lease.ts";
 import { blockOffHostLoads, enableLoadBlocking, Tab, type TabInfo } from "./tabs.ts";
 
@@ -295,6 +295,8 @@ export class BrowserManager {
       };
     } catch (error) {
       await connection.close();
+      if (connected.endpoint.launched) killBrowserProcess(connected.endpoint.pid);
+      shared.lease?.release();
       throw error;
     }
     shared.connected = connected;

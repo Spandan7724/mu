@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { act, browserProfile, picture, toPopup } from "../index.ts";
 import { tempUserDataDir, testBrowserPath } from "../testing/chrome.ts";
 import { until } from "../testing/wait.ts";
+import { connectManaged, endpointAlive } from "./connect.ts";
+import { killBrowserProcess, launchBrowser } from "./launch.ts";
 import { hiddenScreenAvailable } from "./screen.ts";
 
 setDefaultTimeout(30_000);
@@ -116,6 +118,70 @@ run("a browser on a hidden screen", () => {
     expect((await picture(profile))?.title).toBe("Check");
   });
 
+  test("a hidden request leaves a running visible browser alone", async () => {
+    const options = {
+      userDataDir: tempUserDataDir(),
+      headless: false,
+      viewport: { width: 1280, height: 800 },
+      path: testBrowserPath as string,
+    };
+    // Host the visible window on an isolated display in CI. A direct launch has no mu metadata.
+    const endpoint = await launchBrowser({
+      ...options,
+      hidden: process.env.MU_TEST_HEADED !== "1",
+    });
+    try {
+      await expect(connectManaged({ ...options, hidden: true })).rejects.toThrow("visible window");
+      expect(await endpointAlive(endpoint.wsUrl)).toBe(true);
+    } finally {
+      killBrowserProcess(endpoint.pid);
+    }
+  });
+
+  test("cancelling while Xvfb starts never launches Chrome", async () => {
+    const userDataDir = tempUserDataDir();
+    const controller = new AbortController();
+    const launching = launchBrowser({
+      path: testBrowserPath as string,
+      userDataDir,
+      hidden: true,
+      headless: false,
+      viewport: { width: 1280, height: 800 },
+      signal: controller.signal,
+    });
+    controller.abort();
+    await expect(launching).rejects.toMatchObject({ kind: "aborted" });
+    await until(() => Bun.spawnSync(["pgrep", "-f", userDataDir]).exitCode === 1);
+  });
+
+  test("a cancelled connection cleans up a newly launched browser and screen", async () => {
+    const userDataDir = tempUserDataDir();
+    const controller = new AbortController();
+    await expect(
+      connectManaged({
+        userDataDir,
+        hidden: true,
+        headless: false,
+        signal: controller.signal,
+        viewport: { width: 1280, height: 800 },
+        launcher: {
+          discover: async () => ({
+            path: testBrowserPath as string,
+            channel: "chrome",
+            product: "Google Chrome",
+            version: "1",
+          }),
+          launch: async (options) => {
+            const endpoint = await launchBrowser(options);
+            controller.abort();
+            return endpoint;
+          },
+        },
+      }),
+    ).rejects.toMatchObject({ kind: "aborted" });
+    await until(() => Bun.spawnSync(["pgrep", "-f", userDataDir]).exitCode === 1);
+  });
+
   test("the screen ends with its browser", async () => {
     const other = await browserProfile({
       home: tempUserDataDir(),
@@ -131,35 +197,38 @@ run("a browser on a hidden screen", () => {
     await until(() => screens() === "");
   });
 
-  test("nothing is left when the program is killed, unless it is to stay open", async () => {
-    const left = async (keepOpen: boolean) => {
-      const home = tempUserDataDir();
-      const program = Bun.spawn(
-        [
-          process.execPath,
-          "-e",
-          `const { browserProfile } = await import(${JSON.stringify(join(import.meta.dir, "../index.ts"))});
+  test.skipIf(!Bun.which("setpriv"))(
+    "nothing is left when the program is killed, unless it is to stay open",
+    async () => {
+      const left = async (keepOpen: boolean) => {
+        const home = tempUserDataDir();
+        const program = Bun.spawn(
+          [
+            process.execPath,
+            "-e",
+            `const { browserProfile } = await import(${JSON.stringify(join(import.meta.dir, "../index.ts"))});
 const own = await browserProfile(${JSON.stringify({ home, hidden: true, keepOpen, executable: testBrowserPath })});
 await own.browser.openTab("about:blank"); console.log("open"); setInterval(() => {}, 1000);`,
-        ],
-        { stdout: "pipe", stderr: "inherit" },
-      );
-      await program.stdout.getReader().read();
-      const running = () => Bun.spawnSync(["pgrep", "-f", home]).stdout.toString().trim();
-      program.kill("SIGKILL");
-      await program.exited;
-      return { home, running };
-    };
-    const [closed, kept] = await Promise.all([left(false), left(true)]);
-    await until(() => closed.running() === "");
-    expect(kept.running()).not.toBe("");
-    const again = await browserProfile({
-      home: kept.home,
-      hidden: true,
-      executable: testBrowserPath,
-    });
-    await again.browser.openTab("about:blank");
-    await again.browser.shutdown({ close: true });
-    await until(() => kept.running() === "");
-  });
+          ],
+          { stdout: "pipe", stderr: "inherit" },
+        );
+        await program.stdout.getReader().read();
+        const running = () => Bun.spawnSync(["pgrep", "-f", home]).stdout.toString().trim();
+        program.kill("SIGKILL");
+        await program.exited;
+        return { home, running };
+      };
+      const [closed, kept] = await Promise.all([left(false), left(true)]);
+      await until(() => closed.running() === "");
+      expect(kept.running()).not.toBe("");
+      const again = await browserProfile({
+        home: kept.home,
+        hidden: true,
+        executable: testBrowserPath,
+      });
+      await again.browser.openTab("about:blank");
+      await again.browser.shutdown({ close: true });
+      await until(() => kept.running() === "");
+    },
+  );
 });
