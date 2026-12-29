@@ -68,7 +68,7 @@ jobs:
       - if: steps.changes.outputs.run == 'true'
         env:
           MU_BROWSER_TESTS: require
-        run: bun test packages/profiles/browser packages/tui/src/browser-renderers.test.ts packages/cli/src/browser-command.test.ts packages/cli/src/browser-headless.test.ts
+        run: bun test packages/profiles/browser packages/tui-app/src/browser-renderers.test.ts packages/cli/src/browser-command.test.ts packages/cli/src/browser-headless.test.ts
 
   windows:
     runs-on: windows-latest
