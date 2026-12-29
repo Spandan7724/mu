@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.5.8 — 2026-12-29
+
+### Terminal
+
+- Press `Shift+Up` or `Shift+Down` in an empty composer to adjust the model's reasoning
+  level. If a run is in progress, the change applies to the next turn.
+- `/keybindings` now lists the shared composer shortcuts in both views and includes
+  previously missing shortcuts for tasks, review, and menus.
+
+### Browser
+
+- `select` and `fill_form` can pick options from read-only dropdowns. Place names can
+  omit the region, so “Bengaluru, India” matches “Bengaluru, Karnataka, India”.
+- Invisible loading indicators no longer delay form updates.
+- The agent now asks you to take over a CAPTCHA only if it can't complete it.
+- On Linux with Xvfb, `hidden` runs the browser on a private virtual screen. Hidden
+  sessions refuse to reuse a profile with visible windows and clean up cancelled launches.
+
+### Browser host API
+
+- Hosts can read long pages in full, fill fields by reference, inspect dropdown choices,
+  and close open lists without selecting an option.
+- Hosts can display the browser page and forward mouse and keyboard input. Handoffs
+  honor cancellation and wait for outstanding widgets before returning control.
+
 ## 0.5.7 — 2026-12-27
 
 ### Fullscreen
