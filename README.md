@@ -110,15 +110,21 @@ Mu separates the agent loop from the work an agent does. The core handles model 
 
 ```mermaid
 flowchart TD
-    TUI[Terminal app] --> SDK[Agent SDK]
-    CLI[Headless CLI] --> SDK
-    RPC[RPC] --> SDK
-    SDK --> Core[Agent core]
-    SDK --> Profiles
-    SDK --> Extensions
-    Profiles --> Coding[Coding]
-    Profiles --> Browser[Browser]
-    Profiles --> Custom[Custom profiles]
+    TUI[Terminal app] --> CLI[CLI runtime]
+    Headless[Headless CLI] --> CLI
+    RPC[RPC] --> CLI
+
+    CLI --> Agent[Agent]
+    SDK[TypeScript SDK] --> Agent
+
+    Coding[Coding] --> Profiles
+    Browser[Browser] --> Profiles
+    Custom[Custom profiles] --> Profiles
+
+    Profiles -.->|Configuration| Agent
+    Extensions -.->|Tools and hooks| Agent
+
+    Agent --> Core[Agent core]
     Core --> AI[Model providers]
 ```
 
