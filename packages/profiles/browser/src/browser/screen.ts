@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { connect } from "node:net";
 import { join } from "node:path";
 import type { Size } from "./launch.ts";
 
@@ -16,8 +15,6 @@ export interface HiddenScreen {
 const AUTH = "mu-screen-auth";
 const START_MS = 5_000;
 const START_TRIES = 3;
-// An X11 connection request (little-endian, protocol 11.0) that carries no key.
-const HELLO = Buffer.from([0x6c, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 
 const lockPath = (display: number) => `/tmp/.X${display}-lock`;
 const socketPath = (display: number) => `/tmp/.X11-unix/X${display}`;
@@ -59,21 +56,6 @@ function lockOwner(display: number): number | undefined {
   }
 }
 
-// Any reply, a refusal included, shows the screen is ready. A refused caller never counts as a
-// client, so its leaving does not trigger -terminate.
-function answers(display: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const socket = connect(socketPath(display));
-    socket.once("connect", () => socket.write(HELLO));
-    socket.once("data", () => {
-      resolve(true);
-      socket.destroy();
-    });
-    socket.once("error", () => resolve(false));
-    socket.once("close", () => resolve(false));
-  });
-}
-
 async function startScreen(
   auth: string,
   size: Size,
@@ -102,8 +84,9 @@ async function startScreen(
   const timer = setTimeout(() => child.kill("SIGKILL"), START_MS);
   let ready = false;
   while (!ended && !ready) {
-    // The lock settles who has the display when two screens start on the same number.
-    ready = lockOwner(display) === child.pid && (await answers(display));
+    // The lock settles who has the display when two screens start on the same number. Never
+    // connect to check: -terminate ends the screen when that connection closes.
+    ready = lockOwner(display) === child.pid && existsSync(socketPath(display));
     if (!ready) await Bun.sleep(10);
   }
   clearTimeout(timer);
