@@ -1,6 +1,7 @@
 // The hidden screen: an ordinary Chrome window nobody sees, looked at and used through the host.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { act, browserProfile, picture, toPopup } from "../index.ts";
 import { tempUserDataDir, testBrowserPath } from "../testing/chrome.ts";
@@ -135,6 +136,30 @@ run("a browser on a hidden screen", () => {
       expect(await endpointAlive(endpoint.wsUrl)).toBe(true);
     } finally {
       killBrowserProcess(endpoint.pid);
+    }
+  });
+
+  test("starting a screen leaves the socket of a display in use alone", async () => {
+    // Without a lock file, on the first number an X server would try.
+    const path = (display: number) => `/tmp/.X11-unix/X${display}`;
+    let display = 0;
+    while (existsSync(path(display))) display++;
+    const desktop = createServer();
+    await new Promise<void>((resolve) => desktop.listen(path(display), resolve));
+    const socket = statSync(path(display)).ino;
+    try {
+      const endpoint = await launchBrowser({
+        path: testBrowserPath as string,
+        userDataDir: tempUserDataDir(),
+        hidden: true,
+        headless: false,
+        viewport: { width: 1280, height: 800 },
+      });
+      killBrowserProcess(endpoint.pid);
+      expect(endpoint.hidden).toBe(true);
+      expect(existsSync(path(display)) && statSync(path(display)).ino).toBe(socket);
+    } finally {
+      await new Promise((resolve) => desktop.close(resolve));
     }
   });
 
