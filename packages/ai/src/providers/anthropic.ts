@@ -31,8 +31,21 @@ const CACHE_CONTROL = { type: "ephemeral" } as const;
 
 const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
 
-function servesClaudeOnGo(model: ModelInfo): boolean {
-  return model.provider === "opencode-go" && model.id.startsWith("claude-");
+// Hosts that pass the binding setting and its beta header through to Claude.
+const BINDING_PROVIDERS: ReadonlySet<string> = new Set(["anthropic", "opencode-go"]);
+
+// Claude 5.1 and later sign each thinking block over everything before it, and refuse a
+// conversation in which that changed. A snapshot date is not a minor version.
+function bindsThinking(model: ModelInfo): boolean {
+  if (!BINDING_PROVIDERS.has(model.provider)) return false;
+  const version = /^claude-[a-z]+-(\d+)(?:[.-](\d{1,2}))?(?:$|-)/.exec(model.id);
+  if (!version) return false;
+  const major = Number(version[1]);
+  return major > 5 || (major === 5 && Number(version[2] ?? 0) >= 1);
+}
+
+function isClaude(ref: string): boolean {
+  return /(?:^|[/.])claude-/.test(ref);
 }
 
 type Json = Record<string, unknown>;
@@ -79,9 +92,25 @@ function convertAssistantBlocks(content: AssistantContent[], unsignedThinking: b
   return blocks;
 }
 
-function convertMessages(model: ModelInfo, messages: AiMessage[], cacheControl: boolean): Json[] {
+// Claude drops thinking another Claude model signed, but refuses a request that carries
+// another maker's signature.
+function withoutForeignSignatures(content: AssistantContent[]): AssistantContent[] {
+  return content.flatMap((block) => {
+    if (block.type !== "thinking" || block.signature === undefined) return [block];
+    if (block.redacted) return [];
+    const { signature: _signature, ...unsigned } = block;
+    return [unsigned];
+  });
+}
+
+function convertMessages(
+  model: ModelInfo,
+  messages: AiMessage[],
+  cacheControl: boolean,
+  replayThinking: boolean,
+): Json[] {
   // Go's other makers' models (Qwen, MiniMax) send thinking unsigned and take it back that way.
-  const unsignedThinking = model.provider === "opencode-go" && !servesClaudeOnGo(model);
+  const unsignedThinking = model.provider === "opencode-go" && !isClaude(model.id);
   const out: Json[] = [];
   for (let i = 0; i < messages.length; i++) {
     const msg = messages[i] as AiMessage;
@@ -89,7 +118,12 @@ function convertMessages(model: ModelInfo, messages: AiMessage[], cacheControl: 
       const blocks = convertUserBlocks(msg.content);
       if (blocks.length > 0) out.push({ role: "user", content: blocks });
     } else if (msg.role === "assistant") {
-      const blocks = convertAssistantBlocks(msg.content, unsignedThinking);
+      const own =
+        isClaude(model.id) && !isClaude(msg.model)
+          ? withoutForeignSignatures(msg.content)
+          : msg.content;
+      const content = replayThinking ? own : own.filter((block) => block.type !== "thinking");
+      const blocks = convertAssistantBlocks(content, unsignedThinking);
       if (blocks.length > 0) out.push({ role: "assistant", content: blocks });
     } else {
       // Group consecutive tool results into one user message.
@@ -128,7 +162,15 @@ function convertMessages(model: ModelInfo, messages: AiMessage[], cacheControl: 
 }
 
 function buildThinking(model: ModelInfo, level: ThinkingLevel | undefined, body: Json): void {
-  if (!model.thinking || level === undefined) return;
+  // Compaction and cleared tool results change what came before a kept thinking block.
+  const binding = bindsThinking(model)
+    ? { block_binding: { prefix_mismatch_behavior: "drop_block" } }
+    : undefined;
+  if (!model.thinking || level === undefined) {
+    // These models think even when a request does not ask for it.
+    if (binding) body.thinking = { type: "adaptive", ...binding };
+    return;
+  }
   if (level === "off") {
     body.thinking = { type: "disabled" };
     return;
@@ -143,15 +185,7 @@ function buildThinking(model: ModelInfo, level: ThinkingLevel | undefined, body:
     };
     return;
   }
-  body.thinking = {
-    type: "adaptive",
-    display: "summarized",
-    // Compaction and evicted results change what came before a kept thinking block, which
-    // Claude 5.5 and later refuse on every retry unless told to drop the block.
-    ...(servesClaudeOnGo(model)
-      ? { block_binding: { prefix_mismatch_behavior: "drop_block" } }
-      : {}),
-  };
+  body.thinking = { type: "adaptive", display: "summarized", ...binding };
   if (level !== MODEL_DEFAULT_THINKING) body.output_config = { effort: level };
 }
 
@@ -160,7 +194,14 @@ function buildBody(model: ModelInfo, ctx: LlmContext, opts?: StreamOpts): Json {
   const body: Json = {
     model: model.id,
     max_tokens: opts?.maxTokens ?? model.maxOutput,
-    messages: convertMessages(model, ctx.messages, cacheControl),
+    // The binding setting is refused while thinking is off, so changed blocks cannot be
+    // dropped by the API then and none are sent.
+    messages: convertMessages(
+      model,
+      ctx.messages,
+      cacheControl,
+      !(bindsThinking(model) && opts?.thinkingLevel === "off"),
+    ),
     stream: true,
   };
 
@@ -212,6 +253,14 @@ function mapStopReason(reason: string): { stopReason: StopReason; errorMessage?:
   }
 }
 
+// A caller can ask for betas of its own, under any header casing.
+function addBeta(headers: Record<string, string>, beta: string): void {
+  const name =
+    Object.keys(headers).find((key) => key.toLowerCase() === "anthropic-beta") ?? "anthropic-beta";
+  const asked = (headers[name] ?? "").split(",").map((value) => value.trim());
+  headers[name] = [...new Set([...asked, beta])].filter(Boolean).join(",");
+}
+
 interface BlockState {
   contentIndex: number;
   args: StreamingToolArgs;
@@ -230,12 +279,12 @@ export function streamAnthropic(
         const baseUrl = credentialBaseUrl(model, credential, opts);
         const headers: Record<string, string> = {
           "anthropic-version": API_VERSION,
-          ...((body.thinking as Json | undefined)?.block_binding
-            ? { "anthropic-beta": THINKING_BINDING_BETA }
-            : {}),
           ...credentialHeaders(model, credential),
           ...opts?.headers,
         };
+        if ((body.thinking as Json | undefined)?.block_binding) {
+          addBeta(headers, THINKING_BINDING_BETA);
+        }
         return postSse(apiPath(baseUrl, "/v1/messages"), headers, body, opts);
       },
       {
