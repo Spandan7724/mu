@@ -528,12 +528,46 @@ const POPUPS = `function () {
   return found;
 }`;
 
-async function popupNodeIds(target: ResolvedRef, signal?: AbortSignal): Promise<Set<number>> {
+// The options of the one list touching the field, for an open list the field does not name.
+// None when several lists touch it: nothing tells which is its own.
+const TOUCHING = `function () {
+  var roles = '[role=option],[role=menuitem],[role=menuitemradio],[role=menuitemcheckbox],[role=treeitem]';
+  var up = function (node) { return node.assignedSlot || node.parentNode || node.host; };
+  var listOf = function (option) {
+    for (var node = up(option); node; node = up(node))
+      if (node.matches && node.matches('[role=listbox],[role=menu],[role=tree]')) return node;
+    return option.parentNode;
+  };
+  var lists = new Map();
+  (function look(root) {
+    root.querySelectorAll("*").forEach(function (el) {
+      if (el.shadowRoot) look(el.shadowRoot);
+      if (!el.matches(roles) || el.getClientRects().length === 0) return;
+      var list = listOf(el);
+      if (!lists.has(list)) lists.set(list, []);
+      lists.get(list).push(el);
+    });
+  })(document);
+  var field = this.getBoundingClientRect();
+  var touching = Array.from(lists.values()).filter(function (options) {
+    var boxes = options.map(function (el) { return el.getBoundingClientRect(); });
+    var edge = function (pick, side) { return pick.apply(null, boxes.map(function (box) { return box[side]; })); };
+    return edge(Math.min, "left") < field.right && edge(Math.max, "right") > field.left &&
+      edge(Math.min, "top") - field.bottom < 40 && field.top - edge(Math.max, "bottom") < 40;
+  });
+  return touching.length === 1 ? touching[0] : [];
+}`;
+
+async function popupNodeIds(
+  target: ResolvedRef,
+  signal?: AbortSignal,
+  find = POPUPS,
+): Promise<Set<number>> {
   const ids = new Set<number>();
   const send = { signal, timeoutMs: 3_000 };
   const { result } = await target.session.send(
     "Runtime.callFunctionOn",
-    { objectId: target.objectId, functionDeclaration: POPUPS, objectGroup: "mu-action" },
+    { objectId: target.objectId, functionDeclaration: find, objectGroup: "mu-action" },
     send,
   );
   if (!result.objectId) return ids;
@@ -885,21 +919,36 @@ export async function selectOptions(
   const typeable = info.combobox && info.editable !== "none" && !info.readOnly;
   const chosen: string[] = [];
   for (const wanted of options) {
+    let isOpen = await call<boolean>(target, IS_OPEN, [], signal).catch(() => false);
+    const named =
+      isOpen && (await popupNodeIds(target, signal).catch(() => new Set<number>())).size > 0;
+    // An open list the field does not name looks like the rest of the page: closed first, it is
+    // what appears. No Escape, which could close the dialog holding the field.
+    if (isOpen && !named) isOpen = !(await closeList(ctx, ref, { pressEscape: false }));
     const start = await ctx.stopwatch.time("snapshotMs", () =>
       capturePage(tab, { scope: "full", signal }),
     );
     const before = shown(start);
-    // Left open by an earlier try: its options are on the page already, and still its choices.
-    const isOpen = await call<boolean>(target, IS_OPEN, [], signal).catch(() => false);
-    if (isOpen)
+    if (isOpen && !named) {
+      const own = await popupNodeIds(target, signal, TOUCHING).catch(() => new Set<number>());
       for (const node of collect(start.root))
-        if (node.inViewport && OPTION_ROLES.has(node.role)) before.delete(shownKey(node));
-    // Real keystrokes: many comboboxes (react-select) open their list only on key events.
-    const opened = typeable
-      ? await typeText(ctx, ref, wanted, { keystrokes: true, choosing: true })
-      : await clickRef(ctx, ref);
-    if (opened.ok === false) return opened;
-    let list = await openedList(ctx, target, before);
+        if (
+          node.frameId === target.frameId &&
+          node.backendNodeId !== undefined &&
+          own.has(node.backendNodeId)
+        )
+          before.delete(shownKey(node));
+    }
+    // A click would close a list that is open already.
+    let list = isOpen && !typeable ? await openedList(ctx, target, before) : undefined;
+    if (!list || list.candidates.length === 0) {
+      // Real keystrokes: many comboboxes (react-select) open their list only on key events.
+      const opened = typeable
+        ? await typeText(ctx, ref, wanted, { keystrokes: true, choosing: true })
+        : await clickRef(ctx, ref);
+      if (opened.ok === false) return opened;
+      list = await openedList(ctx, target, before);
+    }
     if (list.candidates.length === 0 && list.expanded === "false") {
       const watcher = watchSettle(tab, typeable ? "typing" : "in-page");
       await pressCombo(tab.session, parseKeys("ArrowDown"), signal);
@@ -1022,21 +1071,26 @@ export async function readChoices(ctx: ActionContext, ref: string): Promise<stri
 }
 
 // Closes an open dropdown without choosing. Text typed into it but never chosen is dropped or
-// kept as the page decides, so the field then shows what it really holds.
-export async function closeList(ctx: ActionContext, ref: string): Promise<void> {
+// kept as the page decides, so the field then shows what it really holds. Returns whether it closed.
+export async function closeList(
+  ctx: ActionContext,
+  ref: string,
+  { pressEscape = true } = {},
+): Promise<boolean> {
   const { tab, signal } = ctx;
   const target = await resolveRef(tab, ref, signal);
   // Escape last: in a dialog it could close the form.
   for (const close of [
     () => call(target, "function () { this.blur(); }", [], signal),
     () => clickRef(ctx, ref),
-    () => pressCombo(tab.session, parseKeys("Escape"), signal),
+    ...(pressEscape ? [() => pressCombo(tab.session, parseKeys("Escape"), signal)] : []),
   ]) {
     const watcher = watchSettle(tab, "in-page");
     await close();
     await watcher.settle(signal);
-    if (!(await call<boolean>(target, IS_OPEN, [], signal).catch(() => false))) break;
+    if (!(await call<boolean>(target, IS_OPEN, [], signal).catch(() => false))) return true;
   }
+  return false;
 }
 
 export interface FormField {

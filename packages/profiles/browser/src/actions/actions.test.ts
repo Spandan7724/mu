@@ -270,6 +270,21 @@ describeWithBrowser("browser actions on the fixture site (real headless Chrome)"
     expect(picked.text).toContain("Chose No");
   });
 
+  test("select from an open list never takes another question's answer", async () => {
+    await open("open-lists");
+    const toggle = refIn(page, "combobox", "Notice");
+    await run("click", { ref: toggle });
+    expect(page).toContain('option "No, later"');
+    const picked = await run("select", { ref: toggle, options: ["No"] });
+    expect(picked.text).toContain("Chose No, later");
+    // Its list stays open, between it and a list just like it: nothing tells them apart.
+    const stuck = refIn(page, "combobox", "Veteran");
+    await run("click", { ref: stuck });
+    const refused = await run("select", { ref: stuck, options: ["No"] });
+    expect(refused.text).toContain('lists no option matching "No"');
+    expect(refused.text).not.toContain("Wrong question");
+  });
+
   test("occluded clicks report the covering element and what it contains", async () => {
     await open("modal");
     const blocked = await run("click", { ref: refIn(page, "button", "Hidden behind banner") });

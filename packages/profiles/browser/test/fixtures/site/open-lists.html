@@ -1,0 +1,26 @@
+<!doctype html>
+<title>Open lists</title>
+<!-- Dropdowns that do not name their list, on a form whose other questions offer the same answers. -->
+<p>Disability <button onclick="log('Wrong question: button')">No</button></p>
+<div id="toggle" role="combobox" tabindex="0" aria-label="Notice" aria-expanded="false" style="width:200px">Choose</div>
+<div id="toggle-list" hidden><div role="option" tabindex="-1">Yes, soon</div><div role="option" tabindex="-1">No, later</div></div>
+<p style="height:60px">Second question</p>
+<div role="listbox" aria-label="Relocate"><div role="option" tabindex="-1" onclick="log('Wrong question: list')">No</div></div>
+<input id="stuck" role="combobox" aria-label="Veteran" aria-expanded="false" autocomplete="off">
+<div id="stuck-list" hidden><div role="option" tabindex="-1">Yes</div><div role="option" tabindex="-1">No</div></div>
+<p id="log"></p>
+<script>
+  const at = (id) => document.getElementById(id);
+  const log = (text) => { at("log").textContent = text; };
+  const show = (box, list, open) => { list.hidden = !open; box.setAttribute("aria-expanded", String(open)); };
+  const [toggle, stuck] = [at("toggle"), at("stuck")];
+  toggle.onclick = () => show(toggle, at("toggle-list"), at("toggle-list").hidden);
+  stuck.onclick = stuck.oninput = () => show(stuck, at("stuck-list"), true);
+  for (const [box, list] of [[toggle, at("toggle-list")], [stuck, at("stuck-list")]])
+    for (const one of list.children)
+      one.onclick = () => {
+        box[box === stuck ? "value" : "textContent"] = one.textContent;
+        show(box, list, false);
+        log("Chose " + one.textContent);
+      };
+</script>
