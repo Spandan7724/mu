@@ -397,10 +397,10 @@ describe("interactive model catalog", () => {
     const expected: Record<string, string> = {
       openai: "gpt-5.6-sol",
       anthropic: "claude-opus-5",
-      google: "gemini-2.5-pro",
+      google: "gemini-helium",
       "openai-codex": "gpt-5.6-sol",
       "github-copilot": "gpt-5.3-codex",
-      "kimi-coding": "kimi-for-coding",
+      "kimi-coding": "k3.2-flash",
       xai: "grok-4.3",
     };
     // Each provider lists a decoy first, so returning catalog order fails.

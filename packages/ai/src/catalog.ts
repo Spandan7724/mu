@@ -5,8 +5,10 @@ import {
   providerConfig,
   providerEnvVars,
 } from "./provider-config.ts";
-import { openCodeGoBaseUrl, openCodeGoThinking } from "./providers/opencode-go.ts";
+import { bedrockRoute } from "./providers/bedrock.ts";
+import { isOpenCode, openCodeBaseUrl, openCodeThinking } from "./providers/opencode.ts";
 import { providers as registeredProviders } from "./registry.ts";
+import { reasoningLevels } from "./thinking.ts";
 import type { Credential, LlmApi, ModelInfo, Provider } from "./types.ts";
 
 const MODELS_DEV_URL = "https://models.dev/api.json";
@@ -32,7 +34,7 @@ const PUBLIC_PROVIDER_SOURCES: ReadonlyArray<{
   { source: "groq", providers: ["groq"] },
   { source: "huggingface", providers: ["huggingface"] },
   { source: "inception", providers: ["inception"] },
-  { source: "kimi-for-coding", providers: ["kimi-coding"] },
+  { source: "kimi-code-plan-global", providers: ["kimi-coding"] },
   { source: "minimax", providers: ["minimax"] },
   { source: "mistral", providers: ["mistral"] },
   { source: "moonshotai", providers: ["moonshotai"] },
@@ -42,7 +44,7 @@ const PUBLIC_PROVIDER_SOURCES: ReadonlyArray<{
   { source: "opencode-go", providers: ["opencode-go"] },
   { source: "openrouter", providers: ["openrouter"] },
   { source: "alibaba-token-plan", providers: ["qwen-token-plan"] },
-  { source: "vercel-ai-gateway", providers: ["vercel-ai-gateway"] },
+  { source: "vercel", providers: ["vercel-ai-gateway"] },
   { source: "xai", providers: ["xai"] },
   { source: "zai-coding-plan", providers: ["zai"] },
 ];
@@ -61,13 +63,15 @@ const planModels: ModelInfo[] = [
   },
   {
     provider: "kimi-coding",
-    id: "kimi-for-coding",
-    name: "Kimi For Coding",
-    api: "anthropic-messages",
-    contextWindow: 262_144,
-    maxOutput: 65_536,
-    modalities: ["text"],
+    id: "k3.2-flash",
+    name: "Kimi K3.2 Flash",
+    family: "kimi-flash",
+    api: "openai-completions",
+    contextWindow: 1_048_576,
+    maxOutput: 1_048_576,
+    modalities: ["text", "image"],
     thinking: true,
+    thinkingLevels: ["default", "low", "high", "max"],
     pricing: ZERO_PRICING,
   },
   {
@@ -194,15 +198,42 @@ function thinkingLevels(model: JsonObject): string[] | undefined {
   return levels.length > 0 ? levels : undefined;
 }
 
-function goThinking(api: LlmApi, model: JsonObject): Partial<ModelInfo> {
+// What the catalog leaves out or a provider's own request rules change.
+function providerThinking(provider: string, api: LlmApi, model: JsonObject): Partial<ModelInfo> {
   const options = Array.isArray(model.reasoning_options) ? model.reasoning_options : [];
   const offers = (type: string) =>
     options.some((option) => isObject(option) && option.type === type);
-  return openCodeGoThinking(api, {
+  const reasoning = {
     efforts: thinkingLevels(model) ?? [],
     toggle: offers("toggle"),
     budget: offers("budget_tokens"),
-  });
+  };
+  const known = reasoning.efforts.length > 0;
+  if (isOpenCode(provider)) return openCodeThinking(api, reasoning);
+  switch (provider) {
+    case "anthropic":
+      return { thinkingMode: thinkingMode(model) };
+    case "vercel-ai-gateway":
+      return reasoning.budget && !known ? { thinkingMode: "budget" } : {};
+    case "qwen-token-plan":
+      return reasoningLevels(reasoning, true);
+    case "kimi-coding":
+      return reasoningLevels(reasoning, false);
+    case "google":
+      // Gemma's thinking is only on or off, set through these two levels.
+      if (typeof model.id === "string" && model.id.startsWith("gemma-4")) {
+        reasoning.efforts = ["minimal", "high"];
+        return reasoningLevels(reasoning, false);
+      }
+      return known ? reasoningLevels(reasoning, false) : {};
+    case "google-vertex":
+    case "zai":
+      return known ? reasoningLevels(reasoning, false) : {};
+    case "amazon-bedrock":
+      return known || api === "anthropic-messages" ? {} : reasoningLevels(reasoning, false);
+    default:
+      return {};
+  }
 }
 
 function apiForModel(provider: string, model: JsonObject): LlmApi {
@@ -214,24 +245,18 @@ function apiForModel(provider: string, model: JsonObject): LlmApi {
   if (provider === "fireworks" && typeof model.id === "string" && model.id.includes("glm-5p2")) {
     return "openai-completions";
   }
-  if (provider === "github-copilot") {
-    if (
-      typeof model.id === "string" &&
-      /^claude-(haiku|sonnet|opus)-[45](?=[.-]|$)/.test(model.id)
-    ) {
+  const npm = isObject(model.provider) ? model.provider.npm : undefined;
+  if (provider === "github-copilot" && typeof model.id === "string") {
+    if (npm === "@ai-sdk/anthropic" || /^claude-[a-z]+-\d/.test(model.id)) {
       return "anthropic-messages";
     }
-    if (
-      typeof model.id === "string" &&
-      (model.id.startsWith("gpt-5") || model.id.startsWith("oswe") || model.id.startsWith("mai-"))
-    ) {
+    if (npm === "@ai-sdk/openai" || /^(?:gpt-[5-9]|grok-|oswe|mai-)/.test(model.id)) {
       return "openai-responses";
     }
     return "openai-completions";
   }
   if (provider === "xai" && model.id === "grok-4.5") return "openai-responses";
-  if (provider === "opencode" || provider === "opencode-go") {
-    const npm = isObject(model.provider) ? model.provider.npm : undefined;
+  if (isOpenCode(provider)) {
     if (npm === "@ai-sdk/openai") return "openai-responses";
     if (npm === "@ai-sdk/anthropic") return "anthropic-messages";
     if (npm === "@ai-sdk/google") return "google-generative-ai";
@@ -252,6 +277,13 @@ function routedModel(
   model: JsonObject,
 ): { id: string; api: LlmApi; baseUrl?: string } | undefined {
   if (typeof model.id !== "string") return undefined;
+  if (provider === "amazon-bedrock") {
+    const url = isObject(model.provider) ? model.provider.api : undefined;
+    const route = bedrockRoute(model.id, typeof url === "string" ? url : undefined);
+    return route && { id: model.id, ...route };
+  }
+  // Vertex serves other makers' models at other URLs, and only to OAuth credentials.
+  if (provider === "google-vertex" && !model.id.startsWith("gemini-")) return undefined;
   const api = apiForModel(provider, model);
   let id = model.id;
   let baseUrl = builtinProviderConfigs.get(provider)?.baseUrl;
@@ -259,12 +291,12 @@ function routedModel(
     const slash = id.indexOf("/");
     const upstream = slash === -1 ? "" : id.slice(0, slash);
     if (upstream === "openai" || upstream === "anthropic") id = id.slice(slash + 1);
+    // Forwarded to Anthropic as it is, and Anthropic's own ids have dashes only.
+    if (upstream === "anthropic") id = id.replaceAll(".", "-");
   } else if (provider === "fireworks" && api === "openai-completions") {
     baseUrl = "https://api.fireworks.ai/inference/v1";
-  } else if (provider === "opencode" && api === "anthropic-messages") {
-    baseUrl = baseUrl?.replace(/\/v1$/, "");
-  } else if (provider === "opencode-go") {
-    baseUrl = openCodeGoBaseUrl(api);
+  } else if (isOpenCode(provider)) {
+    baseUrl = openCodeBaseUrl(provider, api);
   }
   return { id, api, ...(baseUrl ? { baseUrl } : {}) };
 }
@@ -276,6 +308,10 @@ function toModelInfo(provider: string, model: JsonObject): ModelInfo | undefined
   const maxOutput = finiteNumber(limit.output);
   if (contextWindow === undefined || maxOutput === undefined) return undefined;
   const cost = isObject(model.cost) ? model.cost : {};
+  // OpenCode answers its free models only for its own client.
+  if (provider === "opencode" && !finiteNumber(cost.input) && !finiteNumber(cost.output)) {
+    return undefined;
+  }
   const inputModalities = isObject(model.modalities)
     ? stringArray(model.modalities.input)
     : ["text"];
@@ -307,8 +343,7 @@ function toModelInfo(provider: string, model: JsonObject): ModelInfo | undefined
     ...(knownInception?.defaultThinkingLevel
       ? { defaultThinkingLevel: knownInception.defaultThinkingLevel }
       : {}),
-    ...(thinking && provider === "anthropic" ? { thinkingMode: thinkingMode(model) } : {}),
-    ...(thinking && provider === "opencode-go" ? goThinking(route.api, model) : {}),
+    ...(thinking ? providerThinking(provider, route.api, model) : {}),
     pricing: {
       input: finiteNumber(cost.input) ?? 0,
       output: finiteNumber(cost.output) ?? 0,
@@ -658,9 +693,9 @@ const DEFAULT_MODEL_IDS: Readonly<Record<string, string>> = {
   "openai-codex": "gpt-5.6-sol",
   openai: "gpt-5.6-sol",
   anthropic: "claude-opus-5",
-  google: "gemini-2.5-pro",
+  google: "gemini-helium",
   "github-copilot": "gpt-5.3-codex",
-  "kimi-coding": "kimi-for-coding",
+  "kimi-coding": "k3.2-flash",
   inception: "mercury-3",
   xai: "grok-4.3",
   "opencode-go": "kimi-k3.1-pro",

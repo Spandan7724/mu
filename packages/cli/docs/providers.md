@@ -71,6 +71,18 @@ A few providers need more than a key to build their endpoint:
 | Cloudflare Workers AI | `CLOUDFLARE_ACCOUNT_ID`. |
 | Cloudflare AI Gateway | `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_GATEWAY_ID`. |
 
+On Amazon Bedrock, Mu lists the models that answer Bedrock's Messages, Responses or Chat Completions API. Models that AWS serves only through Converse or InvokeModel, such as Amazon Nova and Claude 4.6, aren't listed. Choose a Claude model whose name starts with a region, such as `amazon-bedrock/global.anthropic.claude-opus-5-6`.
+
+On Google Vertex AI, Mu lists Gemini models. Other makers' models there need an OAuth sign-in that Mu doesn't have.
+
+### Kimi Code API keys from outside mainland China
+
+Kimi has a separate address for keys created overseas. If Kimi rejects your key, set:
+
+```sh
+export KIMI_BASE_URL="https://api.kimi.ai/coding/v1"
+```
+
 ## OpenAI with an API key or a ChatGPT plan
 
 OpenAI models are available two ways, and the two can be connected at the same time. Models under `openai/` use an OpenAI API key and are billed per token. Models under `openai-codex/` use your ChatGPT plan through **Sign in with an account**.

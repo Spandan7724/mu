@@ -1,10 +1,11 @@
+import { claudeAtLeast, claudeVersion, isClaude } from "../claude.ts";
 import { classifyStreamError } from "../errors.ts";
 import { StreamingToolArgs } from "../json.ts";
 import { usesCacheBreakpoints } from "../provider-config.ts";
 import { withRetries } from "../retry.ts";
 import { iterateSse } from "../sse.ts";
 import type { AssistantStream } from "../stream.ts";
-import { MODEL_DEFAULT_THINKING } from "../thinking.ts";
+import { MODEL_DEFAULT_THINKING, THINKING_BUDGETS } from "../thinking.ts";
 import type {
   AiMessage,
   AssistantContent,
@@ -17,6 +18,7 @@ import type {
   ToolResultContent,
   UserContent,
 } from "../types.ts";
+import { isOpenCode } from "./opencode.ts";
 import {
   apiPath,
   credentialBaseUrl,
@@ -32,20 +34,31 @@ const CACHE_CONTROL = { type: "ephemeral" } as const;
 const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
 
 // Hosts that pass the binding setting and its beta header through to Claude.
-const BINDING_PROVIDERS: ReadonlySet<string> = new Set(["anthropic", "opencode-go"]);
+const BINDING_PROVIDERS: ReadonlySet<string> = new Set([
+  "amazon-bedrock",
+  "anthropic",
+  "cloudflare-ai-gateway",
+  "github-copilot",
+  "opencode",
+  "opencode-go",
+]);
 
 // Claude 5.1 and later sign each thinking block over everything before it, and refuse a
-// conversation in which that changed. A snapshot date is not a minor version.
+// conversation in which that changed.
 function bindsThinking(model: ModelInfo): boolean {
-  if (!BINDING_PROVIDERS.has(model.provider)) return false;
-  const version = /^claude-[a-z]+-(\d+)(?:[.-](\d{1,2}))?(?:$|-)/.exec(model.id);
-  if (!version) return false;
-  const major = Number(version[1]);
-  return major > 5 || (major === 5 && Number(version[2] ?? 0) >= 1);
+  return BINDING_PROVIDERS.has(model.provider) && claudeAtLeast(model.id, 5, 1);
 }
 
-function isClaude(ref: string): boolean {
-  return /(?:^|[/.])claude-/.test(ref);
+// Claude before 4.6 takes a token budget and refuses adaptive thinking.
+function takesBudget(model: ModelInfo): boolean {
+  return (
+    model.thinkingMode === "budget" ||
+    (claudeVersion(model.id) !== undefined && !claudeAtLeast(model.id, 4, 6))
+  );
+}
+
+function thinkingOff(level: ThinkingLevel | undefined): boolean {
+  return level === "off" || level === "none";
 }
 
 type Json = Record<string, unknown>;
@@ -109,8 +122,8 @@ function convertMessages(
   cacheControl: boolean,
   replayThinking: boolean,
 ): Json[] {
-  // Go's other makers' models (Qwen, MiniMax) send thinking unsigned and take it back that way.
-  const unsignedThinking = model.provider === "opencode-go" && !isClaude(model.id);
+  // OpenCode's other makers' models (Qwen, MiniMax) send thinking unsigned and take it back that way.
+  const unsignedThinking = isOpenCode(model.provider) && !isClaude(model.id);
   const out: Json[] = [];
   for (let i = 0; i < messages.length; i++) {
     const msg = messages[i] as AiMessage;
@@ -171,16 +184,15 @@ function buildThinking(model: ModelInfo, level: ThinkingLevel | undefined, body:
     if (binding) body.thinking = { type: "adaptive", ...binding };
     return;
   }
-  if (level === "off") {
+  if (thinkingOff(level)) {
     body.thinking = { type: "disabled" };
     return;
   }
-  if (model.thinkingMode === "budget") {
+  if (takesBudget(model)) {
     if (level === MODEL_DEFAULT_THINKING) return;
-    const budgets: Record<string, number> = { low: 4096, medium: 8192, high: 16384 };
     body.thinking = {
       type: "enabled",
-      budget_tokens: budgets[level] ?? 8192,
+      budget_tokens: THINKING_BUDGETS[level] ?? 8192,
       display: "summarized",
     };
     return;
@@ -200,7 +212,7 @@ function buildBody(model: ModelInfo, ctx: LlmContext, opts?: StreamOpts): Json {
       model,
       ctx.messages,
       cacheControl,
-      !(bindsThinking(model) && opts?.thinkingLevel === "off"),
+      !(bindsThinking(model) && thinkingOff(opts?.thinkingLevel)),
     ),
     stream: true,
   };

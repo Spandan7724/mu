@@ -5,7 +5,7 @@ import { usesCacheBreakpoints } from "../provider-config.ts";
 import { getProvider } from "../registry.ts";
 import type { AiMessage, AssistantContent, LlmContext, ModelInfo, StreamOpts } from "../types.ts";
 import { VERSION } from "../version.ts";
-import { discoverOpenCodeGoModels } from "./opencode-go.ts";
+import { discoverOpenCodeGoModels } from "./opencode.ts";
 
 type Json = Record<string, unknown>;
 
@@ -307,7 +307,10 @@ describe("OpenCode Go requests", () => {
       },
     ]);
     const parts = (second.body.contents as { parts: Json[] }[]).flatMap((item) => item.parts);
-    expect(parts).toContainEqual({ functionCall: { id: "fc_9", name: "read", args: {} } });
+    expect(parts).toContainEqual({
+      functionCall: { id: "fc_9", name: "read", args: {} },
+      thoughtSignature: "skip_thought_signature_validator",
+    });
     expect(parts).toContainEqual({
       functionResponse: { id: "fc_9", name: "read", response: { output: "ok" } },
     });

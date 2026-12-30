@@ -106,7 +106,7 @@ describe("built-in LLM providers", () => {
       api: "openai-responses",
     });
     expect(findModel("cloudflare-ai-gateway/anthropic/claude-opus-4.6")).toMatchObject({
-      id: "claude-opus-4.6",
+      id: "claude-opus-4-6",
       api: "anthropic-messages",
     });
     expect(findModel("fireworks/accounts/fireworks/models/glm-5p2")).toMatchObject({

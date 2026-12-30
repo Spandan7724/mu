@@ -15,6 +15,7 @@ Each provider reads its API key from one variable, such as `ANTHROPIC_API_KEY` o
 | `GOOGLE_CLOUD_LOCATION` | Google Vertex AI location. Without it and a project, Mu uses the global endpoint. |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account, for Workers AI and AI Gateway. |
 | `CLOUDFLARE_GATEWAY_ID` | Cloudflare AI Gateway ID. |
+| `KIMI_BASE_URL` | Address of the Kimi Code API. Set it to `https://api.kimi.ai/coding/v1` for a key created outside mainland China. |
 | `LLAMA_CPP_BASE_URL` | Address of `llama-server`. Defaults to `http://127.0.0.1:8000`. |
 | `LLAMA_CPP_API_KEY` | Key for a `llama-server` that requires one. |
 

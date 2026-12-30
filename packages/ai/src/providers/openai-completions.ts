@@ -3,7 +3,7 @@ import { usesCacheBreakpoints } from "../provider-config.ts";
 import { withRetries } from "../retry.ts";
 import { iterateSse } from "../sse.ts";
 import type { AssistantStream } from "../stream.ts";
-import { MODEL_DEFAULT_THINKING } from "../thinking.ts";
+import { MODEL_DEFAULT_THINKING, THINKING_BUDGETS } from "../thinking.ts";
 import type {
   AiMessage,
   LlmContext,
@@ -117,22 +117,29 @@ function enabled(level: ThinkingLevel | undefined): boolean {
 
 function addThinking(body: Json, model: ModelInfo, level: ThinkingLevel | undefined): void {
   if (!model.thinking || level === undefined || level === MODEL_DEFAULT_THINKING) return;
+  const off = level === "off" || level === "none";
   if (model.provider === "llama-cpp") {
     body.reasoning_effort = enabled(level) ? level : "none";
     return;
   }
   if (model.provider === "zai") {
-    body.thinking = { type: enabled(level) ? "enabled" : "disabled" };
-    if (enabled(level) && model.id === "glm-5.2") body.reasoning_effort = level;
+    body.thinking = { type: off ? "disabled" : "enabled" };
+    if (!off && model.thinkingLevels) body.reasoning_effort = level;
     return;
   }
   if (model.provider.startsWith("qwen-token-plan")) {
-    body.enable_thinking = enabled(level);
+    body.enable_thinking = !off;
+    // The plan refuses a budget next to an effort.
+    if (!off && model.thinkingMode === "budget") {
+      body.thinking_budget = THINKING_BUDGETS[level] ?? 8192;
+    } else if (!off && model.thinkingLevels) {
+      body.reasoning_effort = level;
+    }
     return;
   }
   if (model.provider === "deepseek" || model.provider === "moonshotai") {
-    body.thinking = { type: enabled(level) ? "enabled" : "disabled" };
-    if (enabled(level)) body.reasoning_effort = level;
+    body.thinking = { type: off ? "disabled" : "enabled" };
+    if (!off) body.reasoning_effort = level;
     return;
   }
   if (model.provider === "openrouter") {
@@ -141,6 +148,14 @@ function addThinking(body: Json, model: ModelInfo, level: ThinkingLevel | undefi
   }
   if (enabled(level)) body.reasoning_effort = level;
 }
+
+// Hosts that route by a header instead, or do not document the field.
+const NO_CACHE_KEY: ReadonlySet<string> = new Set([
+  "amazon-bedrock",
+  "inception",
+  "opencode",
+  "opencode-go",
+]);
 
 function buildBody(model: ModelInfo, ctx: LlmContext, opts?: StreamOpts): Json {
   const body: Json = {
@@ -166,7 +181,7 @@ function buildBody(model: ModelInfo, ctx: LlmContext, opts?: StreamOpts): Json {
   if (opts?.sessionId) {
     if (model.provider === "openrouter") {
       body.user = opts.sessionId;
-    } else if (model.provider !== "inception" && model.provider !== "opencode-go") {
+    } else if (!NO_CACHE_KEY.has(model.provider)) {
       body.prompt_cache_key = opts.sessionId;
     }
   }

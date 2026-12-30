@@ -6,7 +6,7 @@ import { inceptionProvider } from "./providers/inception.ts";
 import { llamaCpp } from "./providers/llama-cpp.ts";
 import { openai, openaiCodex } from "./providers/openai.ts";
 import { streamOpenAICompletions } from "./providers/openai-completions.ts";
-import { discoverOpenCodeGoModels, openCodeGoRequest } from "./providers/opencode-go.ts";
+import { discoverOpenCodeGoModels, openCodeRequest } from "./providers/opencode.ts";
 import type { Provider } from "./types.ts";
 
 const direct = new Map<string, Provider>([
@@ -32,12 +32,15 @@ const streamByApi: Provider["stream"] = (model, context, options) => {
   }
 };
 
+const streamOpenCode: Provider["stream"] = (model, context, options) => {
+  const request = openCodeRequest(model, context, options);
+  return streamByApi(model, request.context, request.options);
+};
+
+direct.set("opencode", { id: "opencode", stream: streamOpenCode });
 direct.set("opencode-go", {
   id: "opencode-go",
-  stream: (model, context, options) => {
-    const request = openCodeGoRequest(model, context, options);
-    return streamByApi(model, request.context, request.options);
-  },
+  stream: streamOpenCode,
   discoverModels: discoverOpenCodeGoModels,
 });
 

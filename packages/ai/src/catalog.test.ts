@@ -19,7 +19,7 @@ import type { ModelInfo, Provider } from "./types.ts";
 const codingPlanFallbacks = {
   "openai-codex": "gpt-5.6-sol",
   "github-copilot": "gpt-5.3-codex",
-  "kimi-coding": "kimi-for-coding",
+  "kimi-coding": "k3.2-flash",
   openrouter: "auto",
   xai: "grok-4.3",
   zai: "glm-5.1",
@@ -84,7 +84,7 @@ describe("catalog", () => {
   });
 
   test("finds model by bare id", () => {
-    expect(findModel("gemini-2.5-pro")?.provider).toBe("google");
+    expect(findModel("gemini-helium")?.provider).toBe("google");
   });
 
   test("an unlisted id on a known provider is a guessed entry marked inferred", () => {
@@ -237,9 +237,9 @@ describe("catalog", () => {
     const discovered = await discoverModels({
       fetch: async () =>
         Response.json({
-          "google-vertex": {
+          openrouter: {
             models: {
-              a: entry("claude-opus-5@default", "claude-opus"),
+              a: entry("anthropic/claude-opus-5", "claude-opus"),
               b: entry("unnamed"),
               c: entry("blank", ""),
             },
@@ -271,7 +271,7 @@ describe("catalog", () => {
 
   test("bundled models carry their family", () => {
     expect(findModel("openai/gpt-5.1")?.family).toBe("gpt");
-    expect(findModel("google/gemini-2.5-pro")?.family).toBe("gemini-pro");
+    expect(findModel("google/gemini-helium")?.family).toBe("gemini");
     expect(findModel("anthropic/claude-opus-5")?.family).toBe("claude-opus");
   });
 });
@@ -566,7 +566,7 @@ describe("catalog refresh merges rather than replaces", () => {
             },
           },
           "github-copilot": { models: {} },
-          "kimi-for-coding": { models: {} },
+          "kimi-code-plan-global": { models: {} },
           openrouter: { models: {} },
           xai: { models: {} },
           "zai-coding-plan": { models: {} },

@@ -1,6 +1,7 @@
 import { AiError } from "../errors.ts";
 import { providerBaseUrl, providerConfig, providerEnvVars } from "../provider-config.ts";
 import type { Credential, ModelInfo, StreamOpts } from "../types.ts";
+import { bedrockBaseUrl } from "./bedrock.ts";
 
 function trimSlash(value: string): string {
   return value.replace(/\/+$/, "");
@@ -64,12 +65,13 @@ function vertexBaseUrl(): string | undefined {
   const project = process.env.GOOGLE_CLOUD_PROJECT ?? process.env.GCLOUD_PROJECT;
   const location = process.env.GOOGLE_CLOUD_LOCATION;
   if (!project || !location) return "https://aiplatform.googleapis.com/v1/publishers/google";
-  return `https://${location}-aiplatform.googleapis.com/v1/projects/${project}/locations/${location}/publishers/google`;
-}
-
-function bedrockBaseUrl(): string {
-  const region = process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION ?? "us-east-1";
-  return `https://bedrock-runtime.${region}.amazonaws.com/openai/v1`;
+  const host =
+    location === "global"
+      ? "aiplatform.googleapis.com"
+      : location === "us" || location === "eu"
+        ? `aiplatform.${location}.rep.googleapis.com`
+        : `${location}-aiplatform.googleapis.com`;
+  return `https://${host}/v1/projects/${project}/locations/${location}/publishers/google`;
 }
 
 export function resolvedBaseUrl(model: ModelInfo, opts?: StreamOpts): string {
@@ -90,7 +92,11 @@ export function resolvedBaseUrl(model: ModelInfo, opts?: StreamOpts): string {
     const base = vertexBaseUrl();
     if (base) return trimSlash(base);
   }
-  if (model.provider === "amazon-bedrock") return bedrockBaseUrl();
+  if (model.provider === "amazon-bedrock") return bedrockBaseUrl(model.baseUrl);
+  // Kimi has separate hosts for mainland China (.com) and overseas (.ai) keys.
+  if (model.provider === "kimi-coding" && process.env.KIMI_BASE_URL) {
+    return trimSlash(process.env.KIMI_BASE_URL);
+  }
   return trimSlash(providerBaseUrl(model) ?? "");
 }
 

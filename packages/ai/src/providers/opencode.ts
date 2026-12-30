@@ -1,6 +1,6 @@
 import { classifyHttpError } from "../errors.ts";
 import { providerConfig, providerEnvVars } from "../provider-config.ts";
-import { MODEL_DEFAULT_THINKING } from "../thinking.ts";
+import { type ReasoningControls, reasoningLevels } from "../thinking.ts";
 import type {
   AiMessage,
   LlmApi,
@@ -9,10 +9,12 @@ import type {
   ModelPricing,
   ProviderModelDiscoveryOptions,
   StreamOpts,
-  ThinkingLevel,
 } from "../types.ts";
 
-const GATEWAY_URL = "https://opencode.ai/inference/go";
+const GATEWAY_URLS = {
+  opencode: "https://opencode.ai/inference",
+  "opencode-go": "https://opencode.ai/inference/go",
+} as const;
 const SESSION_HEADER = "x-opencode-session";
 const DEFAULT_DISCOVERY_TIMEOUT_MS = 15_000;
 
@@ -36,45 +38,31 @@ function price(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
-export function openCodeGoBaseUrl(api: LlmApi): string {
-  switch (api) {
-    case "anthropic-messages":
-      return `${GATEWAY_URL}/anthropic/v1`;
-    case "google-generative-ai":
-    case "google-vertex":
-      return `${GATEWAY_URL}/google/v1beta`;
-    default:
-      return `${GATEWAY_URL}/openai/v1`;
-  }
+export type OpenCodeProvider = keyof typeof GATEWAY_URLS;
+
+export function isOpenCode(provider: string): provider is OpenCodeProvider {
+  return provider in GATEWAY_URLS;
 }
 
-export interface OpenCodeGoReasoning {
-  efforts: string[];
-  toggle: boolean;
-  budget: boolean;
-  defaultEffort?: string;
+export function openCodeBaseUrl(provider: OpenCodeProvider, api: LlmApi): string {
+  const gateway = GATEWAY_URLS[provider];
+  switch (api) {
+    case "anthropic-messages":
+      return `${gateway}/anthropic/v1`;
+    case "google-generative-ai":
+    case "google-vertex":
+      return `${gateway}/google/v1beta`;
+    default:
+      return `${gateway}/openai/v1`;
+  }
 }
 
 // Only the Messages API documents a way to switch thinking off or give it a token budget.
-export function openCodeGoThinking(
+export function openCodeThinking(
   api: LlmApi,
-  reasoning: OpenCodeGoReasoning,
-): Pick<ModelInfo, "thinkingLevels" | "defaultThinkingLevel" | "thinkingMode"> {
-  const messages = api === "anthropic-messages";
-  const budget = messages && reasoning.budget && reasoning.efforts.length === 0;
-  const levels: ThinkingLevel[] = [
-    ...(messages && reasoning.toggle ? ["off"] : []),
-    ...(budget ? ["low", "medium", "high"] : reasoning.efforts),
-  ];
-  const known = reasoning.defaultEffort;
-  if (known && levels.includes(known)) {
-    return { thinkingLevels: levels, defaultThinkingLevel: known };
-  }
-  return {
-    thinkingLevels:
-      levels.length === 1 && levels[0] !== "off" ? levels : [MODEL_DEFAULT_THINKING, ...levels],
-    ...(budget ? { thinkingMode: "budget" } : {}),
-  };
+  reasoning: ReasoningControls,
+): ReturnType<typeof reasoningLevels> {
+  return reasoningLevels(reasoning, api === "anthropic-messages");
 }
 
 const APIS: Readonly<Record<string, LlmApi>> = {
@@ -151,14 +139,14 @@ function openCodeGoModel(
     ...(typeof entry.name === "string" && entry.name ? { name: entry.name } : {}),
     ...(typeof entry.family === "string" && entry.family ? { family: entry.family } : {}),
     api,
-    baseUrl: openCodeGoBaseUrl(api),
+    baseUrl: openCodeBaseUrl("opencode-go", api),
     contextWindow,
     maxOutput,
     modalities: input.some((type) => type.startsWith("image/")) ? ["text", "image"] : ["text"],
     ...(reasoning.supported === true
       ? {
           thinking: true,
-          ...openCodeGoThinking(api, {
+          ...openCodeThinking(api, {
             efforts: strings(reasoning.effort),
             toggle: reasoning.toggle === true,
             budget: isObject(reasoning.budget),
@@ -184,7 +172,7 @@ export async function discoverOpenCodeGoModels(
           .find(Boolean));
   if (!token?.trim()) return undefined;
 
-  const response = await (options.fetch ?? fetch)(`${GATEWAY_URL}/v1/models`, {
+  const response = await (options.fetch ?? fetch)(`${GATEWAY_URLS["opencode-go"]}/v1/models`, {
     headers: {
       ...providerConfig("opencode-go")?.headers,
       accept: "application/json",
@@ -207,7 +195,7 @@ export async function discoverOpenCodeGoModels(
   return models.length > 0 ? models : undefined;
 }
 
-// A signature is only valid for the model that made it, and Go serves many makers' models
+// A signature is only valid for the model that made it, and OpenCode serves many makers' models
 // under one provider, so a conversation can carry another model's.
 function withoutForeignSignatures(message: AiMessage, ref: string): AiMessage {
   if (message.role !== "assistant" || message.model === ref) return message;
@@ -222,7 +210,7 @@ function withoutForeignSignatures(message: AiMessage, ref: string): AiMessage {
   };
 }
 
-export function openCodeGoRequest(
+export function openCodeRequest(
   model: ModelInfo,
   context: LlmContext,
   options: StreamOpts | undefined,

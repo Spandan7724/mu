@@ -10,6 +10,6 @@ export { discoverInceptionModels } from "./providers/inception.ts";
 export { discoverLlamaCppModels } from "./providers/llama-cpp.ts";
 export { discoverOpenAICodexModels, streamOpenAI } from "./providers/openai.ts";
 export { streamOpenAICompletions } from "./providers/openai-completions.ts";
-export { discoverOpenCodeGoModels } from "./providers/opencode-go.ts";
+export { discoverOpenCodeGoModels } from "./providers/opencode.ts";
 export { MAX_TURN_RETRIES, MAX_TURN_RETRY_DELAY_MS, sleep, turnRetryDelayMs } from "./retry.ts";
 export { MODEL_DEFAULT_THINKING, THINKING_EFFORTS, thinkingEffort } from "./thinking.ts";

@@ -1,6 +1,8 @@
 import type { LlmApi, ModelInfo } from "./types.ts";
 import { VERSION } from "./version.ts";
 
+const USER_AGENT = `mu-agent/${VERSION}`;
+
 export interface BuiltinProviderConfig {
   id: string;
   name: string;
@@ -22,6 +24,7 @@ const configs: BuiltinProviderConfig[] = [
     name: "Amazon Bedrock",
     api: "openai-responses",
     env: ["AWS_BEARER_TOKEN_BEDROCK"],
+    cacheBreakpoints: { api: "anthropic-messages" },
   },
   {
     id: "anthropic",
@@ -52,6 +55,7 @@ const configs: BuiltinProviderConfig[] = [
     api: "openai-completions",
     env: ["CLOUDFLARE_API_KEY"],
     auth: "cloudflare",
+    cacheBreakpoints: { api: "anthropic-messages" },
   },
   {
     id: "cloudflare-workers-ai",
@@ -86,6 +90,7 @@ const configs: BuiltinProviderConfig[] = [
       "editor-plugin-version": "copilot-chat/0.35.0",
       "copilot-integration-id": "vscode-chat",
     },
+    cacheBreakpoints: { api: "anthropic-messages" },
   },
   {
     id: "google",
@@ -126,11 +131,11 @@ const configs: BuiltinProviderConfig[] = [
   {
     id: "kimi-coding",
     name: "Kimi For Coding",
-    api: "anthropic-messages",
-    baseUrl: "https://api.kimi.com/coding",
+    api: "openai-completions",
+    baseUrl: "https://api.kimi.com/coding/v1",
     env: ["KIMI_API_KEY"],
-    auth: "anthropic",
-    headers: { "user-agent": "KimiCLI/1.5" },
+    // Kimi may suspend a membership whose client names itself as another tool.
+    headers: { "user-agent": USER_AGENT },
   },
   {
     id: "llama-cpp",
@@ -189,8 +194,10 @@ const configs: BuiltinProviderConfig[] = [
     id: "opencode",
     name: "OpenCode Zen",
     api: "openai-completions",
-    baseUrl: "https://opencode.ai/zen/v1",
+    baseUrl: "https://opencode.ai/inference/openai/v1",
     env: ["OPENCODE_API_KEY"],
+    headers: { "user-agent": USER_AGENT },
+    cacheBreakpoints: { api: "anthropic-messages" },
   },
   {
     id: "opencode-go",
@@ -199,7 +206,7 @@ const configs: BuiltinProviderConfig[] = [
     baseUrl: "https://opencode.ai/inference/go/openai/v1",
     env: ["OPENCODE_API_KEY"],
     // Go asks each client to name itself rather than send an HTTP library's default.
-    headers: { "user-agent": `mu-agent/${VERSION}` },
+    headers: { "user-agent": USER_AGENT },
     cacheBreakpoints: { api: "anthropic-messages" },
   },
   {
@@ -214,7 +221,7 @@ const configs: BuiltinProviderConfig[] = [
     id: "qwen-token-plan",
     name: "Qwen Token Plan",
     api: "openai-completions",
-    baseUrl: "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+    baseUrl: "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
     env: ["QWEN_TOKEN_PLAN_API_KEY"],
   },
   {

@@ -35,6 +35,7 @@ export const MANAGED_ENVIRONMENT_KEYS = [
     "GCLOUD_PROJECT",
     "GOOGLE_CLOUD_LOCATION",
     "GOOGLE_CLOUD_PROJECT",
+    "KIMI_BASE_URL",
     "LLAMA_CPP_BASE_URL",
     ...[...builtinProviderConfigs.values()].flatMap((provider) => provider.env),
   ]),

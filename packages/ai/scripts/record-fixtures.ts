@@ -17,7 +17,7 @@ const FIXTURES_DIR = join(import.meta.dir, "../src/fixtures");
 const streams = {
   anthropic: { fn: streamAnthropic, model: "anthropic/claude-haiku-4-5" },
   openai: { fn: streamOpenAI, model: "openai/gpt-5-mini" },
-  google: { fn: streamGemini, model: "google/gemini-2.5-flash" },
+  google: { fn: streamGemini, model: "google/gemini-helium" },
 } as const;
 
 const ctxText: LlmContext = {

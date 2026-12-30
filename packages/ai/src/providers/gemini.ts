@@ -16,19 +16,31 @@ import { driveStream, postSse, updateCost } from "./shared.ts";
 
 type Json = Record<string, unknown>;
 
-// Go serves only Gemini 3 and later, which take an effort level instead of a token budget and
-// match each function response to its call by id.
-function takesLevelsAndCallIds(model: ModelInfo): boolean {
-  return model.provider === "opencode-go";
+// Gemini 2.5 takes a token budget and refuses a level; later models take a level and fail when
+// both are sent.
+function takesLevels(model: ModelInfo): boolean {
+  return !/gemini-[12](?:[.-]|$)/.test(model.id);
 }
 
+// Gemini 3 and later match each function response to its call by id. Vertex's v1 API has no
+// such field and matches by order.
+function takesCallIds(model: ModelInfo): boolean {
+  return takesLevels(model) && model.provider !== "google-vertex";
+}
+
+// Gemini 3 and later refuse a tool call without a signature. This documented value stands in on
+// calls another maker's model made.
+const NO_SIGNATURE = "skip_thought_signature_validator";
+
 function convertContents(
+  model: ModelInfo,
   messages: AiMessage[],
-  callIds: boolean,
 ): {
   contents: Json[];
   toolNames: Map<string, string>;
 } {
+  const callIds = takesCallIds(model);
+  const signCalls = takesLevels(model) && model.id.includes("gemini");
   const contents: Json[] = [];
   const toolNames = new Map<string, string>(); // toolCallId -> function name
 
@@ -54,6 +66,7 @@ function convertContents(
       );
     } else if (msg.role === "assistant") {
       const parts: Json[] = [];
+      let calls = 0;
       for (const block of msg.content) {
         if (block.type === "text") {
           if (block.text.trim().length > 0) parts.push({ text: block.text });
@@ -62,13 +75,17 @@ function convertContents(
           // plain thinking text is not resent.
         } else if (block.type === "toolCall") {
           toolNames.set(block.id, block.name);
+          // Only the first of several parallel calls carries a signature.
+          const signature =
+            block.signature ?? (signCalls && calls === 0 ? NO_SIGNATURE : undefined);
+          calls++;
           parts.push({
             functionCall: {
               ...(callIds ? { id: block.id } : {}),
               name: block.name,
               args: block.arguments ?? {},
             },
-            ...(block.signature ? { thoughtSignature: block.signature } : {}),
+            ...(signature ? { thoughtSignature: signature } : {}),
           });
         }
       }
@@ -125,7 +142,7 @@ function thinkingBudget(level: ThinkingLevel): number {
 
 function buildBody(model: ModelInfo, ctx: LlmContext, opts?: StreamOpts): Json {
   const body: Json = {
-    contents: convertContents(ctx.messages, takesLevelsAndCallIds(model)).contents,
+    contents: convertContents(model, ctx.messages).contents,
   };
   if (ctx.systemPrompt && ctx.systemPrompt.length > 0) {
     body.systemInstruction = { parts: ctx.systemPrompt.map((s) => ({ text: s.text })) };
@@ -143,12 +160,14 @@ function buildBody(model: ModelInfo, ctx: LlmContext, opts?: StreamOpts): Json {
   }
   const generationConfig: Json = { maxOutputTokens: opts?.maxTokens ?? model.maxOutput };
   if (opts?.temperature !== undefined) generationConfig.temperature = opts.temperature;
-  if (model.thinking && opts?.thinkingLevel && takesLevelsAndCallIds(model)) {
+  if (model.thinking && opts?.thinkingLevel && takesLevels(model)) {
+    // These models cannot stop thinking, so "off" only leaves the thoughts out.
+    const off = opts.thinkingLevel === "off" || opts.thinkingLevel === "none";
     generationConfig.thinkingConfig = {
-      ...(opts.thinkingLevel === MODEL_DEFAULT_THINKING
+      ...(off || opts.thinkingLevel === MODEL_DEFAULT_THINKING
         ? {}
         : { thinkingLevel: opts.thinkingLevel }),
-      includeThoughts: true,
+      includeThoughts: !off,
     };
   } else if (model.thinking && opts?.thinkingLevel) {
     generationConfig.thinkingConfig = {
@@ -315,7 +334,7 @@ export function streamGemini(
           const toolCall = {
             type: "toolCall" as const,
             id:
-              takesLevelsAndCallIds(model) && typeof call.id === "string" && call.id
+              takesCallIds(model) && typeof call.id === "string" && call.id
                 ? call.id
                 : `call_${toolCallCounter++}_${call.name as string}`,
             name: call.name as string,

@@ -6,7 +6,9 @@ import { replayFetch } from "../testing/replay.ts";
 import type { LlmContext, ModelInfo, ProviderStreamEvent } from "../types.ts";
 import { streamGemini } from "./gemini.ts";
 
-const model = findModel("google/gemini-2.5-pro") as ModelInfo;
+const current = findModel("google/gemini-helium") as ModelInfo;
+const { thinkingLevels: _levels, ...unlevelled } = current;
+const model: ModelInfo = { ...unlevelled, id: "gemini-2.5-pro" };
 
 const ctx: LlmContext = {
   systemPrompt: [{ text: "You are mu." }],
@@ -135,5 +137,69 @@ describe("streamGemini", () => {
       name: "get_weather",
       response: { output: "sunny" },
     });
+  });
+
+  const bodyFor = async (target: ModelInfo, messages: LlmContext["messages"], level?: string) => {
+    const replay = replayFetch(textCassette);
+    await streamGemini(
+      target,
+      { messages },
+      {
+        apiKey: "test",
+        fetch: replay.fetch,
+        ...(level ? { thinkingLevel: level } : {}),
+      },
+    ).result();
+    return JSON.parse(replay.calls[0]?.body ?? "{}");
+  };
+  const hi: LlmContext["messages"] = [
+    { role: "user", content: [{ type: "text", text: "Hi" }], timestamp: 1 },
+  ];
+
+  test("Gemini 3 and later take a level, never a budget", async () => {
+    const config = async (level: string) =>
+      (await bodyFor(current, hi, level)).generationConfig.thinkingConfig;
+    expect(await config("xhigh")).toEqual({ thinkingLevel: "xhigh", includeThoughts: true });
+    expect(await config("default")).toEqual({ includeThoughts: true });
+    expect(await config("off")).toEqual({ includeThoughts: false });
+  });
+
+  test("calls another maker's model made carry an id and the stand-in signature", async () => {
+    const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    const call = (id: string) => ({ type: "toolCall" as const, id, name: "look", arguments: {} });
+    const answer = (id: string) => ({
+      role: "toolResult" as const,
+      toolCallId: id,
+      toolName: "look",
+      content: [{ type: "text" as const, text: "ok" }],
+      isError: false,
+      timestamp: 3,
+    });
+    const history: LlmContext["messages"] = [
+      ...hi,
+      {
+        role: "assistant",
+        content: [call("a"), call("b")],
+        model: "anthropic/claude-opus-5",
+        usage,
+        stopReason: "toolUse",
+        timestamp: 2,
+      },
+      answer("a"),
+      answer("b"),
+    ];
+    const { contents } = await bodyFor(current, history);
+    expect(contents[1].parts).toEqual([
+      {
+        functionCall: { id: "a", name: "look", args: {} },
+        thoughtSignature: "skip_thought_signature_validator",
+      },
+      { functionCall: { id: "b", name: "look", args: {} } },
+    ]);
+    expect(contents[2].parts[0].functionResponse.id).toBe("a");
+
+    const vertex = await bodyFor({ ...current, provider: "google-vertex" }, history);
+    expect(vertex.contents[1].parts[0].functionCall).toEqual({ name: "look", args: {} });
+    expect(vertex.contents[1].parts[0].thoughtSignature).toBeDefined();
   });
 });

@@ -110,25 +110,27 @@
     },
     {
       "provider": "google",
-      "id": "gemini-2.5-pro",
-      "name": "Gemini 2.5 Pro",
-      "family": "gemini-pro",
+      "id": "gemini-helium",
+      "name": "Gemini Helium",
+      "family": "gemini",
       "contextWindow": 1048576,
       "maxOutput": 65536,
       "modalities": ["text", "image"],
       "thinking": true,
-      "pricing": { "input": 1.25, "output": 10, "cacheRead": 0.31, "cacheWrite": 0 }
+      "thinkingLevels": ["default", "minimal", "low", "medium", "high", "xhigh"],
+      "pricing": { "input": 1.5, "output": 7.5, "cacheRead": 0.075, "cacheWrite": 0 }
     },
     {
       "provider": "google",
-      "id": "gemini-2.5-flash",
-      "name": "Gemini 2.5 Flash",
-      "family": "gemini-flash",
+      "id": "gemini-4-carbon",
+      "name": "Gemini 4 Carbon",
+      "family": "gemini",
       "contextWindow": 1048576,
       "maxOutput": 65536,
       "modalities": ["text", "image"],
       "thinking": true,
-      "pricing": { "input": 0.3, "output": 2.5, "cacheRead": 0.075, "cacheWrite": 0 }
+      "thinkingLevels": ["default", "low", "medium", "high"],
+      "pricing": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 0 }
     },
     {
       "provider": "inception",

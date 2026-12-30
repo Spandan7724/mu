@@ -27,7 +27,7 @@ function model(id: string): ModelInfo {
 
 function cacheBody(models: ModelInfo[]): string {
   return JSON.stringify({
-    version: 9,
+    version: 10,
     updatedAt: "2026-07-27T00:00:00.000Z",
     models,
   });
@@ -58,7 +58,7 @@ describe("model catalog cache", () => {
       version: number;
       models: ModelInfo[];
     };
-    expect(stored.version).toBe(9);
+    expect(stored.version).toBe(10);
     expect(stored.models).toEqual(discovered);
 
     const secondRegistered: ModelInfo[][] = [];
@@ -113,7 +113,7 @@ describe("model catalog cache", () => {
     await writeFile(
       file,
       JSON.stringify({
-        version: 9,
+        version: 10,
         updatedAt: old,
         models: [model("gpt-public")],
         catalog: { ...publicCatalog, checkedAt: old },
