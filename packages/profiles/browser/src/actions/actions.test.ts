@@ -253,6 +253,23 @@ describeWithBrowser("browser actions on the fixture site (real headless Chrome)"
     expect(clicked.text).toContain("Pressed");
   });
 
+  test("text a page puts into a component's button or option does not cover it", async () => {
+    await open("slotted-controls");
+    const next = await run("click", { ref: refIn(page, "button", "Next") });
+    expect(next.text).toContain("Pressed Next");
+    const no = await run("click", { ref: refIn(page, "option", "No") });
+    expect(no.text).toContain("Chose No");
+  });
+
+  test("select finds an option in a list that was already open", async () => {
+    await open("open-list");
+    const box = refIn(page, "combobox", "Veteran");
+    await run("click", { ref: box });
+    expect(page).toContain('option "No"');
+    const picked = await run("select", { ref: box, options: ["No"] });
+    expect(picked.text).toContain("Chose No");
+  });
+
   test("occluded clicks report the covering element and what it contains", async () => {
     await open("modal");
     const blocked = await run("click", { ref: refIn(page, "button", "Hidden behind banner") });

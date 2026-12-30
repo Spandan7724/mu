@@ -1,0 +1,29 @@
+<!doctype html>
+<title>Slotted controls</title>
+<!-- Web components that put their caller's text into the control: the text is under the pointer. -->
+<x-select><x-option>Yes</x-option><x-option>No</x-option></x-select>
+<x-button><span>Next</span></x-button>
+<p id="log"></p>
+<script>
+  const log = (text) => { document.getElementById("log").textContent = text; };
+  customElements.define("x-button", class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).innerHTML = "<button style='padding:0'><slot></slot></button>";
+      this.shadowRoot.querySelector("button").onclick = () => log("Pressed " + this.textContent);
+    }
+  });
+  customElements.define("x-option", class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).innerHTML = "<div role='option' tabindex='-1'><slot></slot></div>";
+      this.shadowRoot.querySelector("div").onclick = () => log("Chose " + this.textContent);
+    }
+  });
+  customElements.define("x-select", class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).innerHTML = "<div role='listbox' aria-label='Veteran'><slot></slot></div>";
+    }
+  });
+</script>

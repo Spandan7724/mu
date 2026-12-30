@@ -258,11 +258,11 @@ export async function hitTest(
 }
 
 // `this` is the target, `hit` the element at the point. Containment is checked
-// across shadow roots; labels count as the control they label.
+// across shadow roots and slots, as the page is drawn; labels count as the control they label.
 const HIT_TEST = `function (hit) {
   var target = this;
   function composedContains(outer, inner) {
-    for (var node = inner; node; node = node.parentNode || node.host) if (node === outer) return true;
+    for (var node = inner; node; node = node.assignedSlot || node.parentNode || node.host) if (node === outer) return true;
     return false;
   }
   if (composedContains(target, hit) || composedContains(hit, target)) return { ok: true };

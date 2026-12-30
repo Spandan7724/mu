@@ -885,9 +885,15 @@ export async function selectOptions(
   const typeable = info.combobox && info.editable !== "none" && !info.readOnly;
   const chosen: string[] = [];
   for (const wanted of options) {
-    const before = shown(
-      await ctx.stopwatch.time("snapshotMs", () => capturePage(tab, { scope: "full", signal })),
+    const start = await ctx.stopwatch.time("snapshotMs", () =>
+      capturePage(tab, { scope: "full", signal }),
     );
+    const before = shown(start);
+    // Left open by an earlier try: its options are on the page already, and still its choices.
+    const isOpen = await call<boolean>(target, IS_OPEN, [], signal).catch(() => false);
+    if (isOpen)
+      for (const node of collect(start.root))
+        if (node.inViewport && OPTION_ROLES.has(node.role)) before.delete(shownKey(node));
     // Real keystrokes: many comboboxes (react-select) open their list only on key events.
     const opened = typeable
       ? await typeText(ctx, ref, wanted, { keystrokes: true, choosing: true })

@@ -1,0 +1,23 @@
+<!doctype html>
+<title>Open list</title>
+<!-- A search box whose list says nothing about belonging to it, and stays open once opened. -->
+<input id="box" role="combobox" aria-label="Veteran" aria-expanded="false" autocomplete="off">
+<div id="list" hidden><div role="option" tabindex="-1">Yes</div><div role="option" tabindex="-1">No</div></div>
+<p id="log"></p>
+<script>
+  const box = document.getElementById("box"), list = document.getElementById("list");
+  const open = () => {
+    list.hidden = false;
+    box.setAttribute("aria-expanded", "true");
+    for (const one of list.children) one.hidden = !one.textContent.toLowerCase().includes(box.value.toLowerCase());
+  };
+  box.onclick = open;
+  box.oninput = open;
+  for (const one of list.children)
+    one.onclick = () => {
+      box.value = one.textContent;
+      list.hidden = true;
+      box.setAttribute("aria-expanded", "false");
+      document.getElementById("log").textContent = "Chose " + one.textContent;
+    };
+</script>
