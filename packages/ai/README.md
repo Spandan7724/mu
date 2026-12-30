@@ -133,6 +133,7 @@ The third argument to `stream()` takes:
 | `signal` | An `AbortSignal`. Aborting ends the reply with `stopReason: "aborted"`. |
 | `maxRetries`, `onRetry` | Retries for temporary failures. |
 | `idleTimeoutMs` | How long the provider can stay silent, before or during a reply, before the request counts as dropped: five minutes by default. `0` waits without end, though on Node `fetch` still gives up after five minutes. |
+| `replyTimeoutMs` | How long a reply can keep coming before it counts as runaway and fails with `network`. No limit unless set. |
 | `fetch` | The `fetch` to use, for tests. |
 
 ## Your own server

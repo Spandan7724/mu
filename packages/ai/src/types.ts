@@ -75,7 +75,7 @@ export interface AssistantMessage {
   role: "assistant";
   content: AssistantContent[];
   model: string; // "provider/model-id"
-  usage: Usage; // ALWAYS present (zeroed on error)
+  usage: Usage; // ALWAYS present (on error, what had arrived)
   stopReason: StopReason;
   errorMessage?: string;
   // Set with stopReason "error" when the provider failure was classified.
@@ -225,7 +225,8 @@ export interface StreamOpts {
   // Longest silence tolerated before a reply begins or within it before it counts as dropped;
   // 0 disables.
   idleTimeoutMs?: number;
-  // Longest one reply may take before it counts as runaway and is asked for again; none unless set.
+  // Longest a reply may keep coming before it counts as runaway and is asked for again; silence is
+  // idleTimeoutMs's to end. None unless set.
   replyTimeoutMs?: number;
   headers?: Record<string, string>;
   // Injectable for the record/replay test harness.

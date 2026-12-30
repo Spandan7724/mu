@@ -118,6 +118,20 @@ describe("iterateSse idle timeout", () => {
     expect(cancelled).toBe(true);
   });
 
+  test("a reply that ends just past its limit is kept", async () => {
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        await Bun.sleep(40);
+        controller.enqueue(new TextEncoder().encode("data: whole answer\n\n"));
+        await Bun.sleep(20);
+        controller.close();
+      },
+    });
+    const seen: string[] = [];
+    for await (const event of iterateSse(body, undefined, 1000, 20)) seen.push(event.data);
+    expect(seen).toEqual(["whole answer"]);
+  });
+
   test("0 disables the limit", async () => {
     const { body } = stallAfter("data: 1\n\n");
     const iterator = iterateSse(body, undefined, 0);

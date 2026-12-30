@@ -134,7 +134,8 @@ export interface AgentOptions {
   thinkingLevel?: ThinkingLevel;
   // How long the provider may stay silent before the request is made again; 0 waits without end.
   idleTimeoutMs?: number;
-  // How long one reply may take before it counts as runaway and is asked for again; none unless set.
+  // How long a reply may keep coming before it counts as runaway and is asked for again; none
+  // unless set.
   replyTimeoutMs?: number;
   apiKey?: string;
   // Resolved for the active provider before every model request. Returning
@@ -2865,6 +2866,11 @@ export class Agent {
     message: AssistantMessage,
     request: { model: ModelInfo; messages: AgentMessage[] },
   ): Promise<boolean | { model: ModelInfo }> {
+    // A failed reply is billed for what it sent, so asking again spends the budget too.
+    if (Object.values(message.usage).some((count) => count > 0)) {
+      const line = { source: "main" as const, model: message.model, turns: 0 };
+      if (this.recordRunUsage(run, message.usage, line, request.messages)) return false;
+    }
     if (message.errorKind === "bad_request") {
       // The retry without images failed too, so images were not the cause.
       if (this.imageProbe) {

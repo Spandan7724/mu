@@ -19,6 +19,19 @@ export function updateCost(model: ModelInfo, output: AssistantMessage): void {
   output.usage.costUsd = computeCostUsd(model.pricing, output.usage);
 }
 
+// A reply cut short is billed for what it sent, but its final usage never came: counted from
+// the text, which leaves out thinking the provider kept to itself.
+function countReceived(model: ModelInfo, output: AssistantMessage): void {
+  let chars = 0;
+  for (const block of output.content) {
+    if (block.type === "text") chars += block.text.length;
+    else if (block.type === "thinking") chars += block.thinking.length;
+    else if (block.type === "toolCall") chars += JSON.stringify(block.arguments).length;
+  }
+  output.usage.outputTokens = Math.max(output.usage.outputTokens, Math.ceil(chars / 3.5));
+  updateCost(model, output);
+}
+
 // Runs the provider request in the background, converting a thrown error or an
 // abort into a terminal "error" event. `fn` must emit start/deltas/usage onto
 // the stream and set output.stopReason before returning.
@@ -41,6 +54,7 @@ export function driveStream(
     } catch (error) {
       output.stopReason = opts?.signal?.aborted ? "aborted" : "error";
       output.errorMessage = error instanceof Error ? error.message : JSON.stringify(error);
+      if (output.stopReason === "error") countReceived(model, output);
       if (output.stopReason === "error" && isAiError(error)) {
         output.errorKind = error.kind;
         if (error.retryAfterMs !== undefined) output.retryAfterMs = error.retryAfterMs;

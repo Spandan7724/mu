@@ -69,6 +69,7 @@ export async function* iterateSse(
   // A chunk ending in \r leaves its line ending undecided; a leading \n in the
   // next chunk completes that CRLF rather than starting an empty line.
   let skipLf = false;
+  let overdue = false;
 
   const drain = function* (): Generator<SseEvent> {
     if (skipLf && buffer.length > 0) {
@@ -96,8 +97,9 @@ export async function* iterateSse(
       let chunk: Awaited<ReturnType<typeof reader.read>>;
       try {
         chunk = await within(reader.read(), idleTimeoutMs);
-        // A model can fall into repeating itself: never silent, never done.
-        if (replyTimeoutMs > 0 && Date.now() - began > replyTimeoutMs) {
+        // A model can fall into repeating itself: never silent, never done. The chunk that
+        // crosses the limit may be the reply's last, so only one after it is too many.
+        if (overdue && !chunk.done) {
           throw new AiError(
             "network",
             `runaway reply: still going after ${Math.round(replyTimeoutMs / 1000)}s`,
@@ -109,6 +111,7 @@ export async function* iterateSse(
       }
       const { value, done } = chunk;
       if (done) break;
+      overdue = replyTimeoutMs > 0 && Date.now() - began > replyTimeoutMs;
       buffer += decoder.decode(value, { stream: true });
       yield* drain();
     }

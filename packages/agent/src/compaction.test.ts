@@ -673,6 +673,8 @@ describe("layer 3 — reactive recovery", () => {
       {
         content: [{ type: "text", text: "" }],
         errorMessage: "context window exceeded",
+        // A refused request is not billed.
+        usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
       },
       { content: [{ type: "text", text: "reactive summary" }] },
       { content: [{ type: "text", text: "answer" }] },
@@ -749,6 +751,17 @@ describe("transient provider errors", () => {
     expect(result.reason).toBe("error");
     expect(result.error).toBe(overloaded.errorMessage);
     expect(provider.callCount).toBe(5);
+  });
+
+  test("failed replies count towards the cost, and asking again stops at the budget", async () => {
+    const provider = new FakeProvider(
+      Array.from({ length: 10 }, () => ({ ...overloaded, usage: { costUsd: 0.5 } })),
+    );
+    const agent = new Agent({ provider, model: fakeModel, budget: { maxCostUsd: 0.8 } });
+    const result = await agent.run("runaway");
+    expect(result.reason).toBe("maxCostUsd");
+    expect(result.usage.costUsd).toBe(1);
+    expect(provider.callCount).toBe(2);
   });
 
   test("a wait longer than the cap is not sat out", async () => {

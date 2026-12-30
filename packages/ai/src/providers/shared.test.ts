@@ -1,12 +1,29 @@
 import { describe, expect, test } from "bun:test";
 import { AiError } from "../errors.ts";
-import { postSse } from "./shared.ts";
+import type { ModelInfo } from "../types.ts";
+import { driveStream, postSse } from "./shared.ts";
 
 // Accepts the request and never answers, like a dropped connection nobody closed.
 const silent = ((_url: string, init: RequestInit) =>
   new Promise((_, reject) => {
     init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
   })) as unknown as typeof fetch;
+
+describe("driveStream", () => {
+  const pricing = { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 };
+  const model = { provider: "a", id: "b", pricing } as ModelInfo;
+  const cutOff = (reported: number) =>
+    driveStream(model, undefined, async (_stream, output) => {
+      output.usage.outputTokens = reported;
+      output.content.push({ type: "text", text: "again! ".repeat(500) });
+      throw new AiError("network", "runaway reply");
+    }).result();
+
+  test("a reply cut short counts the text it sent, unless the provider reported more", async () => {
+    expect((await cutOff(1)).usage).toMatchObject({ outputTokens: 1000, costUsd: 0.002 });
+    expect((await cutOff(4000)).usage).toMatchObject({ outputTokens: 4000, costUsd: 0.008 });
+  });
+});
 
 describe("postSse", () => {
   test("a reply that never begins counts as a dropped connection, which is retried", async () => {
