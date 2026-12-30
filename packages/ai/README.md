@@ -132,7 +132,7 @@ The third argument to `stream()` takes:
 | `maxTokens`, `temperature` | Output limit and sampling. |
 | `signal` | An `AbortSignal`. Aborting ends the reply with `stopReason: "aborted"`. |
 | `maxRetries`, `onRetry` | Retries for temporary failures. |
-| `idleTimeoutMs` | How long a stream can stay silent before it counts as dropped. |
+| `idleTimeoutMs` | How long the provider can stay silent, before or during a reply, before the request counts as dropped: five minutes by default. `0` waits without end, though on Node `fetch` still gives up after five minutes. |
 | `fetch` | The `fetch` to use, for tests. |
 
 ## Your own server

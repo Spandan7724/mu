@@ -71,14 +71,20 @@ export async function postSse(
   const silent = new AbortController();
   const timer = idleTimeoutMs > 0 ? setTimeout(() => silent.abort(), idleTimeoutMs) : undefined;
   const signal = opts?.signal ? AbortSignal.any([opts.signal, silent.signal]) : silent.signal;
+  const init = {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "text/event-stream", ...headers },
+    body: JSON.stringify(body),
+    signal,
+    // Bun drops a silent request after some minutes of its own accord, whatever limit is set here.
+    timeout: false,
+  };
   let response: Response;
+  let refusal = "";
   try {
-    response = await doFetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "text/event-stream", ...headers },
-      body: JSON.stringify(body),
-      signal,
-    });
+    response = await doFetch(url, init);
+    // Within the same limit: a server may stall here too, and the status alone says enough.
+    if (!response.ok) refusal = await response.text().catch(() => "");
   } catch (error) {
     if (opts?.signal?.aborted) throw error;
     if (silent.signal.aborted) {
@@ -92,10 +98,7 @@ export async function postSse(
   } finally {
     clearTimeout(timer);
   }
-  if (!response.ok) {
-    const text = await response.text();
-    throw classifyHttpError(response.status, text, response.headers);
-  }
+  if (!response.ok) throw classifyHttpError(response.status, refusal, response.headers);
   if (!response.body) throw new AiError("api", "response has no body");
   return response;
 }
