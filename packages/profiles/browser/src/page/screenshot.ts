@@ -1,4 +1,5 @@
 import type { Tab } from "../browser/tabs.ts";
+import { CdpError } from "../cdp/connection.ts";
 
 export const MAX_SCREENSHOT_WIDTH = 1280;
 const MAX_FULL_PAGE_HEIGHT = 10_000;
@@ -44,15 +45,26 @@ interface ScreenshotOptions {
 const taking = new WeakMap<Tab, Promise<unknown>>();
 
 export function captureScreenshot(tab: Tab, options: ScreenshotOptions = {}): Promise<Screenshot> {
+  const { signal } = options;
+  const aborted = () => new CdpError("aborted", "Page.captureScreenshot", "aborted");
   const shot = (taking.get(tab) ?? Promise.resolve()).then(() => {
-    options.signal?.throwIfAborted();
+    if (signal?.aborted) throw aborted();
+    // One may have opened during the wait, and a page under a dialog never answers.
+    if (tab.dialog) throw new Error("the page is blocked by a dialog");
     return takeScreenshot(tab, options);
   });
   taking.set(
     tab,
     shot.catch(() => {}),
   );
-  return shot;
+  if (!signal) return shot;
+  // An abort ends the wait for the shots ahead; the queue keeps its order.
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(aborted());
+    if (signal.aborted) onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    shot.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
 }
 
 async function takeScreenshot(tab: Tab, options: ScreenshotOptions): Promise<Screenshot> {

@@ -126,6 +126,34 @@ describeWithBrowser("screenshots in real headless Chrome", () => {
     }
   });
 
+  test("a shot waiting its turn ends at once when aborted, and isn't tried under a dialog", async () => {
+    const tab = await vision.browser.activeTab();
+    const { session } = tab;
+    const send = session.send.bind(session);
+    const first = Promise.withResolvers<void>();
+    let sent = 0;
+    session.send = (async (method: string, ...rest: unknown[]) => {
+      if (method === "Page.captureScreenshot" && ++sent === 1) await first.promise;
+      return send(method as never, ...(rest as []));
+    }) as never;
+    try {
+      const running = captureScreenshot(tab);
+      const stop = new AbortController();
+      const stopped = captureScreenshot(tab, { signal: stop.signal });
+      const blocked = captureScreenshot(tab);
+      setTimeout(() => stop.abort(), 20);
+      expect(await stopped.catch((error) => error.kind)).toBe("aborted");
+      tab.dialog = { type: "alert", message: "Hi" } as typeof tab.dialog;
+      first.resolve();
+      expect((await running).data.length).toBeGreaterThan(500);
+      expect(await blocked.catch((error) => error.message)).toContain("blocked by a dialog");
+      expect(sent).toBe(1);
+    } finally {
+      tab.dialog = undefined;
+      session.send = send as never;
+    }
+  });
+
   test("high-DPR pages are captured at CSS size", async () => {
     const tab = await vision.browser.activeTab();
     await tab.session.send("Emulation.setDeviceMetricsOverride", {
