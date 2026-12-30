@@ -3,6 +3,7 @@ import { StreamingToolArgs } from "../json.ts";
 import { withRetries } from "../retry.ts";
 import { iterateSse } from "../sse.ts";
 import type { AssistantStream } from "../stream.ts";
+import { MODEL_DEFAULT_THINKING } from "../thinking.ts";
 import type {
   AiMessage,
   Credential,
@@ -421,7 +422,10 @@ function buildBody(model: ModelInfo, ctx: LlmContext, opts?: StreamOpts): Json {
   }
   if (opts?.temperature !== undefined) body.temperature = opts.temperature;
   if (model.thinking && opts?.thinkingLevel && opts.thinkingLevel !== "off") {
-    body.reasoning = { effort: opts.thinkingLevel, summary: "auto" };
+    body.reasoning = {
+      ...(opts.thinkingLevel === MODEL_DEFAULT_THINKING ? {} : { effort: opts.thinkingLevel }),
+      summary: "auto",
+    };
     if (!isCodex) body.include = ["reasoning.encrypted_content"];
   }
   return body;
@@ -655,7 +659,7 @@ export function streamOpenAI(
           output.usage.cacheReadTokens = cached;
           output.usage.cacheWriteTokens = written;
           output.usage.outputTokens = (usage.output_tokens as number) ?? 0;
-          updateCost(model, output);
+          updateCost(model, output, usage);
         }
         if (type === "response.completed") {
           output.stopReason = sawFunctionCall ? "toolUse" : "end";

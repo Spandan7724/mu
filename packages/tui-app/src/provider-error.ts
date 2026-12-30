@@ -12,6 +12,15 @@ export function providerErrorText(raw: string): string {
         ? `Usage limit reached. Try again in about ${Math.ceil(seconds / 60)} min.`
         : "Usage limit reached. Try again later.";
     }
+    const details: unknown[] = Array.isArray(error.details) ? error.details : [];
+    const info = details.find(
+      (detail) => (detail as { reason?: unknown } | null)?.reason === "GoUsageLimitError",
+    ) as { metadata?: { limitName?: unknown } } | undefined;
+    if (error.type === "GoUsageLimitError" || info) {
+      const name = (info ?? payload).metadata?.limitName;
+      const limit = typeof name === "string" && name ? `${name} limit` : "usage limit";
+      return `OpenCode Go ${limit} reached. Switch to a free model, or turn on "Use balance" in the OpenCode Console.`;
+    }
     const message = typeof error === "string" ? error : error.message;
     if (typeof message === "string" && message.trim()) return message.trim();
   } catch {}

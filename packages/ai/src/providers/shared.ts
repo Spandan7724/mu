@@ -15,8 +15,19 @@ export function newAssistantMessage(model: ModelInfo): AssistantMessage {
   };
 }
 
-export function updateCost(model: ModelInfo, output: AssistantMessage): void {
-  output.usage.costUsd = computeCostUsd(model.pricing, output.usage);
+// OpenCode's gateway reports each request at the model's price, including the peak-hour and
+// long-context rates that the catalog's flat pricing leaves out.
+function reportedCostUsd(usage: Record<string, unknown> | undefined): number | undefined {
+  const cost = (usage?.opencode as { list_cost?: unknown } | null | undefined)?.list_cost;
+  return typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : undefined;
+}
+
+export function updateCost(
+  model: ModelInfo,
+  output: AssistantMessage,
+  usage?: Record<string, unknown>,
+): void {
+  output.usage.costUsd = reportedCostUsd(usage) ?? computeCostUsd(model.pricing, output.usage);
 }
 
 // A reply cut short is billed for what it sent, but its final usage never came: counted from

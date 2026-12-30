@@ -57,6 +57,7 @@ const CONTEXT_TOO_LONG_PATTERNS = [
   /exceeds the maximum number of tokens/i,
   /input token count.*exceeds/i,
   /too many total text bytes/i,
+  /body exceeds \d+ bytes/i,
 ];
 
 export function isContextTooLongMessage(message: string): boolean {
@@ -85,6 +86,22 @@ function parseRetryAfter(headers: Headers | Record<string, unknown>): number | u
   return undefined;
 }
 
+// Used-up plans, budgets and free allowances: a retry meets the same refusal until they reset.
+const USAGE_LIMIT_CODES = new Set([
+  "usage_limit_reached",
+  "GoUsageLimitError",
+  "BudgetLimitError",
+  "FreeUsageLimitError",
+]);
+
+function isUsageLimit(error: Json | undefined): boolean {
+  // Google-style errors name the refusal in an ErrorInfo detail.
+  const details = Array.isArray(error?.details) ? error.details : [];
+  return [error?.type, error?.code, ...details.map((detail) => record(detail)?.reason)].some(
+    (code) => typeof code === "string" && USAGE_LIMIT_CODES.has(code),
+  );
+}
+
 export function classifyHttpError(status: number, body: string, headers: Headers): AiError {
   const opts = { status, retryAfterMs: parseRetryAfter(headers) } as {
     status: number;
@@ -97,8 +114,7 @@ export function classifyHttpError(status: number, body: string, headers: Headers
     try {
       payload = record(JSON.parse(body));
     } catch {}
-    const detail = record(payload?.error) ?? payload;
-    const quota = detail?.type === "usage_limit_reached" || detail?.code === "usage_limit_reached";
+    const quota = isUsageLimit(record(payload?.error) ?? payload);
     return new AiError(quota ? "api" : "rate_limit", body, opts);
   }
   if (status === 529 || status === 503) return new AiError("overloaded", body, opts);

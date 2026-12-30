@@ -166,7 +166,7 @@ function buildBody(model: ModelInfo, ctx: LlmContext, opts?: StreamOpts): Json {
   if (opts?.sessionId) {
     if (model.provider === "openrouter") {
       body.user = opts.sessionId;
-    } else if (model.provider !== "inception") {
+    } else if (model.provider !== "inception" && model.provider !== "opencode-go") {
       body.prompt_cache_key = opts.sessionId;
     }
   }
@@ -247,7 +247,7 @@ export function streamOpenAICompletions(
         output.usage.cacheReadTokens = cached;
         output.usage.cacheWriteTokens = written;
         output.usage.outputTokens = usageNumber(usage.completion_tokens);
-        updateCost(model, output);
+        updateCost(model, output, usage);
       }
 
       const choice = (event.choices as Json[] | undefined)?.[0];

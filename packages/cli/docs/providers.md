@@ -100,6 +100,21 @@ mu --model inception/mercury-3
 
 Mercury 3, Mercury 2.5 and Mercury 2 are available. Their reasoning levels are `instant`, `low`, `medium` and `high`.
 
+## OpenCode Go
+
+[OpenCode Go](https://opencode.ai/docs/console/go/) is a monthly subscription to a set of coding models. Subscribe in the [OpenCode Console](https://opencode.ai/console), create an API key there in the workspace that has the subscription, then run `/login`, choose **Sign in with an API key** and pick **OpenCode Go**. You can set `OPENCODE_API_KEY` instead:
+
+```sh
+export OPENCODE_API_KEY="your_opencode_api_key"
+mu --model opencode-go/kimi-k3.1-pro
+```
+
+`/model` lists the Go models your key can use. If a model has a `default` reasoning level, choosing it leaves the amount of reasoning to the model.
+
+Costs in Mu are at the model's list price, which is how Go measures usage. They count towards your Go limits and aren't an extra charge. When you reach a limit, Mu stops and says which one. You can switch to a free Go model, or turn on **Use balance** in the Console to continue on your workspace balance.
+
+Go's free Contributor models may use your requests for training. Go's documentation lists how long each model keeps your data.
+
 ## Local models with llama.cpp
 
 Mu looks for a `llama-server` at `http://127.0.0.1:8000` and lists the model it serves as `llama-cpp/<alias>`, where the alias is the server's `--alias`:

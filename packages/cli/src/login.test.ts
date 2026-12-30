@@ -107,5 +107,6 @@ describe("/login provider registry", () => {
       },
     ]);
     expect(providerName("openai-codex")).toBe("OpenAI");
+    expect(providerName("opencode-go")).toBe("OpenCode Go");
   });
 });

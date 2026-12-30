@@ -104,6 +104,8 @@ export function providerName(provider: string): string {
     inception: "Inception Labs",
     "github-copilot": "GitHub Copilot",
     "kimi-coding": "Kimi Code",
+    opencode: "OpenCode Zen",
+    "opencode-go": "OpenCode Go",
     openrouter: "OpenRouter",
     xai: "xAI",
     zai: "Z.AI",

@@ -1,4 +1,5 @@
 import type { LlmApi, ModelInfo } from "./types.ts";
+import { VERSION } from "./version.ts";
 
 export interface BuiltinProviderConfig {
   id: string;
@@ -9,9 +10,10 @@ export interface BuiltinProviderConfig {
   auth?: "bearer" | "anthropic" | "google" | "azure" | "cloudflare" | "none";
   headers?: Record<string, string>;
   // The provider caches a prompt prefix only where a request marks it. `true`
-  // covers every model; a string covers model ids with that prefix. Providers
-  // without it cache implicitly or not at all.
-  cacheBreakpoints?: true | string;
+  // covers every model; a string covers model ids with that prefix; an object
+  // covers models served over that API. Providers without it cache implicitly or
+  // not at all.
+  cacheBreakpoints?: true | string | { api: LlmApi };
 }
 
 const configs: BuiltinProviderConfig[] = [
@@ -194,8 +196,11 @@ const configs: BuiltinProviderConfig[] = [
     id: "opencode-go",
     name: "OpenCode Go",
     api: "openai-completions",
-    baseUrl: "https://opencode.ai/zen/go/v1",
+    baseUrl: "https://opencode.ai/inference/go/openai/v1",
     env: ["OPENCODE_API_KEY"],
+    // Go asks each client to name itself rather than send an HTTP library's default.
+    headers: { "user-agent": `mu-agent/${VERSION}` },
+    cacheBreakpoints: { api: "anthropic-messages" },
   },
   {
     id: "openrouter",
@@ -245,6 +250,7 @@ export function providerConfig(id: string): BuiltinProviderConfig | undefined {
 
 export function usesCacheBreakpoints(model: ModelInfo): boolean {
   const declared = builtinProviderConfigs.get(model.provider)?.cacheBreakpoints;
+  if (typeof declared === "object") return modelApi(model) === declared.api;
   return declared === true || (typeof declared === "string" && model.id.startsWith(declared));
 }
 

@@ -5,6 +5,7 @@ import {
   providerConfig,
   providerEnvVars,
 } from "./provider-config.ts";
+import { openCodeGoBaseUrl, openCodeGoThinking } from "./providers/opencode-go.ts";
 import { providers as registeredProviders } from "./registry.ts";
 import type { Credential, LlmApi, ModelInfo, Provider } from "./types.ts";
 
@@ -193,6 +194,17 @@ function thinkingLevels(model: JsonObject): string[] | undefined {
   return levels.length > 0 ? levels : undefined;
 }
 
+function goThinking(api: LlmApi, model: JsonObject): Partial<ModelInfo> {
+  const options = Array.isArray(model.reasoning_options) ? model.reasoning_options : [];
+  const offers = (type: string) =>
+    options.some((option) => isObject(option) && option.type === type);
+  return openCodeGoThinking(api, {
+    efforts: thinkingLevels(model) ?? [],
+    toggle: offers("toggle"),
+    budget: offers("budget_tokens"),
+  });
+}
+
 function apiForModel(provider: string, model: JsonObject): LlmApi {
   if (provider === "cloudflare-ai-gateway" && typeof model.id === "string") {
     if (model.id.startsWith("openai/")) return "openai-responses";
@@ -249,11 +261,10 @@ function routedModel(
     if (upstream === "openai" || upstream === "anthropic") id = id.slice(slash + 1);
   } else if (provider === "fireworks" && api === "openai-completions") {
     baseUrl = "https://api.fireworks.ai/inference/v1";
-  } else if (
-    (provider === "opencode" || provider === "opencode-go") &&
-    api === "anthropic-messages"
-  ) {
+  } else if (provider === "opencode" && api === "anthropic-messages") {
     baseUrl = baseUrl?.replace(/\/v1$/, "");
+  } else if (provider === "opencode-go") {
+    baseUrl = openCodeGoBaseUrl(api);
   }
   return { id, api, ...(baseUrl ? { baseUrl } : {}) };
 }
@@ -297,6 +308,7 @@ function toModelInfo(provider: string, model: JsonObject): ModelInfo | undefined
       ? { defaultThinkingLevel: knownInception.defaultThinkingLevel }
       : {}),
     ...(thinking && provider === "anthropic" ? { thinkingMode: thinkingMode(model) } : {}),
+    ...(thinking && provider === "opencode-go" ? goThinking(route.api, model) : {}),
     pricing: {
       input: finiteNumber(cost.input) ?? 0,
       output: finiteNumber(cost.output) ?? 0,
@@ -651,6 +663,7 @@ const DEFAULT_MODEL_IDS: Readonly<Record<string, string>> = {
   "kimi-coding": "kimi-for-coding",
   inception: "mercury-3",
   xai: "grok-4.3",
+  "opencode-go": "kimi-k3.1-pro",
 };
 
 export function defaultModelId(provider: string): string | undefined {

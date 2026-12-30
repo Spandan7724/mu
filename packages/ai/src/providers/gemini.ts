@@ -2,6 +2,7 @@ import { AiError } from "../errors.ts";
 import { withRetries } from "../retry.ts";
 import { iterateSse } from "../sse.ts";
 import type { AssistantStream } from "../stream.ts";
+import { MODEL_DEFAULT_THINKING } from "../thinking.ts";
 import type {
   AiMessage,
   LlmContext,
@@ -15,7 +16,16 @@ import { driveStream, postSse, updateCost } from "./shared.ts";
 
 type Json = Record<string, unknown>;
 
-function convertContents(messages: AiMessage[]): {
+// Go serves only Gemini 3 and later, which take an effort level instead of a token budget and
+// match each function response to its call by id.
+function takesLevelsAndCallIds(model: ModelInfo): boolean {
+  return model.provider === "opencode-go";
+}
+
+function convertContents(
+  messages: AiMessage[],
+  callIds: boolean,
+): {
   contents: Json[];
   toolNames: Map<string, string>;
 } {
@@ -53,7 +63,11 @@ function convertContents(messages: AiMessage[]): {
         } else if (block.type === "toolCall") {
           toolNames.set(block.id, block.name);
           parts.push({
-            functionCall: { name: block.name, args: block.arguments ?? {} },
+            functionCall: {
+              ...(callIds ? { id: block.id } : {}),
+              name: block.name,
+              args: block.arguments ?? {},
+            },
             ...(block.signature ? { thoughtSignature: block.signature } : {}),
           });
         }
@@ -68,6 +82,7 @@ function convertContents(messages: AiMessage[]): {
       const parts: Json[] = [
         {
           functionResponse: {
+            ...(callIds ? { id: msg.toolCallId } : {}),
             name,
             response: msg.isError ? { error: text } : { output: text },
           },
@@ -109,7 +124,9 @@ function thinkingBudget(level: ThinkingLevel): number {
 }
 
 function buildBody(model: ModelInfo, ctx: LlmContext, opts?: StreamOpts): Json {
-  const body: Json = { contents: convertContents(ctx.messages).contents };
+  const body: Json = {
+    contents: convertContents(ctx.messages, takesLevelsAndCallIds(model)).contents,
+  };
   if (ctx.systemPrompt && ctx.systemPrompt.length > 0) {
     body.systemInstruction = { parts: ctx.systemPrompt.map((s) => ({ text: s.text })) };
   }
@@ -126,7 +143,14 @@ function buildBody(model: ModelInfo, ctx: LlmContext, opts?: StreamOpts): Json {
   }
   const generationConfig: Json = { maxOutputTokens: opts?.maxTokens ?? model.maxOutput };
   if (opts?.temperature !== undefined) generationConfig.temperature = opts.temperature;
-  if (model.thinking && opts?.thinkingLevel) {
+  if (model.thinking && opts?.thinkingLevel && takesLevelsAndCallIds(model)) {
+    generationConfig.thinkingConfig = {
+      ...(opts.thinkingLevel === MODEL_DEFAULT_THINKING
+        ? {}
+        : { thinkingLevel: opts.thinkingLevel }),
+      includeThoughts: true,
+    };
+  } else if (model.thinking && opts?.thinkingLevel) {
     generationConfig.thinkingConfig = {
       thinkingBudget: thinkingBudget(opts.thinkingLevel),
       includeThoughts: opts.thinkingLevel !== "off" && opts.thinkingLevel !== "none",
@@ -241,7 +265,7 @@ export function streamGemini(
         output.usage.outputTokens =
           ((usage.candidatesTokenCount as number) ?? 0) +
           ((usage.thoughtsTokenCount as number) ?? 0);
-        updateCost(model, output);
+        updateCost(model, output, usage);
       }
       if (!candidate) continue;
 
@@ -290,7 +314,10 @@ export function streamGemini(
           const contentIndex = output.content.length;
           const toolCall = {
             type: "toolCall" as const,
-            id: `call_${toolCallCounter++}_${call.name as string}`,
+            id:
+              takesLevelsAndCallIds(model) && typeof call.id === "string" && call.id
+                ? call.id
+                : `call_${toolCallCounter++}_${call.name as string}`,
             name: call.name as string,
             arguments: (call.args as Record<string, unknown>) ?? {},
             ...(typeof part.thoughtSignature === "string"

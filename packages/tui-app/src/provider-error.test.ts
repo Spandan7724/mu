@@ -8,6 +8,17 @@ test("usage limits show only the wait time", () => {
   );
 });
 
+test("an OpenCode Go limit names itself and the ways to keep going", () => {
+  const metadata = { workspace: "wrk_1", limitName: "5 hour" };
+  const text =
+    'OpenCode Go 5 hour limit reached. Switch to a free model, or turn on "Use balance" in the OpenCode Console.';
+  const error = { type: "GoUsageLimitError", message: "Go usage limit exceeded" };
+  expect(providerErrorText(JSON.stringify({ type: "error", error, metadata }))).toBe(text);
+  const details = [{ reason: "GoUsageLimitError", metadata }];
+  expect(providerErrorText(JSON.stringify({ error: { code: 429, details } }))).toBe(text);
+  expect(providerErrorText(JSON.stringify({ error }))).toStartWith("OpenCode Go usage limit");
+});
+
 test("provider errors omit payloads and fetch debugging advice", () => {
   expect(providerErrorText("{" + '"error":{"message":"Slow down"}}')).toBe("Slow down");
   expect(

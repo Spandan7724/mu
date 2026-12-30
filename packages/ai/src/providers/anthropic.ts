@@ -4,6 +4,7 @@ import { usesCacheBreakpoints } from "../provider-config.ts";
 import { withRetries } from "../retry.ts";
 import { iterateSse } from "../sse.ts";
 import type { AssistantStream } from "../stream.ts";
+import { MODEL_DEFAULT_THINKING } from "../thinking.ts";
 import type {
   AiMessage,
   AssistantContent,
@@ -28,6 +29,12 @@ const API_VERSION = "2023-06-01";
 
 const CACHE_CONTROL = { type: "ephemeral" } as const;
 
+const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
+
+function servesClaudeOnGo(model: ModelInfo): boolean {
+  return model.provider === "opencode-go" && model.id.startsWith("claude-");
+}
+
 type Json = Record<string, unknown>;
 
 function convertUserBlocks(content: (UserContent | ToolResultContent)[]): Json[] {
@@ -43,7 +50,7 @@ function convertUserBlocks(content: (UserContent | ToolResultContent)[]): Json[]
     );
 }
 
-function convertAssistantBlocks(content: AssistantContent[]): Json[] {
+function convertAssistantBlocks(content: AssistantContent[], unsignedThinking: boolean): Json[] {
   const blocks: Json[] = [];
   for (const block of content) {
     if (block.type === "text") {
@@ -54,6 +61,8 @@ function convertAssistantBlocks(content: AssistantContent[]): Json[] {
         blocks.push({ type: "redacted_thinking", data: block.signature ?? "" });
       } else if (block.signature) {
         blocks.push({ type: "thinking", thinking: block.thinking, signature: block.signature });
+      } else if (block.thinking.trim().length > 0 && unsignedThinking) {
+        blocks.push({ type: "thinking", thinking: block.thinking, signature: "" });
       } else if (block.thinking.trim().length > 0) {
         // Unsigned thinking (e.g. from an aborted stream) is replayed as text.
         blocks.push({ type: "text", text: block.thinking });
@@ -70,7 +79,9 @@ function convertAssistantBlocks(content: AssistantContent[]): Json[] {
   return blocks;
 }
 
-function convertMessages(messages: AiMessage[], cacheControl: boolean): Json[] {
+function convertMessages(model: ModelInfo, messages: AiMessage[], cacheControl: boolean): Json[] {
+  // Go's other makers' models (Qwen, MiniMax) send thinking unsigned and take it back that way.
+  const unsignedThinking = model.provider === "opencode-go" && !servesClaudeOnGo(model);
   const out: Json[] = [];
   for (let i = 0; i < messages.length; i++) {
     const msg = messages[i] as AiMessage;
@@ -78,7 +89,7 @@ function convertMessages(messages: AiMessage[], cacheControl: boolean): Json[] {
       const blocks = convertUserBlocks(msg.content);
       if (blocks.length > 0) out.push({ role: "user", content: blocks });
     } else if (msg.role === "assistant") {
-      const blocks = convertAssistantBlocks(msg.content);
+      const blocks = convertAssistantBlocks(msg.content, unsignedThinking);
       if (blocks.length > 0) out.push({ role: "assistant", content: blocks });
     } else {
       // Group consecutive tool results into one user message.
@@ -123,6 +134,7 @@ function buildThinking(model: ModelInfo, level: ThinkingLevel | undefined, body:
     return;
   }
   if (model.thinkingMode === "budget") {
+    if (level === MODEL_DEFAULT_THINKING) return;
     const budgets: Record<string, number> = { low: 4096, medium: 8192, high: 16384 };
     body.thinking = {
       type: "enabled",
@@ -131,8 +143,16 @@ function buildThinking(model: ModelInfo, level: ThinkingLevel | undefined, body:
     };
     return;
   }
-  body.thinking = { type: "adaptive", display: "summarized" };
-  body.output_config = { effort: level };
+  body.thinking = {
+    type: "adaptive",
+    display: "summarized",
+    // Compaction and evicted results change what came before a kept thinking block, which
+    // Claude 5.5 and later refuse on every retry unless told to drop the block.
+    ...(servesClaudeOnGo(model)
+      ? { block_binding: { prefix_mismatch_behavior: "drop_block" } }
+      : {}),
+  };
+  if (level !== MODEL_DEFAULT_THINKING) body.output_config = { effort: level };
 }
 
 function buildBody(model: ModelInfo, ctx: LlmContext, opts?: StreamOpts): Json {
@@ -140,7 +160,7 @@ function buildBody(model: ModelInfo, ctx: LlmContext, opts?: StreamOpts): Json {
   const body: Json = {
     model: model.id,
     max_tokens: opts?.maxTokens ?? model.maxOutput,
-    messages: convertMessages(ctx.messages, cacheControl),
+    messages: convertMessages(model, ctx.messages, cacheControl),
     stream: true,
   };
 
@@ -210,6 +230,9 @@ export function streamAnthropic(
         const baseUrl = credentialBaseUrl(model, credential, opts);
         const headers: Record<string, string> = {
           "anthropic-version": API_VERSION,
+          ...((body.thinking as Json | undefined)?.block_binding
+            ? { "anthropic-beta": THINKING_BINDING_BETA }
+            : {}),
           ...credentialHeaders(model, credential),
           ...opts?.headers,
         };
@@ -356,7 +379,7 @@ export function streamAnthropic(
           if (usage.cache_creation_input_tokens != null) {
             output.usage.cacheWriteTokens = usage.cache_creation_input_tokens as number;
           }
-          updateCost(model, output);
+          updateCost(model, output, usage);
         }
       }
     }

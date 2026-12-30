@@ -11,7 +11,7 @@ import {
   registerModels,
 } from "@mu-agent/agent";
 
-const CACHE_VERSION = 8;
+const CACHE_VERSION = 9;
 // A backstop for the whole refresh; models.dev and each provider bound their own stalls.
 const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_ATTEMPTS = 2;

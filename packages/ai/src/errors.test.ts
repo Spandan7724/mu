@@ -49,6 +49,7 @@ describe("classifyHttpError", () => {
       "This model's maximum context window was exceeded",
       "error code context_length_exceeded",
       "The input token count (2000000) exceeds the maximum",
+      "decoded body exceeds 50331648 bytes",
     ]) {
       expect(classifyHttpError(400, msg, h()).kind).toBe("context_too_long");
     }
