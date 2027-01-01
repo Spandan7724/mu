@@ -155,6 +155,24 @@ describe("Agent", () => {
     ).toContain("Invalid arguments");
   });
 
+  test("a stream that fails while an event is being handled reports it from result() only", async () => {
+    const agent = new Agent({ provider: new FakeProvider([]), model: fakeModel });
+    const unhandled: unknown[] = [];
+    const note = (error: unknown) => unhandled.push(error);
+    process.on("unhandledRejection", note);
+    try {
+      const stream = agent.stream("go", { output: z.object({ ok: z.boolean() }) });
+      for await (const _ of stream) {
+        agent.abort();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      await expect(stream.result()).rejects.toBeInstanceOf(StructuredOutputError);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", note);
+    }
+  });
+
   test("streaming updates reach the tool's update callback", async () => {
     const provider = new FakeProvider([
       { content: [{ type: "toolCall", id: "c1", name: "chatty", arguments: {} }] },

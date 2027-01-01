@@ -2045,6 +2045,9 @@ export class Agent {
         waiters.shift()?.({ value: undefined as never, done: true });
       }
     });
+    // The run may fail while the caller still handles earlier events. result() reports it; until
+    // then it must not count as unhandled, which ends the process.
+    finished.catch(() => {});
 
     return {
       async *[Symbol.asyncIterator]() {
