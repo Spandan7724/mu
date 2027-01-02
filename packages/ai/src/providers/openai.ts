@@ -30,7 +30,7 @@ const CODEX_BASE_URL = "https://chatgpt.com/backend-api/codex";
 // ChatGPT gates each plan model on a minimum Codex CLI release, so discovery must
 // report a Codex version, never mu's own. The floor is the last release verified
 // against mu; the latest published release lifts it as OpenAI raises the gates.
-export const CODEX_CLIENT_VERSION_FLOOR = "0.157.1";
+export const CODEX_CLIENT_VERSION_FLOOR = "0.180.0";
 const CODEX_RELEASE_URL = "https://registry.npmjs.org/@openai/codex/latest";
 const CODEX_RELEASE_TIMEOUT_MS = 5_000;
 const MAX_OPENAI_CACHE_KEY_LENGTH = 64;

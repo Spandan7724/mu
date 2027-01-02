@@ -13,7 +13,7 @@ import {
 } from "./catalog.ts";
 import { addUsage, computeCostUsd, zeroUsage } from "./cost.ts";
 import { discoverGitHubCopilotModels } from "./providers/github-copilot.ts";
-import { openaiCodex } from "./providers/openai.ts";
+import { CODEX_CLIENT_VERSION_FLOOR, openaiCodex } from "./providers/openai.ts";
 import type { ModelInfo, Provider } from "./types.ts";
 
 const codingPlanFallbacks = {
@@ -534,9 +534,34 @@ describe("catalog refresh merges rather than replaces", () => {
     expect(findModel("openai-codex/gpt-5.6-sol")).toBeDefined();
     expect(findModel("openai-codex/gpt-5.6-terra")).toBeDefined();
     expect(warnings).toEqual([
-      "Codex version lookup failed; using bundled client 0.157.1",
-      "Could not discover ChatGPT models: catalog returned no models for Codex client 0.157.1",
+      `Codex version lookup failed; using bundled client ${CODEX_CLIENT_VERSION_FLOOR}`,
+      `Could not discover ChatGPT models: catalog returned no models for Codex client ${CODEX_CLIENT_VERSION_FLOOR}`,
     ]);
+  });
+
+  test("an npm outage cannot remove models from a legacy ChatGPT catalog", async () => {
+    const cached = { ...(findModel("openai-codex/gpt-5.6-sol") as ModelInfo), id: "gpt-cached" };
+    registerModels([cached]);
+    const warnings: string[] = [];
+    let calls = 0;
+    await refreshModels({
+      providers: [openaiCodex],
+      catalog: {
+        providers: ["google"],
+        models: [{ ...cached, provider: "google", id: "gemini-offline-test" }],
+      },
+      reuseCatalog: true,
+      getCredentials: async () => ({ type: "oauth", accessToken: "test", accountId: "test" }),
+      fetch: async (input) => {
+        if (String(input).includes("npmjs")) throw new Error("offline");
+        calls++;
+        return Response.json({ models: [{ slug: "gpt-old", context_window: 100000 }] });
+      },
+      onWarning: (warning) => warnings.push(warning),
+    });
+    expect(calls).toBe(0);
+    expect(findModel("openai-codex/gpt-cached")).toEqual(cached);
+    expect(warnings[0]).toContain("keeping cached");
   });
 
   test("empty provider discovery preserves every coding-plan fallback", async () => {

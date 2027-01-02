@@ -449,8 +449,17 @@ async function fetchCatalog(
   throw lastError;
 }
 
+function normalizePlanModel(model: ModelInfo): ModelInfo {
+  return model.provider === "openrouter" && model.id === "openrouter/auto"
+    ? { ...model, id: "auto" }
+    : model;
+}
+
 function storedCatalogResult(catalog: PublicCatalog): DiscoveryResult {
-  return { models: [...catalog.models], authoritativeProviders: new Set(catalog.providers) };
+  return {
+    models: catalog.models.map(normalizePlanModel),
+    authoritativeProviders: new Set(catalog.providers),
+  };
 }
 
 async function discoverPublicModels(options: ModelDiscoveryOptions): Promise<DiscoveryResult> {
@@ -479,7 +488,7 @@ async function discoverPublicModels(options: ModelDiscoveryOptions): Promise<Dis
         const entry = typeof value.id === "string" ? value : { ...value, id };
         const model = toModelInfo(providerId, entry);
         if (model) {
-          discovered.push(model);
+          discovered.push(normalizePlanModel(model));
           compatible++;
         }
       }
@@ -534,11 +543,15 @@ async function discoverModelSources(options: ModelDiscoveryOptions): Promise<Dis
           ...(getCredentials ? { getCredentials: () => getCredentials(provider.id) } : {}),
           currentModels,
           onWarning: options.onWarning,
-          codexClientVersion: options.codexClientVersion,
-          onCodexClientVersion: options.onCodexClientVersion,
-          hasCachedModels: currentModels.some(
-            (model) => model.provider === provider.id && !bundledModels.includes(model),
-          ),
+          ...(provider.id === "openai-codex"
+            ? {
+                codexClientVersion: options.codexClientVersion,
+                onCodexClientVersion: options.onCodexClientVersion,
+                hasCachedModels: currentModels.some(
+                  (model) => model.provider === provider.id && !bundledModels.includes(model),
+                ),
+              }
+            : {}),
           catalogModels: withCatalog,
         })
         .then((discovered) => {
@@ -602,12 +615,11 @@ export async function refreshModels(options: ModelDiscoveryOptions = {}): Promis
   // cached/bundled metadata.
   const merged = models.filter((model) => !discovered.authoritativeProviders.has(model.provider));
   for (const fallback of bundledModels) {
-    // The public coding-plan list can omit the documented GLM-5.1 route.
-    if (
-      discovered.authoritativeProviders.has(fallback.provider) &&
-      !(fallback.provider === "zai" && fallback.id === "glm-5.1")
-    )
-      continue;
+    // Public catalogs sometimes omit these documented plan routes.
+    const keepRoute =
+      (fallback.provider === "zai" && fallback.id === "glm-5.1") ||
+      (fallback.provider === "openrouter" && fallback.id === "auto");
+    if (discovered.authoritativeProviders.has(fallback.provider) && !keepRoute) continue;
     if (
       !merged.some(
         (candidate) => candidate.provider === fallback.provider && candidate.id === fallback.id,
@@ -616,11 +628,7 @@ export async function refreshModels(options: ModelDiscoveryOptions = {}): Promis
       merged.push(fallback);
     }
   }
-  for (const entry of discovered.models) {
-    const model =
-      entry.provider === "openrouter" && entry.id === "openrouter/auto"
-        ? { ...entry, id: "auto" }
-        : entry;
+  for (const model of discovered.models) {
     const index = merged.findIndex((m) => m.provider === model.provider && m.id === model.id);
     if (index === -1) merged.push(model);
     else merged[index] = model;
@@ -634,7 +642,8 @@ export function listModels(): ModelInfo[] {
 }
 
 export function registerModels(extra: ModelInfo[]): void {
-  for (const model of extra) {
+  for (const entry of extra) {
+    const model = normalizePlanModel(entry);
     const index = models.findIndex(
       (candidate) => candidate.provider === model.provider && candidate.id === model.id,
     );

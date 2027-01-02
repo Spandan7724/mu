@@ -122,6 +122,17 @@ describe("built-in LLM providers", () => {
     });
   });
 
+  test("sends OpenRouter Auto with its upstream namespace", async () => {
+    const capture: { body?: Record<string, unknown> } = {};
+    await getProvider("openrouter")
+      .stream(findModel("openrouter/auto") as ModelInfo, context, {
+        apiKey: "key",
+        fetch: completionFetch(capture),
+      })
+      .result();
+    expect(capture.body?.model).toBe("openrouter/auto");
+  });
+
   test("streams an OpenAI-compatible coding-plan model", async () => {
     const model = findModel("zai/glm-5.1") as ModelInfo;
     const capture: { url?: string; headers?: Headers; body?: Record<string, unknown> } = {};
