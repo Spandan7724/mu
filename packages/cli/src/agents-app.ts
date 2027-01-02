@@ -942,6 +942,7 @@ export async function runAgentView(
           ...(Object.keys(browser).length > 0 ? { browser } : {}),
           model: model ?? dispatchModel,
           ...(args.permissionMode ? { permissionMode: args.permissionMode } : {}),
+          ...(args.allowAll ? { allowAll: true } : {}),
           ...(args.noInstructions ? { noInstructions: true } : {}),
           ...(args.noCheckpoints ? { noCheckpoints: true } : {}),
           environment: dispatchEnvironment(),

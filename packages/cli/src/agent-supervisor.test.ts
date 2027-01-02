@@ -154,7 +154,7 @@ describe("agent supervisor", () => {
           if (request.type === "hello") {
             socket.write(`${JSON.stringify({ type: "hello", version: 1, pid: 4242 })}\n`);
             socket.write(`${JSON.stringify({ type: "snapshot", records: [] })}\n`);
-          } else if (request.images || request.browser || request.op?.images) {
+          } else if (request.images || request.browser || request.allowAll || request.op?.images) {
             socket.write(`${JSON.stringify({ type: "error", message: refusal })}\n`);
           } else {
             setTimeout(
@@ -175,6 +175,7 @@ describe("agent supervisor", () => {
       for (const refused of [
         () => client.dispatch({ ...task, images }),
         () => client.dispatch({ ...task, profile: "browser", browser: { headless: true } }),
+        () => client.dispatch({ ...task, allowAll: true }),
         () => client.sessionOp("s1", { type: "input", text: "look", images }),
       ])
         await expect(refused()).rejects.toThrow("mu agents stop");
@@ -199,6 +200,55 @@ describe("agent supervisor", () => {
       await expect(client.dispatch({ ...task, browser: future })).rejects.toThrow("mu agents stop");
       await expect(client.dispatch({ ...task, prompt: "" })).rejects.toThrow("invalid request");
       expect(client.records).toEqual([]);
+    } finally {
+      client.close();
+      await supervisor.close();
+    }
+  });
+
+  test("--allow-all reaches the worker and yields to a mode chosen later", async () => {
+    const root = await mkdtemp(join(tmpdir(), "mu-supervisor-test-"));
+    roots.push(root);
+    const paths = agentViewPaths(root);
+    const spawned: string[][] = [];
+    const supervisor = new AgentSupervisor({
+      paths,
+      completedIdleMs: 20,
+      command: (args) => {
+        spawned.push(args);
+        return [process.execPath, fixture, ...args];
+      },
+    });
+    await supervisor.start();
+    const client = new AgentViewClient({ paths, scope: "project", cwd: root });
+    const idle = (id: string) =>
+      waitFor(async () => (await readSessionOwnership(paths, id)) === undefined);
+    try {
+      await client.connect(false);
+      await client.dispatch({
+        prompt: "finish then idle",
+        cwd: root,
+        profile: "coding",
+        permissionMode: "plan-readonly",
+        allowAll: true,
+      });
+      await waitFor(() => client.records[0]?.state === "completed");
+      const id = client.records[0]?.sessionId ?? "";
+      await idle(id);
+      await client.sessionOp(id, { type: "input", text: "continue" });
+      await client.attach(id);
+      await client.sessionOp(id, { type: "permission_mode", id: "accept-edits" });
+      await client.detach(id);
+      await idle(id);
+      await client.sessionOp(id, { type: "input", text: "continue again" });
+      await waitFor(() => spawned.length === 3);
+      const permission = (args: string[]) =>
+        args.filter((arg, index) => /allow|permission/.test(arg + (args[index - 1] ?? "")));
+      expect(spawned.map(permission)).toEqual([
+        ["--allow-all"],
+        ["--allow-all"],
+        ["--permission-mode", "accept-edits"],
+      ]);
     } finally {
       client.close();
       await supervisor.close();

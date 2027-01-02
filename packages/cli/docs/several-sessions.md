@@ -16,6 +16,10 @@ mu agents stop
 
 After an update, `mu agents` may ask you to run this command, because the process was started by the earlier version. Running sessions stop, and you can continue them from the dashboard.
 
+## Permissions
+
+`mu agents --permission-mode <mode>` or `mu agents --allow-all` sets the [permission mode](permissions.md) for the sessions you start. If you change the mode inside a session, that session keeps your choice.
+
 ## Sessions share the workspace
 
 All sessions in `mu agents` work on the same files. Mu keeps its own checkpoints consistent, but one session can still see and overwrite another session's changes. Give each session separate work, or tell them how to coordinate.

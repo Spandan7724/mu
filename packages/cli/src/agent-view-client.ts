@@ -29,7 +29,7 @@ function refusedFields(message: string): boolean {
 
 // Supervisors up to 0.5.8 refuse these fields and do not say which request they refused.
 function usesNewerFields(request: AgentViewRequest): boolean {
-  if (request.type === "dispatch") return !!(request.images || request.browser);
+  if (request.type === "dispatch") return !!(request.images || request.browser || request.allowAll);
   return request.type === "session_op" && "images" in request.op && !!request.op.images;
 }
 
@@ -147,6 +147,7 @@ export class AgentViewClient {
     profile: string;
     model?: string;
     permissionMode?: string;
+    allowAll?: boolean;
     noInstructions?: boolean;
     noCheckpoints?: boolean;
     browser?: Extract<AgentViewRequest, { type: "dispatch" }>["browser"];
@@ -162,6 +163,7 @@ export class AgentViewClient {
       browser: options.browser,
       ...(options.model ? { model: options.model } : {}),
       ...(options.permissionMode ? { permissionMode: options.permissionMode } : {}),
+      ...(options.allowAll ? { allowAll: true } : {}),
       ...(options.noInstructions ? { noInstructions: true } : {}),
       ...(options.noCheckpoints ? { noCheckpoints: true } : {}),
       ...(options.environment ? { environment: options.environment } : {}),

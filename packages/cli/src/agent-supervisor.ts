@@ -547,6 +547,7 @@ export class AgentSupervisor {
           profile: request.profile,
           ...(request.model ? { model: request.model } : {}),
           ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}),
+          ...(request.allowAll ? { allowAll: true } : {}),
           ...(request.noInstructions ? { noInstructions: true } : {}),
           ...(request.noCheckpoints ? { noCheckpoints: true } : {}),
           now: this.now(),
@@ -827,7 +828,11 @@ export class AgentSupervisor {
         : []),
       ...(cdpUrl ? ["--cdp", cdpUrl] : []),
       ...(record.model ? ["--model", record.model] : []),
-      ...(record.permissionMode ? ["--permission-mode", record.permissionMode] : []),
+      ...(record.permissionMode
+        ? ["--permission-mode", record.permissionMode]
+        : record.allowAll
+          ? ["--allow-all"]
+          : []),
       ...(record.noInstructions ? ["--no-instructions"] : []),
       ...(record.noCheckpoints ? ["--no-checkpoints"] : []),
     ];

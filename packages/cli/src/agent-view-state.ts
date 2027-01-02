@@ -54,6 +54,8 @@ export const managedSessionRecordSchema = z
     model: z.string().max(512).optional(),
     // Startup choices a worker restarted after idle eviction must keep.
     permissionMode: z.string().min(1).max(128).optional(),
+    // Holds only until the user picks a mode, which is then kept above.
+    allowAll: z.boolean().optional(),
     noInstructions: z.boolean().optional(),
     noCheckpoints: z.boolean().optional(),
     browser: z
@@ -266,6 +268,7 @@ export function createManagedSessionRecord(input: {
   profile: string;
   model?: string;
   permissionMode?: string;
+  allowAll?: boolean;
   noInstructions?: boolean;
   noCheckpoints?: boolean;
   now?: number;
@@ -281,7 +284,11 @@ export function createManagedSessionRecord(input: {
     workingCwd: input.cwd,
     profile: input.profile,
     ...(input.model ? { model: input.model } : {}),
-    ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
+    ...(input.allowAll
+      ? { allowAll: true }
+      : input.permissionMode
+        ? { permissionMode: input.permissionMode }
+        : {}),
     ...(input.noInstructions ? { noInstructions: true } : {}),
     ...(input.noCheckpoints ? { noCheckpoints: true } : {}),
     state: "starting",

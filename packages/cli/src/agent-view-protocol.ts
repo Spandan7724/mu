@@ -71,6 +71,7 @@ export const agentViewRequestSchema = z.discriminatedUnion("type", [
       profile: z.string().min(1).max(512),
       model: z.string().min(1).max(512).optional(),
       permissionMode: z.string().min(1).max(128).optional(),
+      allowAll: z.boolean().optional(),
       noInstructions: z.boolean().optional(),
       noCheckpoints: z.boolean().optional(),
       browser: z
