@@ -56,6 +56,13 @@ export const managedSessionRecordSchema = z
     permissionMode: z.string().min(1).max(128).optional(),
     noInstructions: z.boolean().optional(),
     noCheckpoints: z.boolean().optional(),
+    browser: z
+      .object({
+        headless: z.boolean().optional(),
+        browserProfile: z.string().optional(),
+        requiresCdp: z.boolean().optional(),
+      })
+      .optional(),
     state: managedSessionStateSchema,
     summary: z.string().max(MAX_AGENT_VIEW_SUMMARY_CHARS),
     createdAt: z.number().int().nonnegative(),

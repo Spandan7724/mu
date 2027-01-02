@@ -65,7 +65,7 @@ import {
   thinkingLevelRows,
 } from "./model-picker.ts";
 import { createRendererRegistry } from "./presentation.ts";
-import { DEFAULT_PROFILE, resolveProfile } from "./profiles.ts";
+import { browserFlags, DEFAULT_PROFILE, resolveProfile } from "./profiles.ts";
 
 interface AgentsAppCallbacks {
   dispatch(prompt: string, model: string | undefined): void;
@@ -891,6 +891,7 @@ export async function runAgentView(
           prompt,
           cwd,
           profile: args.profile ?? DEFAULT_PROFILE,
+          ...(args.profile === "browser" ? { browser: browserFlags(args) } : {}),
           model: model ?? dispatchModel,
           ...(args.permissionMode ? { permissionMode: args.permissionMode } : {}),
           ...(args.noInstructions ? { noInstructions: true } : {}),

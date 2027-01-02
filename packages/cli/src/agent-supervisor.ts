@@ -270,6 +270,8 @@ async function* streamLines(stream: ReadableStream<Uint8Array>): AsyncGenerator<
 export class AgentSupervisor {
   readonly paths: AgentViewPaths;
   private readonly rosterStore: AgentViewRosterStore;
+  // CDP URLs can contain tokens. Keep them out of the roster and client broadcasts.
+  private readonly cdpUrls = new Map<string, string>();
   private readonly records = new Map<string, ManagedSessionRecord>();
   private readonly runtimes = new Map<string, WorkerRuntime>();
   private readonly runtimeTransitions = new Map<string, Promise<WorkerRuntime>>();
@@ -546,6 +548,11 @@ export class AgentSupervisor {
           ...(request.noCheckpoints ? { noCheckpoints: true } : {}),
           now: this.now(),
         });
+        if (request.profile === "browser" && request.browser) {
+          const { cdpUrl, ...flags } = request.browser;
+          record.browser = { ...flags, requiresCdp: !!cdpUrl };
+          if (cdpUrl) this.cdpUrls.set(sessionId, cdpUrl);
+        }
         this.records.set(sessionId, record);
         await this.persistAndBroadcast(record);
         let runtime: WorkerRuntime | undefined;
@@ -666,6 +673,7 @@ export class AgentSupervisor {
         if (!["stopped", "completed", "interrupted", "failed"].includes(record.state))
           throw new Error("only inactive rows can be removed");
         this.records.delete(request.sessionId);
+        this.cdpUrls.delete(request.sessionId);
         await this.persist();
         this.broadcast(record.scope, { type: "removed", sessionId: request.sessionId });
         write(client.socket, { type: "ok", id: request.id });
@@ -785,6 +793,11 @@ export class AgentSupervisor {
     this.cancelIdleShutdown();
     if (this.runtimes.has(record.sessionId))
       throw new Error(`session ${record.sessionId} already has a runtime`);
+    const cdpUrl = this.cdpUrls.get(record.sessionId);
+    if (record.browser?.requiresCdp && !cdpUrl)
+      throw new Error(
+        "CDP endpoint expired after supervisor restart. Start a new browser session with --cdp.",
+      );
     let ownership = await acquireSessionOwnership(this.paths, record.sessionId, {
       endpoint: this.paths.endpoint,
       recoverStale: true,
@@ -801,6 +814,11 @@ export class AgentSupervisor {
       ownership.token,
       "--profile",
       record.profile,
+      ...(record.browser?.headless ? ["--headless"] : []),
+      ...(record.browser?.browserProfile
+        ? ["--browser-profile", record.browser.browserProfile]
+        : []),
+      ...(cdpUrl ? ["--cdp", cdpUrl] : []),
       ...(record.model ? ["--model", record.model] : []),
       ...(record.permissionMode ? ["--permission-mode", record.permissionMode] : []),
       ...(record.noInstructions ? ["--no-instructions"] : []),

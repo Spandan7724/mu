@@ -555,7 +555,8 @@ describe("agent supervisor", () => {
       await client.dispatch({
         prompt: "finish then idle",
         cwd: root,
-        profile: "coding",
+        profile: "browser",
+        browser: { headless: true, cdpUrl: "http://localhost:9222", browserProfile: "work" },
         permissionMode: "plan-readonly",
         noInstructions: true,
         noCheckpoints: true,
@@ -568,6 +569,12 @@ describe("agent supervisor", () => {
       await waitFor(async () => (await readSessionOwnership(paths, sessionId)) === undefined);
       await client.sessionOp(sessionId, { type: "input", text: "continue after eviction" });
       await waitFor(() => spawned.length === 2);
+      for (const args of spawned) {
+        expect(args).toContain("--headless");
+        expect(args[args.indexOf("--browser-profile") + 1]).toBe("work");
+        expect(args[args.indexOf("--cdp") + 1]).toBe("http://localhost:9222");
+      }
+      expect(JSON.stringify(client.records)).not.toContain("localhost:9222");
       const flags = (args: string[] | undefined) => ({
         mode: args?.[(args?.indexOf("--permission-mode") ?? -2) + 1],
         noInstructions: args?.includes("--no-instructions"),

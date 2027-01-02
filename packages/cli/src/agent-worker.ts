@@ -1,5 +1,6 @@
 import type { ParsedArgs } from "./args.ts";
 import type { ModelCatalog } from "./model-catalog.ts";
+import { browserFlags } from "./profiles.ts";
 import { linesFrom, runRpc } from "./rpc.ts";
 import { sessionRpcDeps } from "./session-rpc.ts";
 import { createCliSessionRuntime } from "./session-runtime.ts";
@@ -44,6 +45,7 @@ export async function runAgentWorker(
   const runtime = await createCliSessionRuntime({
     cwd: process.cwd(),
     profile: args.profile,
+    browser: browserFlags(args),
     model: args.model,
     permissionMode: args.permissionMode,
     allowAll: args.allowAll,

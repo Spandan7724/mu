@@ -133,6 +133,7 @@ export class AgentViewClient {
     permissionMode?: string;
     noInstructions?: boolean;
     noCheckpoints?: boolean;
+    browser?: Extract<AgentViewRequest, { type: "dispatch" }>["browser"];
     environment?: Record<string, string>;
   }): Promise<void> {
     await this.request({
@@ -141,6 +142,7 @@ export class AgentViewClient {
       prompt: options.prompt,
       cwd: options.cwd,
       profile: options.profile,
+      browser: options.browser,
       ...(options.model ? { model: options.model } : {}),
       ...(options.permissionMode ? { permissionMode: options.permissionMode } : {}),
       ...(options.noInstructions ? { noInstructions: true } : {}),
