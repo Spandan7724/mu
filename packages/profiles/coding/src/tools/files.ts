@@ -480,22 +480,28 @@ function applyEdits(content: string, edits: EditItem[], label: string): ApplyRes
       };
     }
 
-    const occurrences = content.split(oldString).length - 1;
-    if (occurrences === 0) {
+    const first = content.indexOf(oldString);
+    if (first === -1) {
       const hint = nearestMatch(content, oldString);
       return {
         ok: false,
         message: `${at(index)}oldString was not found in ${label}. The text must match exactly, including whitespace and indentation.${hint ? ` ${hint}` : ""}`,
       };
     }
-    if (occurrences > 1 && !replaceAll) {
+    if (!replaceAll && content.indexOf(oldString, first + 1) !== -1) {
+      const occurrences = countIn(content, oldString);
+      if (occurrences === 1)
+        return {
+          ok: false,
+          message: `${at(index)}oldString has overlapping matches in ${label}. Include more surrounding context to make it unique.`,
+        };
       return {
         ok: false,
         message: `${at(index)}oldString appears ${occurrences} times in ${label}. Include more surrounding context to make it unique, or set replaceAll.`,
       };
     }
 
-    let from = 0;
+    let from = first;
     for (;;) {
       const start = content.indexOf(oldString, from);
       if (start === -1) break;

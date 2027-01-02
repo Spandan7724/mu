@@ -568,6 +568,18 @@ describe("edit", () => {
     expect(state.hasRead(join(root, path))).toBe(false);
   });
 
+  test("overlapping matches are ambiguous even when only one replacement fits", async () => {
+    const root = await scratch();
+    await writeFile(join(root, "code.ts"), "ababa");
+    const result = await run(editTool({ root, state: new FileState() }), {
+      path: "code.ts",
+      oldString: "aba",
+      newString: "x",
+    });
+    expect(result.isError).toBe(true);
+    expect(await readFile(join(root, "code.ts"), "utf8")).toBe("ababa");
+  });
+
   test("editing binary content without a read is refused", async () => {
     const root = await scratch();
     await writeFile(join(root, "code.ts"), "a\0");

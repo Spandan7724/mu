@@ -33,8 +33,7 @@ function snapshot(path: string, content?: string): FileSnapshot {
   }
 }
 
-// Tracks which files the agent has read, so writes/edits can require a prior
-// read (the read-before-write guard) and detect changes made behind its back.
+// A read authorizes whole-file overwrites and replaceAll until the file changes externally.
 export class FileState {
   private reads = new Map<string, FileSnapshot>();
   private modified = new Set<string>();
@@ -50,9 +49,7 @@ export class FileState {
     this.markRead(absolute);
   }
 
-  // The agent changed the file without its file tools (a shell command). It
-  // stays read only if the agent had seen exactly the content the change began
-  // from; otherwise a write or edit must read it again.
+  // A shell command or targeted edit can preserve a prior read, never grant one.
   markChanged(path: string, previous: string | undefined): void {
     const absolute = resolve(path);
     this.modified.add(absolute);
