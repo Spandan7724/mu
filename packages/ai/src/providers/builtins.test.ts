@@ -134,7 +134,7 @@ describe("built-in LLM providers", () => {
   });
 
   test("streams an OpenAI-compatible coding-plan model", async () => {
-    const model = findModel("zai/glm-5.1") as ModelInfo;
+    const model = findModel("zai/glm-5.4") as ModelInfo;
     const capture: { url?: string; headers?: Headers; body?: Record<string, unknown> } = {};
     const result = await getProvider("zai")
       .stream(model, context, {
@@ -147,9 +147,10 @@ describe("built-in LLM providers", () => {
     expect(capture.url).toBe("https://api.z.ai/api/coding/paas/v4/chat/completions");
     expect(capture.headers?.get("authorization")).toBe("Bearer plan-key");
     expect(capture.body).toMatchObject({
-      model: "glm-5.1",
+      model: "glm-5.4",
       stream: true,
       thinking: { type: "enabled" },
+      reasoning_effort: "high",
     });
     expect(result.content).toEqual([
       { type: "thinking", thinking: "think" },
@@ -282,14 +283,14 @@ describe("built-in LLM providers", () => {
   });
 
   test("OpenAI-compatible requests attach tool-result images as multimodal user content", async () => {
-    const model = findModel("zai/glm-5.1") as ModelInfo;
+    const model = findModel("zai/glm-5.4") as ModelInfo;
     const capture: { body?: Record<string, unknown> } = {};
     const imageContext: LlmContext = {
       messages: [
         {
           role: "assistant",
           content: [{ type: "toolCall", id: "c1", name: "render_image", arguments: {} }],
-          model: "zai/glm-5.1",
+          model: "zai/glm-5.4",
           usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
           stopReason: "toolUse",
           timestamp: 1,

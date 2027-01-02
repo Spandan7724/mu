@@ -99,14 +99,15 @@ const planModels: ModelInfo[] = [
   },
   {
     provider: "zai",
-    id: "glm-5.1",
-    name: "GLM-5.1",
+    id: "glm-5.4",
+    name: "GLM-5.4",
     family: "glm",
     api: "openai-completions",
-    contextWindow: 202_752,
-    maxOutput: 65_536,
-    modalities: ["text"],
+    contextWindow: 1_000_000,
+    maxOutput: 131_072,
+    modalities: ["text", "image"],
     thinking: true,
+    thinkingLevels: ["default", "low", "high", "max"],
     pricing: ZERO_PRICING,
   },
   {
@@ -615,10 +616,8 @@ export async function refreshModels(options: ModelDiscoveryOptions = {}): Promis
   // cached/bundled metadata.
   const merged = models.filter((model) => !discovered.authoritativeProviders.has(model.provider));
   for (const fallback of bundledModels) {
-    // Public catalogs sometimes omit these documented plan routes.
-    const keepRoute =
-      (fallback.provider === "zai" && fallback.id === "glm-5.1") ||
-      (fallback.provider === "openrouter" && fallback.id === "auto");
+    // Public catalogs sometimes omit this documented route.
+    const keepRoute = fallback.provider === "openrouter" && fallback.id === "auto";
     if (discovered.authoritativeProviders.has(fallback.provider) && !keepRoute) continue;
     if (
       !merged.some(
@@ -725,7 +724,7 @@ const DEFAULT_MODEL_IDS: Readonly<Record<string, string>> = {
   inception: "mercury-3",
   xai: "grok-4.3",
   "opencode-go": "kimi-k3.1-pro",
-  zai: "glm-5.1",
+  zai: "glm-5.4",
   "qwen-token-plan": "qwen3.7-max",
 };
 

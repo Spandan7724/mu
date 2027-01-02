@@ -22,7 +22,7 @@ const codingPlanFallbacks = {
   "kimi-coding": "k3.2-flash",
   openrouter: "auto",
   xai: "grok-4.3",
-  zai: "glm-5.1",
+  zai: "glm-5.4",
   "qwen-token-plan": "qwen3.7-max",
 } as const;
 
@@ -351,13 +351,18 @@ describe("catalog refresh merges rather than replaces", () => {
       fetch: async () =>
         Response.json({
           openrouter: { models: { auto: item("openrouter/auto") } },
-          "zai-coding-plan": { models: { new: item("glm-5.3") } },
+          "zai-coding-plan": { models: { a: item("glm-5.3"), b: item("glm-5.4") } },
         }),
     });
     expect(findModel("openrouter/auto")?.id).toBe("auto");
     expect(findModel("openrouter/openrouter/auto")?.id).toBe("auto");
-    expect(findModel("zai/glm-5.1")?.id).toBe("glm-5.1");
-    expect(defaultModelId("zai")).toBe("glm-5.1");
+    // The plan's own list decides: a model it dropped is not offered again.
+    expect(
+      listModels()
+        .filter((model) => model.provider === "zai")
+        .map((model) => model.id),
+    ).toEqual(["glm-5.3", "glm-5.4"]);
+    expect(defaultModelId("zai")).toBe("glm-5.4");
     expect(defaultModelId("qwen-token-plan")).toBe("qwen3.7-max");
   });
 
