@@ -582,6 +582,15 @@ export type AgentViewResponse =
   | { type: "ok"; id: string }
   | { type: "error"; id?: string; message: string };
 
+// The id of a request that failed validation, so its sender still gets the answer.
+export function requestIdOf(line: string): string | undefined {
+  try {
+    return requestId.safeParse((JSON.parse(line) as { id?: unknown } | null)?.id).data;
+  } catch {
+    return undefined;
+  }
+}
+
 export function parseAgentViewRequest(line: string): AgentViewRequest {
   if (line.length > MAX_AGENT_VIEW_LINE_CHARS)
     throw new Error("agent-view request exceeds 2,000,000 characters");

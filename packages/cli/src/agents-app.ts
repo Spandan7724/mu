@@ -186,6 +186,13 @@ export class AgentsApp {
     this.selected = Math.max(0, Math.min(this.selected, this.records.length - 1));
   }
 
+  // Puts back a task or reply that could not be sent, unless something else was typed since.
+  restoreDraft(text: string, replyTarget?: string): void {
+    if (!this.editor.isEmpty) return;
+    this.editor.insert(text);
+    this.replyTarget = replyTarget;
+  }
+
   setNotice(message: string): void {
     this.notice = message;
   }
@@ -924,26 +931,34 @@ export async function runAgentView(
       (lines) => app.setNotice(lines.join(" ").trim()),
       paint,
     ),
-    dispatch: (prompt, model, content) =>
+    dispatch: (prompt, model, content) => {
+      const browser = args.profile === "browser" ? browserFlags(args) : {};
       void withManagedImages(content, (images) =>
         client.dispatch({
           images,
           prompt,
           cwd,
           profile: args.profile ?? DEFAULT_PROFILE,
-          ...(args.profile === "browser" ? { browser: browserFlags(args) } : {}),
+          ...(Object.keys(browser).length > 0 ? { browser } : {}),
           model: model ?? dispatchModel,
           ...(args.permissionMode ? { permissionMode: args.permissionMode } : {}),
           ...(args.noInstructions ? { noInstructions: true } : {}),
           ...(args.noCheckpoints ? { noCheckpoints: true } : {}),
           environment: dispatchEnvironment(),
         }),
-      ).catch(showError),
+      ).catch((error) => {
+        app.restoreDraft(prompt);
+        showError(error);
+      });
+    },
     attach: (sessionId) => void openAttachment(sessionId),
     reply: (sessionId, text, content) =>
       void withManagedImages(content, (images) =>
         client.sessionOp(sessionId, { type: "input", text, images }),
-      ).catch(showError),
+      ).catch((error) => {
+        app.restoreDraft(text, sessionId);
+        showError(error);
+      }),
     permission: (sessionId, requestId, outcome) =>
       void client
         .sessionOp(sessionId, { type: "permission_reply", requestId, outcome })

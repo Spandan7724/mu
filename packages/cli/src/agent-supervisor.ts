@@ -14,6 +14,7 @@ import {
   MANAGED_PROFILE_ENV_PREFIX,
   MAX_AGENT_VIEW_LINE_CHARS,
   parseAgentViewRequest,
+  requestIdOf,
   runtimeMetadataSchema,
 } from "./agent-view-protocol.ts";
 import {
@@ -502,8 +503,10 @@ export class AgentSupervisor {
     try {
       request = parseAgentViewRequest(line);
     } catch (error) {
+      const id = requestIdOf(line);
       write(client.socket, {
         type: "error",
+        ...(id ? { id } : {}),
         message: `invalid request: ${error instanceof Error ? error.message : String(error)}`,
       });
       return;

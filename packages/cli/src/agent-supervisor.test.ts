@@ -140,6 +140,71 @@ describe("agent supervisor", () => {
     }
   });
 
+  test("an older supervisor's refusal of a newer field fails that request at once", async () => {
+    const root = await mkdtemp(join(tmpdir(), "mu-supervisor-test-"));
+    roots.push(root);
+    const paths = agentViewPaths(root);
+    const refusal =
+      'invalid request: [{"code":"unrecognized_keys","keys":["images"],"message":"Unrecognized key"}]';
+    const server = createServer((socket) => {
+      socket.setEncoding("utf8");
+      socket.on("data", (chunk: string) => {
+        for (const line of chunk.trim().split("\n")) {
+          const request = JSON.parse(line);
+          if (request.type === "hello") {
+            socket.write(`${JSON.stringify({ type: "hello", version: 1, pid: 4242 })}\n`);
+            socket.write(`${JSON.stringify({ type: "snapshot", records: [] })}\n`);
+          } else if (request.images || request.browser || request.op?.images) {
+            socket.write(`${JSON.stringify({ type: "error", message: refusal })}\n`);
+          } else {
+            setTimeout(
+              () => socket.write(`${JSON.stringify({ type: "ok", id: request.id })}\n`),
+              50,
+            );
+          }
+        }
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(paths.endpoint, resolve));
+    const client = new AgentViewClient({ paths, scope: "project", cwd: root });
+    const task = { prompt: "look", cwd: root, profile: "coding" };
+    const images = [{ path: "/tmp/a", offset: 4 }];
+    try {
+      await client.connect(false);
+      const plain = client.dispatch(task);
+      for (const refused of [
+        () => client.dispatch({ ...task, images }),
+        () => client.dispatch({ ...task, profile: "browser", browser: { headless: true } }),
+        () => client.sessionOp("s1", { type: "input", text: "look", images }),
+      ])
+        await expect(refused()).rejects.toThrow("mu agents stop");
+      await plain;
+    } finally {
+      client.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  test("the supervisor names the request it refuses", async () => {
+    const root = await mkdtemp(join(tmpdir(), "mu-supervisor-test-"));
+    roots.push(root);
+    const paths = agentViewPaths(root);
+    const supervisor = new AgentSupervisor({ paths });
+    await supervisor.start();
+    const client = new AgentViewClient({ paths, scope: "project", cwd: root });
+    try {
+      await client.connect(false);
+      const task = { prompt: "look", cwd: root, profile: "browser" };
+      const future = { headless: true, fromTheFuture: true };
+      await expect(client.dispatch({ ...task, browser: future })).rejects.toThrow("mu agents stop");
+      await expect(client.dispatch({ ...task, prompt: "" })).rejects.toThrow("invalid request");
+      expect(client.records).toEqual([]);
+    } finally {
+      client.close();
+      await supervisor.close();
+    }
+  });
+
   test("idle shutdown does not stop a worker after the viewer disconnects", async () => {
     const root = await mkdtemp(join(tmpdir(), "mu-supervisor-test-"));
     roots.push(root);

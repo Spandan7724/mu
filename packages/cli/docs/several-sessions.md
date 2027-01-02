@@ -14,6 +14,8 @@ To stop the background process that manages the sessions:
 mu agents stop
 ```
 
+After an update, `mu agents` may ask you to run this command, because the process was started by the earlier version. Running sessions stop, and you can continue them from the dashboard.
+
 ## Sessions share the workspace
 
 All sessions in `mu agents` work on the same files. Mu keeps its own checkpoints consistent, but one session can still see and overwrite another session's changes. Give each session separate work, or tell them how to coordinate.
@@ -24,4 +26,4 @@ Drop image files into the dashboard or an open conversation, or press Ctrl+V or 
 
 ## Browser sessions
 
-Use `mu agents --profile browser --headless --browser-profile work` for a managed browser or `mu agents --profile browser --cdp http://localhost:9222` to connect to an existing one. These options apply to new sessions and survive idle worker restarts. The supervisor keeps CDP addresses in memory because they may contain credentials. After stopping the supervisor, start a new session with the address.
+Use `mu agents --profile browser --headless --browser-profile work` for a managed browser or `mu agents --profile browser --cdp http://localhost:9222` to connect to an existing one. These options apply to new sessions and survive idle worker restarts. The supervisor keeps CDP addresses in memory because they may contain credentials; the session file records only the host and port. After stopping the supervisor, start a new session with the address.

@@ -20,6 +20,19 @@ export interface AgentViewClientOptions {
   cwd: string;
 }
 
+const OUTDATED_SUPERVISOR =
+  "Another mu version is running these sessions and cannot do this. Run `mu agents stop` (they stay saved), then retry.";
+
+function refusedFields(message: string): boolean {
+  return message.startsWith("invalid request:") && message.includes("unrecognized_keys");
+}
+
+// Supervisors up to 0.5.8 refuse these fields and do not say which request they refused.
+function usesNewerFields(request: AgentViewRequest): boolean {
+  if (request.type === "dispatch") return !!(request.images || request.browser);
+  return request.type === "session_op" && "images" in request.op && !!request.op.images;
+}
+
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -80,6 +93,7 @@ export class AgentViewClient {
       resolve: (response: AgentViewResponse) => void;
       reject: (error: Error) => void;
       timer: ReturnType<typeof setTimeout>;
+      newerFields: boolean;
     }
   >();
   private helloPromise: Promise<void> | undefined;
@@ -257,7 +271,12 @@ export class AgentViewClient {
         this.pending.delete(request.id);
         reject(new Error(`agent supervisor did not answer ${request.type} within 20s`));
       }, 20_000);
-      this.pending.set(request.id, { resolve, reject, timer });
+      this.pending.set(request.id, {
+        resolve,
+        reject,
+        timer,
+        newerFields: usesNewerFields(request),
+      });
       this.send(request);
     });
   }
@@ -314,8 +333,18 @@ export class AgentViewClient {
       if (pending) {
         this.pending.delete(response.id);
         clearTimeout(pending.timer);
-        if (response.type === "error") pending.reject(new Error(response.message));
+        if (response.type === "error")
+          pending.reject(
+            new Error(refusedFields(response.message) ? OUTDATED_SUPERVISOR : response.message),
+          );
         else pending.resolve(response);
+      }
+    } else if (response.type === "error" && refusedFields(response.message)) {
+      for (const [id, pending] of this.pending) {
+        if (!pending.newerFields) continue;
+        this.pending.delete(id);
+        clearTimeout(pending.timer);
+        pending.reject(new Error(OUTDATED_SUPERVISOR));
       }
     }
     for (const listener of this.listeners) listener(response);

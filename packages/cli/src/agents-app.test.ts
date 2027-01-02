@@ -308,6 +308,19 @@ describe("AgentsApp", () => {
     expect(cb.calls).toEqual(["permission:s1:p1:allow", "reply:s1:ok", "stop:s1", "remove:s1"]);
   });
 
+  test("a task or reply that failed to send returns to the composer once it is empty", () => {
+    const cb = callbacks();
+    const app = new AgentsApp(100, 30, "none", cb.value);
+    app.restoreDraft("lost task");
+    expect(app.editor.text).toBe("lost task");
+    app.restoreDraft("another");
+    expect(app.editor.text).toBe("lost task");
+    app.handleInput(key("return"));
+    app.restoreDraft("lost reply", "s1");
+    app.handleInput(key("return"));
+    expect(cb.calls.at(-1)).toBe("reply:s1:lost reply");
+  });
+
   test("text at the bottom dispatches a new ordinary session", () => {
     const cb = callbacks();
     const app = new AgentsApp(80, 24, "none", cb.value);
