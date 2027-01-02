@@ -312,6 +312,17 @@ export class CdpConnection {
   }
 }
 
+// An endpoint may carry a token in its user info, path or query. Only its origin may
+// reach the model, a transcript or an error message.
+export function cdpOrigin(endpoint: string): string {
+  try {
+    const url = new URL(/^[a-z]+:\/\//i.test(endpoint) ? endpoint : `http://${endpoint}`);
+    return `${url.protocol}//${url.host}`;
+  } catch {
+    return "the --cdp address";
+  }
+}
+
 export async function openWebSocketTransport(
   url: string,
   options: { signal?: AbortSignal | undefined; timeoutMs?: number | undefined } = {},
@@ -319,7 +330,12 @@ export async function openWebSocketTransport(
   const timeoutMs = options.timeoutMs ?? DEFAULT_CDP_TIMEOUT_MS;
   // Bun 1.3's client fails inflating some of Chrome's compressed frames ("Invalid
   // compressed data"); the socket is loopback, so compression buys nothing.
-  const socket = new WebSocket(url, { perMessageDeflate: false });
+  let socket: WebSocket;
+  try {
+    socket = new WebSocket(url, { perMessageDeflate: false });
+  } catch {
+    throw new CdpError("target-closed", "connect", `could not connect to ${cdpOrigin(url)}`);
+  }
   const messageHandlers: ((data: string) => void)[] = [];
   const closeHandlers: ((reason: string) => void)[] = [];
   let closed = false;
@@ -353,7 +369,7 @@ export async function openWebSocketTransport(
     };
     const onOpen = () => done();
     const onFail = () =>
-      done(new CdpError("target-closed", "connect", `could not connect to ${url}`));
+      done(new CdpError("target-closed", "connect", `could not connect to ${cdpOrigin(url)}`));
     const onAbort = () => done(new CdpError("aborted", "connect", "aborted"));
     const timer = setTimeout(
       () => done(new CdpError("timeout", "connect", `no connection within ${timeoutMs} ms`)),

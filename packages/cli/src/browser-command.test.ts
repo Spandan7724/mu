@@ -52,6 +52,16 @@ describe("mu browser arguments", () => {
     expect(parseArgs(["--cdp"]).errors).toContain("--cdp requires an endpoint URL");
   });
 
+  test("status shows a --cdp endpoint without its token", async () => {
+    const out: string[] = [];
+    const io = { stdout: (text: string) => out.push(text), stderr: () => {} };
+    const args = parseArgs(["browser", "status", "--cdp", "http://127.0.0.1:9222/?token=SECRET"]);
+    const home = tempUserDataDir();
+    await runBrowserStatus(args, io, { home });
+    rmSync(home, { recursive: true, force: true });
+    expect(out.join("")).toContain("connection: cdp endpoint http://127.0.0.1:9222\n");
+  });
+
   test("login refuses --cdp and --headless", async () => {
     const out: string[] = [];
     const io = { stdout: (s: string) => out.push(s), stderr: (s: string) => out.push(s) };

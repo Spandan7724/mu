@@ -89,6 +89,52 @@ describe("managed launch configuration", () => {
     },
   );
 
+  test("--cdp errors name only the endpoint's origin", async () => {
+    const message = async (endpoint: string) => {
+      const error = await connectToEndpoint(endpoint, { timeoutMs: 500 }).catch((e) => e);
+      return String(error);
+    };
+    for (const endpoint of [
+      "http://127.0.0.1:1/?token=SECRET",
+      "http://user:SECRET@127.0.0.1:1/SECRET",
+      "127.0.0.1:1/SECRET",
+      "ws://127.0.0.1:1/devtools/browser/SECRET?token=SECRET",
+    ]) {
+      const text = await message(endpoint);
+      expect(text).toContain("//127.0.0.1:1");
+      expect(text).not.toContain("SECRET");
+    }
+    expect(await message("http://bad host/SECRET")).not.toContain("SECRET");
+    expect(await message("ws://bad host/SECRET")).not.toContain("SECRET");
+  });
+
+  test("--cdp keeps the endpoint's query when asking for its WebSocket address", async () => {
+    const asked: string[] = [];
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (request) => {
+        const url = new URL(request.url);
+        asked.push(url.pathname + url.search);
+        return Response.json({ webSocketDebuggerUrl: "ws://127.0.0.1:9/x" });
+      },
+    });
+    try {
+      for (const path of ["", "/", "/?token=a", "/base/?token=a"])
+        expect(await resolveCdpUrl(`http://127.0.0.1:${server.port}${path}`)).toBe(
+          "ws://127.0.0.1:9/x",
+        );
+      expect(asked).toEqual([
+        "/json/version",
+        "/json/version",
+        "/json/version?token=a",
+        "/base/json/version?token=a",
+      ]);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
   test("--cdp reports an unreachable endpoint clearly", async () => {
     await expect(resolveCdpUrl("127.0.0.1:1", { timeoutMs: 500 })).rejects.toThrow(
       "No CDP endpoint answered",

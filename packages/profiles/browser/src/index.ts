@@ -30,6 +30,7 @@ import {
 } from "./agent/state.ts";
 import { defaultLauncher } from "./browser/connect.ts";
 import { BrowserManager } from "./browser/manager.ts";
+import { cdpOrigin } from "./cdp/connection.ts";
 import { browserCommands } from "./commands.ts";
 import {
   type BrowserProfileOptions,
@@ -62,7 +63,9 @@ export async function browserEnvironment(
     date: new Date().toISOString().slice(0, 10),
     browserProfile: config.browserProfile,
     connection:
-      config.connect === "cdp" ? `cdp endpoint ${config.cdpUrl}` : "managed persistent profile",
+      config.connect === "cdp"
+        ? `cdp endpoint ${cdpOrigin(config.cdpUrl ?? "")}`
+        : "managed persistent profile",
     headless: String(config.headless),
     maxLanes: config.maxLanes === undefined ? "unlimited" : String(config.maxLanes),
     vision: config.vision,

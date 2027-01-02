@@ -1,7 +1,7 @@
 import { lstatSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { type CdpConnection, CdpError, connectCdp } from "../cdp/connection.ts";
+import { type CdpConnection, CdpError, cdpOrigin, connectCdp } from "../cdp/connection.ts";
 import { type DiscoveredBrowser, discoverBrowser } from "./discover.ts";
 import {
   type BrowserEndpoint,
@@ -56,22 +56,24 @@ export async function endpointAlive(wsUrl: string, options: Signals = {}): Promi
 
 export async function resolveCdpUrl(endpoint: string, options: Signals = {}): Promise<string> {
   if (/^wss?:\/\//i.test(endpoint)) return endpoint;
-  const base = /^https?:\/\//i.test(endpoint) ? endpoint : `http://${endpoint}`;
+  const origin = cdpOrigin(endpoint);
   let body: { webSocketDebuggerUrl?: string };
   try {
-    const response = await fetch(`${base.replace(/\/+$/, "")}/json/version`, {
-      signal: timeoutSignal(options, 5_000),
-    });
+    const url = new URL(/^https?:\/\//i.test(endpoint) ? endpoint : `http://${endpoint}`);
+    url.pathname = `${url.pathname.replace(/\/+$/, "")}/json/version`;
+    const response = await fetch(url, { signal: timeoutSignal(options, 5_000) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     body = (await response.json()) as { webSocketDebuggerUrl?: string };
   } catch (error) {
     if (options.signal?.aborted) throw new CdpError("aborted", "connect", "aborted");
+    // Bun names the full URL in some fetch errors.
+    const reason = error instanceof Error ? error.message : String(error);
     throw new Error(
-      `No CDP endpoint answered at ${base} (${error instanceof Error ? error.message : String(error)}). Start the browser with --remote-debugging-port and pass that address to --cdp.`,
+      `No CDP endpoint answered at ${origin} (${/:\/\//.test(reason) ? "could not connect" : reason}). Start the browser with --remote-debugging-port and pass that address to --cdp.`,
     );
   }
   if (!body.webSocketDebuggerUrl) {
-    throw new Error(`${base}/json/version did not report a webSocketDebuggerUrl`);
+    throw new Error(`${origin} did not report a webSocketDebuggerUrl`);
   }
   return body.webSocketDebuggerUrl;
 }

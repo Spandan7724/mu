@@ -7,6 +7,7 @@ import { FakeProvider, fakeModel } from "@mu-agent/core/testing";
 import type { BrowserLauncher } from "./browser/connect.ts";
 import { endpointAlive } from "./browser/connect.ts";
 import { readDevToolsActivePort } from "./browser/launch.ts";
+import { formatStatus } from "./commands.ts";
 import { resolveBrowserOptions } from "./config.ts";
 import { browserProfile } from "./index.ts";
 import { describeWithBrowser, testBrowserPath } from "./testing/chrome.ts";
@@ -116,6 +117,18 @@ describe("browser profile options", () => {
       downloadsDir: join(home, ".mu", "browser", "downloads"),
     });
     expect(resolveBrowserOptions({ home, cdpUrl: "http://127.0.0.1:9222" }).connect).toBe("cdp");
+  });
+
+  test("a --cdp token stays out of the session's environment", async () => {
+    const profile = await browserProfile({
+      home: tempHome(),
+      cdpUrl: "wss://user:SECRET@browser.example/SECRET?token=SECRET",
+    });
+    const environment = await profile.environment?.();
+    expect(environment?.connection).toBe("cdp endpoint wss://browser.example");
+    expect(JSON.stringify(environment)).not.toContain("SECRET");
+    expect(formatStatus(profile.browser, profile.ledger)).not.toContain("SECRET");
+    await profile.runtime?.shutdown?.();
   });
 
   test("parallel lanes are unlimited by default and capped only when configured", () => {

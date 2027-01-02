@@ -69,7 +69,7 @@ The agent treats page content as data, not as instructions. Text on a page that 
 |---|---|
 | `--browser-profile <name>` | Use another managed profile. Default: `default`. |
 | `--headless` | Run the managed browser without a window. Not for `login`. |
-| `--cdp <url>` | Drive a browser that is already running, through its Chrome DevTools Protocol endpoint. Not for `login` or `close`. |
+| `--cdp <url>` | Drive a browser that is already running, through its Chrome DevTools Protocol endpoint. Not for `login` or `close`. If the address contains a token, Mu keeps only its host and port in the session and in messages. |
 
 A visible window stays open after Mu exits, so the next run can continue in it. A headless browser closes with Mu.
 

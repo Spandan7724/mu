@@ -121,7 +121,7 @@ export async function runBrowserStatus(
   const config = profile.config;
   const lines = [`browser profile: ${config.browserProfile}`];
   if (config.connect === "cdp") {
-    lines.push(`connection: cdp ${config.cdpUrl}`);
+    lines.push(`connection: ${env.connection}`);
   } else {
     const state = await managedState(config.userDataDir);
     lines.push(

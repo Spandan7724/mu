@@ -3,13 +3,14 @@ import { normalizeUrl } from "./actions/navigate.ts";
 import type { CommitLedger } from "./agent/state.ts";
 import { formatLedger } from "./agent/state.ts";
 import type { BrowserManager } from "./browser/manager.ts";
+import { cdpOrigin } from "./cdp/connection.ts";
 import { formatTabs } from "./tools/tabs.ts";
 
 export function formatStatus(browser: BrowserManager, ledger: CommitLedger): string {
   const status = browser.status();
   const lines = [
     `browser: ${status.product ?? "not started yet"}${status.version ? ` ${status.version}` : ""}${status.headless ? " (headless)" : ""}`,
-    `connection: ${status.mode === "cdp" ? `cdp ${status.endpoint ?? ""}` : `managed profile "${status.profile}"`}`,
+    `connection: ${status.mode === "cdp" ? `cdp ${status.endpoint ? cdpOrigin(status.endpoint) : ""}` : `managed profile "${status.profile}"`}`,
     ...(status.userDataDir ? [`profile dir: ${status.userDataDir}`] : []),
     `state: ${status.connected ? `connected${status.launched ? " (launched by mu)" : " (re-attached)"}` : "not connected (starts on the first browser action)"}`,
     ...(status.activeTab
