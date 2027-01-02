@@ -127,7 +127,7 @@ describe("InstructionLoader imports and rules", () => {
     const root = await scratch();
     await writeFile(
       join(root, "AGENTS.md"),
-      "@alice @types/node @./missing @docs/missing.md @LICENSE",
+      "@alice @john.smith @v1.2 @types/node @next/font.local @./missing @docs/missing.md @LICENSE",
     );
     await writeFile(join(root, "LICENSE"), "terms");
     const snapshot = await new InstructionLoader({ root, home: await scratch() }).reload();

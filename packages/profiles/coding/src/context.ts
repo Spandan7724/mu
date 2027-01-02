@@ -867,7 +867,9 @@ export class InstructionLoader {
           canonical,
           scope === "global" ? this.home : allowedRoot,
           depth + 1,
-          isAbsolute(imported) || /^(?:\.{1,2}|~)[\\/]/.test(imported) || !!extname(imported),
+          isAbsolute(imported) ||
+            /^(?:\.{1,2}|~)[\\/]/.test(imported) ||
+            (extname(imported) !== "" && TEXT_EXTENSIONS.has(extname(imported))),
         );
       }
     }
