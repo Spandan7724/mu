@@ -340,6 +340,27 @@ describe("catalog refresh merges rather than replaces", () => {
   const snapshot = listModels();
   afterEach(() => registerModels(snapshot));
 
+  test("preserves plan defaults and normalizes the Auto route on refresh", async () => {
+    const item = (id: string) => ({
+      id,
+      tool_call: true,
+      limit: { context: 128000, output: 8192 },
+    });
+    await refreshModels({
+      providers: [],
+      fetch: async () =>
+        Response.json({
+          openrouter: { models: { auto: item("openrouter/auto") } },
+          "zai-coding-plan": { models: { new: item("glm-5.3") } },
+        }),
+    });
+    expect(findModel("openrouter/auto")?.id).toBe("auto");
+    expect(findModel("openrouter/openrouter/auto")?.id).toBe("auto");
+    expect(findModel("zai/glm-5.1")?.id).toBe("glm-5.1");
+    expect(defaultModelId("zai")).toBe("glm-5.1");
+    expect(defaultModelId("qwen-token-plan")).toBe("qwen3.7-max");
+  });
+
   test("a partial upstream response keeps bundled models usable", async () => {
     // Only Google responds — Anthropic and OpenAI must survive.
     const payload = {
@@ -513,6 +534,7 @@ describe("catalog refresh merges rather than replaces", () => {
     expect(findModel("openai-codex/gpt-5.6-sol")).toBeDefined();
     expect(findModel("openai-codex/gpt-5.6-terra")).toBeDefined();
     expect(warnings).toEqual([
+      "Codex version lookup failed; using bundled client 0.157.1",
       "Could not discover ChatGPT models: catalog returned no models for Codex client 0.157.1",
     ]);
   });

@@ -138,6 +138,8 @@ export interface PublicCatalog {
 }
 
 export interface ModelDiscoveryOptions {
+  codexClientVersion?: string | undefined;
+  onCodexClientVersion?: ((version: string) => void) | undefined;
   fetch?: CatalogFetch;
   url?: string;
   signal?: AbortSignal;
@@ -531,6 +533,12 @@ async function discoverModelSources(options: ModelDiscoveryOptions): Promise<Dis
           ...(options.signal ? { signal: options.signal } : {}),
           ...(getCredentials ? { getCredentials: () => getCredentials(provider.id) } : {}),
           currentModels,
+          onWarning: options.onWarning,
+          codexClientVersion: options.codexClientVersion,
+          onCodexClientVersion: options.onCodexClientVersion,
+          hasCachedModels: currentModels.some(
+            (model) => model.provider === provider.id && !bundledModels.includes(model),
+          ),
           catalogModels: withCatalog,
         })
         .then((discovered) => {
@@ -594,7 +602,12 @@ export async function refreshModels(options: ModelDiscoveryOptions = {}): Promis
   // cached/bundled metadata.
   const merged = models.filter((model) => !discovered.authoritativeProviders.has(model.provider));
   for (const fallback of bundledModels) {
-    if (discovered.authoritativeProviders.has(fallback.provider)) continue;
+    // The public coding-plan list can omit the documented GLM-5.1 route.
+    if (
+      discovered.authoritativeProviders.has(fallback.provider) &&
+      !(fallback.provider === "zai" && fallback.id === "glm-5.1")
+    )
+      continue;
     if (
       !merged.some(
         (candidate) => candidate.provider === fallback.provider && candidate.id === fallback.id,
@@ -603,7 +616,11 @@ export async function refreshModels(options: ModelDiscoveryOptions = {}): Promis
       merged.push(fallback);
     }
   }
-  for (const model of discovered.models) {
+  for (const entry of discovered.models) {
+    const model =
+      entry.provider === "openrouter" && entry.id === "openrouter/auto"
+        ? { ...entry, id: "auto" }
+        : entry;
     const index = merged.findIndex((m) => m.provider === model.provider && m.id === model.id);
     if (index === -1) merged.push(model);
     else merged[index] = model;
@@ -631,7 +648,7 @@ export function findModel(ref: string): ModelInfo | undefined {
   const slash = ref.indexOf("/");
   if (slash !== -1) {
     const provider = ref.slice(0, slash);
-    const id = ref.slice(slash + 1);
+    const id = ref === "openrouter/openrouter/auto" ? "auto" : ref.slice(slash + 1);
     const known = models.find((m) => m.provider === provider && m.id === id);
     if (known) return known;
     if (authoritativeProviders.has(provider)) return undefined;
@@ -699,6 +716,8 @@ const DEFAULT_MODEL_IDS: Readonly<Record<string, string>> = {
   inception: "mercury-3",
   xai: "grok-4.3",
   "opencode-go": "kimi-k3.1-pro",
+  zai: "glm-5.1",
+  "qwen-token-plan": "qwen3.7-max",
 };
 
 export function defaultModelId(provider: string): string | undefined {

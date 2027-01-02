@@ -194,9 +194,13 @@ export type Credential =
 export type CredentialResolver = () => Promise<Credential | undefined>;
 
 export interface ProviderModelDiscoveryOptions {
+  codexClientVersion?: string | undefined;
+  onCodexClientVersion?: ((version: string) => void) | undefined;
   fetch?: typeof fetch;
   signal?: AbortSignal;
   getCredentials?: CredentialResolver;
+  onWarning?: ((message: string) => void) | undefined;
+  hasCachedModels?: boolean;
   currentModels: readonly ModelInfo[];
   // `currentModels` updated with the public catalog this refresh fetched; waits for it.
   catalogModels?: () => Promise<readonly ModelInfo[]>;

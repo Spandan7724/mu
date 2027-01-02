@@ -26,6 +26,7 @@ interface ModelCatalogCache {
   updatedAt: string;
   models: ModelInfo[];
   catalog?: StoredCatalog;
+  codexClientVersion?: string | undefined;
 }
 
 type RefreshModels = (options?: ModelDiscoveryOptions) => Promise<ModelInfo[]>;
@@ -189,11 +190,13 @@ async function saveCache(
   file: string,
   models: ModelInfo[],
   catalog: StoredCatalog | undefined,
+  codexClientVersion: string | undefined,
 ): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
   const temporary = join(dirname(file), `.${basename(file)}.${process.pid}.${randomUUID()}.tmp`);
   const body: ModelCatalogCache = {
     version: CACHE_VERSION,
+    codexClientVersion,
     updatedAt: new Date().toISOString(),
     models,
     ...(catalog ? { catalog } : {}),
@@ -228,6 +231,7 @@ export class ModelCatalog {
   private lastResult: ModelCatalogRefreshResult | undefined;
   private cachedModels = 0;
   private cacheIssue: string | undefined;
+  private codexClientVersion: string | undefined;
   private catalog: StoredCatalog | undefined;
 
   constructor(options: ModelCatalogOptions = {}) {
@@ -262,6 +266,7 @@ export class ModelCatalog {
       this.registerModels(cache.models);
       this.cachedModels = cache.models.length;
       this.catalog = cache.catalog;
+      this.codexClientVersion = cache.codexClientVersion;
       this.cacheIssue = undefined;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -308,6 +313,10 @@ export class ModelCatalog {
         const models = await this.refreshModels({
           signal: AbortSignal.any([stopSignal, AbortSignal.timeout(this.timeoutMs)]),
           ...(this.getCredentials ? { getCredentials: this.getCredentials } : {}),
+          codexClientVersion: this.codexClientVersion,
+          onCodexClientVersion: (version) => {
+            this.codexClientVersion = version;
+          },
           onWarning: (warning) => warnings.push(warning),
           ...(previous
             ? {
@@ -323,7 +332,7 @@ export class ModelCatalog {
         this.catalog = catalog;
         let cacheWarning: string | undefined;
         try {
-          await saveCache(this.cacheFile, models, catalog);
+          await saveCache(this.cacheFile, models, catalog, this.codexClientVersion);
           this.cachedModels = models.length;
           this.cacheIssue = undefined;
         } catch (error) {

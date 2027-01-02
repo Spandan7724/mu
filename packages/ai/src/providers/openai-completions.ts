@@ -159,7 +159,7 @@ const NO_CACHE_KEY: ReadonlySet<string> = new Set([
 
 function buildBody(model: ModelInfo, ctx: LlmContext, opts?: StreamOpts): Json {
   const body: Json = {
-    model: model.id,
+    model: model.provider === "openrouter" && model.id === "auto" ? "openrouter/auto" : model.id,
     messages: convertMessages(ctx.messages, ctx.systemPrompt),
     stream: true,
     stream_options: { include_usage: true },

@@ -45,7 +45,10 @@ describe("model catalog cache", () => {
     const firstRegistered: ModelInfo[][] = [];
     const first = new ModelCatalog({
       cacheFile: file,
-      refresh: async () => discovered,
+      refresh: async (options) => {
+        options?.onCodexClientVersion?.("1.2.3");
+        return discovered;
+      },
       register: (models) => firstRegistered.push(models),
     });
 
@@ -64,12 +67,16 @@ describe("model catalog cache", () => {
     const secondRegistered: ModelInfo[][] = [];
     const second = new ModelCatalog({
       cacheFile: file,
-      refresh: async () => [],
+      refresh: async (options) => {
+        expect(options?.codexClientVersion).toBe("1.2.3");
+        return discovered;
+      },
       register: (models) => secondRegistered.push(models),
     });
     expect(await second.loadCache()).toBe(1);
     expect(secondRegistered).toEqual([discovered]);
     expect(second.fallback).toBe("cached");
+    expect((await second.refresh()).ok).toBe(true);
   });
 
   test("the public catalog is reused for an hour, then revalidated with its etag", async () => {

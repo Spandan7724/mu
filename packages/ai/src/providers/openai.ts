@@ -133,23 +133,33 @@ function newerRelease(left: number[], right: number[]): boolean {
 }
 
 export async function codexClientVersion(
-  options: Pick<ProviderModelDiscoveryOptions, "fetch" | "signal">,
+  options: Omit<ProviderModelDiscoveryOptions, "currentModels">,
 ): Promise<string> {
   const floor = releaseVersion(CODEX_CLIENT_VERSION_FLOOR) ?? [];
+  const saved = releaseVersion(options.codexClientVersion);
+  const minimum = saved && newerRelease(saved, floor) ? saved : floor;
   try {
     const timeout = AbortSignal.timeout(CODEX_RELEASE_TIMEOUT_MS);
     const response = await (options.fetch ?? fetch)(CODEX_RELEASE_URL, {
       headers: { accept: "application/json" },
       signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
     });
-    if (!response.ok) return CODEX_CLIENT_VERSION_FLOOR;
+    if (!response.ok) throw new Error("release unavailable");
     const payload: unknown = await response.json();
     const latest = releaseVersion(
       typeof payload === "object" && payload !== null ? (payload as Json).version : undefined,
     );
-    return latest && newerRelease(latest, floor) ? latest.join(".") : CODEX_CLIENT_VERSION_FLOOR;
+    if (!latest) throw new Error("invalid release");
+    return (newerRelease(latest, minimum) ? latest : minimum).join(".");
   } catch {
-    return CODEX_CLIENT_VERSION_FLOOR;
+    options.signal?.throwIfAborted();
+    if (!saved && options.hasCachedModels) {
+      throw new Error("Codex version lookup failed; keeping cached ChatGPT models");
+    }
+    options.onWarning?.(
+      `Codex version lookup failed; using ${saved ? "cached" : "bundled"} client ${minimum.join(".")}`,
+    );
+    return minimum.join(".");
   }
 }
 
@@ -192,6 +202,7 @@ export async function discoverOpenAICodexModels(
   if (discovered.length === 0) {
     throw new Error("Could not discover ChatGPT models: catalog contained no compatible models");
   }
+  options.onCodexClientVersion?.(clientVersion);
   return discovered;
 }
 
@@ -387,18 +398,21 @@ function hostedWebSearchToWire(tool: HostedWebSearchToolSpec): Json {
 
 function buildBody(model: ModelInfo, ctx: LlmContext, opts?: StreamOpts): Json {
   const isCodex = model.provider === "openai-codex";
+  const input = convertInput(ctx.messages);
   const body: Json = {
     model: model.id,
-    input: convertInput(ctx.messages),
+    input,
     stream: true,
     store: false,
   };
   if (!isCodex) body.max_output_tokens = opts?.maxTokens ?? model.maxOutput;
-  if (ctx.systemPrompt && ctx.systemPrompt.length > 0) {
-    body.instructions = ctx.systemPrompt.map((s) => s.text).join("\n\n");
-  } else if (isCodex) {
+  const instructions = ctx.systemPrompt?.map((s) => s.text).join("\n\n");
+  if (isCodex) {
     body.instructions = "You are a helpful assistant.";
-  }
+    // ChatGPT caches the input prefix, including developer messages.
+    if (instructions)
+      input.unshift({ role: "developer", content: [{ type: "input_text", text: instructions }] });
+  } else if (instructions) body.instructions = instructions;
   const tools: Json[] = (ctx.tools ?? []).map((tool) => ({
     type: "function",
     name: tool.name,

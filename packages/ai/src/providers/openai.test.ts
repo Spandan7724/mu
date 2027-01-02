@@ -157,6 +157,17 @@ describe("discoverOpenAICodexModels", () => {
 });
 
 describe("codexClientVersion", () => {
+  test("an unavailable registry preserves existing catalogs and reuses validated versions", async () => {
+    const warnings: string[] = [];
+    const options = {
+      hasCachedModels: true,
+      fetch: (async () => new Response("", { status: 503 })) as unknown as typeof fetch,
+      onWarning: (warning: string) => warnings.push(warning),
+    };
+    await expect(codexClientVersion(options)).rejects.toThrow("keeping cached");
+    expect(await codexClientVersion({ ...options, codexClientVersion: "2.3.4" })).toBe("2.3.4");
+    expect(warnings[0]).toContain("cached client 2.3.4");
+  });
   const released = (body: unknown, status = 200) =>
     (async () =>
       status === 200
@@ -663,6 +674,12 @@ describe("streamOpenAI", () => {
       tool_choice: "auto",
       parallel_tool_calls: true,
     });
+    expect(body.instructions).toBe("You are a helpful assistant.");
+    expect(body.input[0]).toEqual({
+      role: "developer",
+      content: [{ type: "input_text", text: "You are mu." }],
+    });
+    expect(body.input[1].role).toBe("user");
     expect(body.tools[0].strict).toBeNull();
     expect(body.tools[1]).toEqual({ type: "web_search", external_web_access: true });
   });
