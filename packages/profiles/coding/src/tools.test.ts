@@ -550,16 +550,34 @@ describe("edit", () => {
     expect(textOf(result)).toContain("must match exactly");
   });
 
-  test("editing without reading first is refused", async () => {
+  test("unique edits without read do not authorize overwrites or replaceAll", async () => {
     const root = await scratch();
-    await writeFile(join(root, "code.ts"), "a");
+    const path = "code.ts";
+    const state = new FileState();
+    await writeFile(join(root, path), "a b b");
+    const edit = editTool({ root, state });
+    expect((await run(edit, { path, oldString: "b", newString: "x" })).isError).toBe(true);
+    expect((await run(edit, { path, oldString: "a", newString: "x" })).isError).toBeFalsy();
+    expect((await run(writeTool({ root, state }), { path, content: "overwrite" })).isError).toBe(
+      true,
+    );
+    expect(
+      (await run(edit, { path, oldString: "b", newString: "x", replaceAll: true })).isError,
+    ).toBe(true);
+    expect(await readFile(join(root, path), "utf8")).toBe("x b b");
+    expect(state.hasRead(join(root, path))).toBe(false);
+  });
+
+  test("editing binary content without a read is refused", async () => {
+    const root = await scratch();
+    await writeFile(join(root, "code.ts"), "a\0");
     const result = await run(editTool({ root, state: new FileState() }), {
       path: "code.ts",
       oldString: "a",
       newString: "b",
     });
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain("before editing");
+    expect(textOf(result)).toContain("UTF-8 text");
   });
 
   test("identical old and new strings are rejected", async () => {

@@ -123,6 +123,21 @@ describe("InstructionLoader discovery", () => {
 });
 
 describe("InstructionLoader imports and rules", () => {
+  test("warns about missing explicit paths but ignores mentions and scoped packages", async () => {
+    const root = await scratch();
+    await writeFile(
+      join(root, "AGENTS.md"),
+      "@alice @types/node @./missing @docs/missing.md @LICENSE",
+    );
+    await writeFile(join(root, "LICENSE"), "terms");
+    const snapshot = await new InstructionLoader({ root, home: await scratch() }).reload();
+    expect(snapshot.diagnostics.map((d) => d.path)).toEqual([
+      join(root, "missing"),
+      join(root, "docs/missing.md"),
+    ]);
+    expect(snapshot.sources[0]?.content).toBe("terms");
+  });
+
   test("loads safe imports before the including file and breaks cycles", async () => {
     const root = await scratch();
     await mkdir(join(root, ".git"));

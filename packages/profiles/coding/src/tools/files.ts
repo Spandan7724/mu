@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { mkdir, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
@@ -164,7 +165,7 @@ export function readTool(deps: ToolDeps) {
     name: "read",
     changesState: false,
     description:
-      "Read a file from the filesystem. Returns text with line numbers for grounded path:line citations, or shows you an image (PNG, JPEG, GIF, WebP, BMP; large ones are scaled down). Read a file before editing it.",
+      "Read a file from the filesystem. Returns text with line numbers for grounded path:line citations, or shows you an image (PNG, JPEG, GIF, WebP, BMP; large ones are scaled down).",
     inputSchema: z.object({
       path: z.string().describe("Path to the file, absolute or relative to the session root"),
       offset: z.number().int().min(1).optional().describe("First line to read (1-based)"),
@@ -240,7 +241,8 @@ export function readTool(deps: ToolDeps) {
   });
 }
 
-const READ_BEFORE_CHANGING = "Read a file before editing or overwriting it.";
+const READ_BEFORE_CHANGING =
+  "Use read before overwriting an existing file or using replaceAll. A unique exact edit needs no separate read.";
 const PREFER_EDIT = "Prefer edit over write for existing files; write replaces the whole file.";
 
 export function writeTool(deps: ToolDeps) {
@@ -644,7 +646,7 @@ export function editTool(deps: ToolDeps) {
     changedResources: ({ path }) => checkpointResources(deps, path),
     permissionPattern: ({ path }) => permissionPath(deps.root, path),
     description:
-      "Replace exact strings in a file. Each oldString must appear exactly once unless that edit sets replaceAll. Pass several edits to change one file in a single call. Read the file first.",
+      "Replace exact strings in a file. Each oldString must appear exactly once unless that edit sets replaceAll. Pass several edits to change one file in a single call. Use read first for replaceAll.",
     inputSchema: z.object({
       path: z.string().describe("Path to the file"),
       edits: z
@@ -686,15 +688,22 @@ export function editTool(deps: ToolDeps) {
         throw error;
       }
 
-      if (!deps.state.hasRead(absolute)) {
-        return errorResult(
-          `Read ${display(deps.root, absolute)} before editing it, so you can see what you are changing.`,
-        );
+      if (!deps.state.hasRead(absolute) && edits.some((edit) => edit.replaceAll)) {
+        return errorResult(`Read ${display(deps.root, absolute)} before using replaceAll.`);
       }
 
       let content: string;
       try {
-        content = await readFile(absolute, "utf8");
+        if ((await stat(absolute)).size > MAX_READ_SOURCE_BYTES)
+          return errorResult("File too large to edit.");
+        const bytes = await readFile(absolute);
+        if (
+          bytes.includes(0) ||
+          bytes.subarray(0, 5).toString("latin1") === "%PDF-" ||
+          !isUtf8(bytes)
+        )
+          return errorResult("Only UTF-8 text files can be edited.");
+        content = bytes.toString("utf8");
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
           return errorResult(`File not found: ${display(deps.root, absolute)}`);
@@ -714,7 +723,7 @@ export function editTool(deps: ToolDeps) {
 
       const { updated, replacements: occurrences, hunks, ranges } = applied;
       await writeFile(absolute, bom + updated, "utf8");
-      deps.state.markWritten(absolute);
+      deps.state.markChanged(absolute, content);
 
       return {
         content: [

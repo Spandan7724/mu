@@ -559,7 +559,9 @@ describe("prompts", () => {
     expect(bash).toContain("use shell commands or Python scripts when more efficient");
     expect(bash).toContain("Inspect the resulting diff and verify scripted changes");
     expect(guidelines("edit")).toContain("single edit call carrying multiple edits");
-    expect(guidelines("write")).toContain("Read a file before editing or overwriting it");
+    expect(guidelines("write")).toContain(
+      "Use read before overwriting an existing file or using replaceAll",
+    );
   });
 
   test("the GPT variant follows the catalog family wherever the model is served", () => {

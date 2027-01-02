@@ -777,6 +777,7 @@ export class InstructionLoader {
     parent: string | undefined,
     allowedRoot: string,
     depth: number,
+    warnMissing = true,
   ): Promise<void> {
     if (depth > MAX_IMPORT_DEPTH) {
       pass.diagnostics.push({
@@ -791,7 +792,7 @@ export class InstructionLoader {
       canonical = await realpath(path);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      if (parent || (code !== "ENOENT" && code !== "ENOTDIR")) {
+      if ((parent && warnMissing) || (code !== "ENOENT" && code !== "ENOTDIR")) {
         pass.diagnostics.push({
           level: "warning",
           path,
@@ -866,6 +867,7 @@ export class InstructionLoader {
           canonical,
           scope === "global" ? this.home : allowedRoot,
           depth + 1,
+          isAbsolute(imported) || /^(?:\.{1,2}|~)[\\/]/.test(imported) || !!extname(imported),
         );
       }
     }
