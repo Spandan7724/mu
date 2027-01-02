@@ -614,6 +614,48 @@ function conversationView(
   };
 }
 
+export class ComposerImages {
+  // Attached images by marker, kept for the session so recalled history still resolves.
+  private images = new Map<string, ImageContent>();
+  private imageCount = 0;
+
+  // Inserts the image's marker at the cursor; the image goes with the message
+  // only while its marker is still in the text.
+  attach(editor: Editor, image: ImageContent, size: { width: number; height: number }): void {
+    this.imageCount++;
+    const marker = imageMarker(this.imageCount, size);
+    this.images.set(marker, image);
+    const before = editor.textBeforeCursor;
+    editor.insert(`${before.length > 0 && !before.endsWith(" ") ? " " : ""}${marker} `);
+  }
+
+  contentWithImages(text: string): UserContent[] | undefined {
+    const content: UserContent[] = [];
+    let from = 0;
+    for (const match of text.matchAll(IMAGE_MARKER)) {
+      const image = this.images.get(match[0]);
+      if (!image) continue;
+      const end = match.index + match[0].length;
+      content.push({ type: "text", text: text.slice(from, end) }, image);
+      from = end;
+    }
+    if (content.length === 0) return undefined;
+    const rest = text.slice(from);
+    // Providers refuse a whitespace-only text block; the joined text stays the same.
+    const last = content.at(-2);
+    if (rest.trim().length === 0 && last?.type === "text") last.text += rest;
+    else if (rest) content.push({ type: "text", text: rest });
+    return content;
+  }
+
+  backspace(editor: Editor) {
+    const before = editor.textBeforeCursor;
+    const marker = [...this.images.keys()].find((known) => before.endsWith(known));
+    if (marker && !editor.selection) editor.spliceBeforeCursor(editor.offset - marker.length, "");
+    else editor.backspace();
+  }
+}
+
 export class App {
   readonly registry: RendererRegistry;
   private spinner = new Spinner();
@@ -700,37 +742,9 @@ export class App {
     );
   }
 
-  // Attached images by marker, kept for the session so recalled history still resolves.
-  private images = new Map<string, ImageContent>();
-  private imageCount = 0;
-
-  // Inserts the image's marker at the cursor; the image goes with the message
-  // only while its marker is still in the text.
+  private readonly attachments = new ComposerImages();
   attachImage(image: ImageContent, size: { width: number; height: number }): void {
-    this.imageCount++;
-    const marker = imageMarker(this.imageCount, size);
-    this.images.set(marker, image);
-    const before = this.editor.textBeforeCursor;
-    this.editor.insert(`${before.length > 0 && !before.endsWith(" ") ? " " : ""}${marker} `);
-  }
-
-  private contentWithImages(text: string): UserContent[] | undefined {
-    const content: UserContent[] = [];
-    let from = 0;
-    for (const match of text.matchAll(IMAGE_MARKER)) {
-      const image = this.images.get(match[0]);
-      if (!image) continue;
-      const end = match.index + match[0].length;
-      content.push({ type: "text", text: text.slice(from, end) }, image);
-      from = end;
-    }
-    if (content.length === 0) return undefined;
-    const rest = text.slice(from);
-    // Providers refuse a whitespace-only text block; the joined text stays the same.
-    const last = content.at(-2);
-    if (rest.trim().length === 0 && last?.type === "text") last.text += rest;
-    else if (rest) content.push({ type: "text", text: rest });
-    return content;
+    this.attachments.attach(this.editor, image, size);
   }
 
   get editor(): Editor {
@@ -5369,7 +5383,7 @@ export class App {
         } else if (text.startsWith("/")) {
           if (!this.handleLocalCommand(text)) this.options.callbacks.onCommand?.(text);
         } else {
-          this.deliver(text, this.contentWithImages(text));
+          this.deliver(text, this.attachments.contentWithImages(text));
         }
         return;
       }
@@ -5385,7 +5399,7 @@ export class App {
         if (!send) return;
         const text = this.editor.submit();
         if (text.trim().length === 0) return;
-        if (send(text, this.contentWithImages(text)) !== false) {
+        if (send(text, this.attachments.contentWithImages(text)) !== false) {
           this.pendingInputs.push({ kind, text });
         }
         return;
@@ -5420,11 +5434,7 @@ export class App {
           this.editor.deleteWordBefore();
           return;
         }
-        const before = this.editor.textBeforeCursor;
-        const marker = [...this.images.keys()].find((known) => before.endsWith(known));
-        if (marker && !this.editor.selection)
-          this.editor.spliceBeforeCursor(this.editor.offset - marker.length, "");
-        else this.editor.backspace();
+        this.attachments.backspace(this.editor);
         return;
       }
       case "down":

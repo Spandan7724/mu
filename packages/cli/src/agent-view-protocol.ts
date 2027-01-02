@@ -15,6 +15,7 @@ import {
   managedSessionRecordSchema,
   permissionRequestSchema,
 } from "./agent-view-state.ts";
+import { positionedImages } from "./managed-images.ts";
 
 export const MAX_AGENT_VIEW_LINE_CHARS = 2_000_000;
 // Skills allow 1,024 characters; the worker shortens to this before sending.
@@ -65,6 +66,7 @@ export const agentViewRequestSchema = z.discriminatedUnion("type", [
       type: z.literal("dispatch"),
       id: requestId,
       prompt: text.min(1),
+      images: positionedImages.optional(),
       cwd: z.string().min(1).max(8_192),
       profile: z.string().min(1).max(512),
       model: z.string().min(1).max(512).optional(),
@@ -97,9 +99,27 @@ export const agentViewRequestSchema = z.discriminatedUnion("type", [
       id: requestId,
       sessionId,
       op: z.discriminatedUnion("type", [
-        z.object({ type: z.literal("input"), text: text.min(1) }).strict(),
-        z.object({ type: z.literal("steer"), text: text.min(1) }).strict(),
-        z.object({ type: z.literal("follow_up"), text: text.min(1) }).strict(),
+        z
+          .object({
+            type: z.literal("input"),
+            text: text.min(1),
+            images: positionedImages.optional(),
+          })
+          .strict(),
+        z
+          .object({
+            type: z.literal("steer"),
+            text: text.min(1),
+            images: positionedImages.optional(),
+          })
+          .strict(),
+        z
+          .object({
+            type: z.literal("follow_up"),
+            text: text.min(1),
+            images: positionedImages.optional(),
+          })
+          .strict(),
         z.object({ type: z.literal("command"), text: text.min(1) }).strict(),
         z.object({ type: z.literal("shell"), command: text.min(1) }).strict(),
         z

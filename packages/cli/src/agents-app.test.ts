@@ -27,6 +27,34 @@ function callbacks() {
 }
 
 describe("AgentsApp", () => {
+  test("the dashboard sends attached images only while their marker remains", () => {
+    const sent: unknown[] = [];
+    const app = new AgentsApp(80, 24, "none", {
+      ...callbacks().value,
+      dispatch: (_text, _model, content) => sent.push(content),
+      onPasteImage: () =>
+        app.attachImage({
+          image: { type: "image", mimeType: "image/png", data: "YWJj" },
+          info: { width: 12, height: 34, mimeType: "image/png" },
+          bytes: 3,
+        }),
+    });
+    const paste = key("v");
+    paste.key.ctrl = true;
+    app.handleInput(paste);
+    app.handleInput(key("return"));
+    expect(sent[0]).toEqual([
+      { type: "text", text: "[image 1 · 12×34]" },
+      { type: "image", mimeType: "image/png", data: "YWJj" },
+    ]);
+    app.handleInput(paste);
+    app.handleInput(key("backspace"));
+    app.handleInput(key("backspace"));
+    app.handleInput(key("a", "a"));
+    app.handleInput(key("return"));
+    expect(sent[1]).toBeUndefined();
+  });
+
   test("managed attachments use the ordinary subagent presentation", async () => {
     const record = createManagedSessionRecord({
       sessionId: "subagent-renderer",

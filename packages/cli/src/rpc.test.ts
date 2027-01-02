@@ -12,6 +12,9 @@ import {
 } from "@mu-agent/agent";
 import { CommandRegistry } from "@mu-agent/core";
 import { FakeProvider, fakeModel } from "@mu-agent/core/testing";
+import { parseAgentViewRequest } from "./agent-view-protocol.ts";
+import { managedOutput } from "./agent-worker.ts";
+import { withManagedImages } from "./managed-images.ts";
 import { linesFrom, parseOp, type RpcOut, runRpc } from "./rpc.ts";
 
 // Drives the RPC surface exactly as an external script would: ops in, NDJSON out.
@@ -108,6 +111,49 @@ describe("runRpc", () => {
     expect(events[0]?.type === "event" && events[0].event.type).toBe("agent_start");
     // Every line is independently parseable — that is the wire contract.
     for (const line of written) expect(() => JSON.parse(line)).not.toThrow();
+  });
+
+  test("managed images survive RPC in order and staging ends on acknowledgement", async () => {
+    const png = new Uint8Array(33);
+    png.set([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);
+    new DataView(png.buffer).setUint32(16, 64);
+    new DataView(png.buffer).setUint32(20, 32);
+    const image = {
+      type: "image" as const,
+      mimeType: "image/png",
+      data: Buffer.from(png).toString("base64"),
+    };
+    const prefix = "inspect [image 4 · 64×32]";
+    const content = [
+      { type: "text" as const, text: prefix },
+      image,
+      { type: "text" as const, text: " here" },
+    ];
+    let path = "";
+    await withManagedImages(content, async (images) => {
+      path = images?.[0]?.path ?? "";
+      const op = { type: "input", text: `${prefix} here`, images };
+      expect(
+        parseAgentViewRequest(JSON.stringify({ type: "session_op", sessionId: "s", id: "a", op })),
+      ).toMatchObject({ op });
+      const agent = new Agent({
+        provider: new FakeProvider([{ content: [{ type: "text", text: "ok" }] }]),
+        model: fakeModel,
+      });
+      const { io, written } = harness([JSON.stringify(op), JSON.stringify({ type: "shutdown" })]);
+      await runRpc(io, { agent });
+      expect(parsed(written)).toContainEqual(
+        expect.objectContaining({
+          event: expect.objectContaining({
+            type: "message_end",
+            message: expect.objectContaining({ role: "user", content }),
+          }),
+        }),
+      );
+    });
+    expect(await Bun.file(path).exists()).toBe(false);
+    const line = JSON.stringify({ content: [{ ...image, data: "x".repeat(2100000) }] });
+    expect(JSON.parse(managedOutput(line)).content[0].text).toContain("preview omitted");
   });
 
   test("input attaches image files by path and refuses ones it cannot send", async () => {

@@ -44,7 +44,6 @@ import {
   type ForkedCommandData,
   type ForkPointsCommandData,
   type LoadedImage,
-  loadImageFile,
   loadMarkdownCommands,
   type MarkdownCommandRun,
   type McpAction,
@@ -70,7 +69,6 @@ import {
 } from "@mu-agent/agent";
 import {
   formatSubagentRoutes,
-  prepareImage,
   providerConfig,
   subagentRoleHelp,
   subagentThinking,
@@ -115,7 +113,7 @@ import {
   muColorDepth,
   muSessionsRoot,
 } from "./identity.ts";
-import { clipboardToolHint, pastedImagePaths, readClipboardImage } from "./image-input.ts";
+import { imagePasteCallbacks } from "./image-input.ts";
 import {
   type AccountLoginProvider,
   accountLoginProviders,
@@ -595,39 +593,12 @@ export async function runInteractive(
         activeAgent().followUp(content ?? text);
         return true;
       },
-      onPaste: (text) => {
-        const paths = pastedImagePaths(text, process.cwd());
-        if (!paths) return false;
-        void (async () => {
-          for (const path of paths) {
-            try {
-              attachImage(await loadImageFile(path));
-            } catch (error) {
-              commitLines([`  ${error instanceof Error ? error.message : String(error)}`]);
-            }
-          }
-          paint();
-        })();
-        return true;
-      },
-      onPasteImage: () => {
-        void (async () => {
-          const bytes = await readClipboardImage();
-          if (!bytes) {
-            commitLines([
-              bytes === null
-                ? "  No image on the clipboard."
-                : `  Could not read the clipboard: ${clipboardToolHint()}.`,
-            ]);
-          } else {
-            const checked = await prepareImage(bytes);
-            if (!checked) commitLines(["  The clipboard holds an image mu cannot read."]);
-            else if (!checked.ok) commitLines([`  Clipboard image: ${checked.reason}`]);
-            else attachImage(checked.loaded);
-          }
-          paint();
-        })();
-      },
+      ...imagePasteCallbacks(
+        process.cwd(),
+        attachImage,
+        (lines) => commitLines(lines),
+        () => paint(),
+      ),
       onEditQueued: (kind, text) => activeAgent().removeQueuedMessage(kind, text),
       onSendQueuedNow: (text) => activeAgent().sendQueuedNow(text),
       onShell: (command) => beginUserShell(command),

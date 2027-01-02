@@ -1,7 +1,8 @@
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { hasImageExtension } from "@mu-agent/agent/internal";
+import { type LoadedImage, loadImageFile } from "@mu-agent/agent";
+import { hasImageExtension, prepareImage } from "@mu-agent/agent/internal";
 
 // Splits pasted text the way terminals write dropped files: quoted, with
 // backslash-escaped spaces, or as file:// URLs, separated by whitespace.
@@ -187,4 +188,53 @@ export async function readClipboardImage(
 export function clipboardToolHint(platform = process.platform): string {
   if (platform === "linux") return "install wl-clipboard (Wayland) or xclip (X11)";
   return "the clipboard could not be read";
+}
+
+export function imagePasteCallbacks(
+  cwd: string,
+  attachImage: (image: LoadedImage) => void,
+  commitLines: (lines: string[]) => void,
+  paint: () => void,
+) {
+  return {
+    onPaste: (text: string) => {
+      const paths = pastedImagePaths(text, cwd);
+      if (!paths) return false;
+      void (async () => {
+        for (const path of paths) {
+          try {
+            attachImage(await loadImageFile(path));
+          } catch (error) {
+            commitLines([`  ${error instanceof Error ? error.message : String(error)}`]);
+          }
+        }
+        paint();
+      })().catch((error) => {
+        commitLines([String(error)]);
+        paint();
+      });
+      return true;
+    },
+    onPasteImage: () => {
+      void (async () => {
+        const bytes = await readClipboardImage();
+        if (!bytes) {
+          commitLines([
+            bytes === null
+              ? "  No image on the clipboard."
+              : `  Could not read the clipboard: ${clipboardToolHint()}.`,
+          ]);
+        } else {
+          const checked = await prepareImage(bytes);
+          if (!checked) commitLines(["  The clipboard holds an image mu cannot read."]);
+          else if (!checked.ok) commitLines([`  Clipboard image: ${checked.reason}`]);
+          else attachImage(checked.loaded);
+        }
+        paint();
+      })().catch((error) => {
+        commitLines([String(error)]);
+        paint();
+      });
+    },
+  };
 }

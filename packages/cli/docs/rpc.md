@@ -63,7 +63,7 @@ Any operation can carry an `operationId`. Mu then answers with an `op_result` th
 | `resize` | `cols`, `rows` | Tell Mu the size of your terminal view. |
 | `shutdown` | | Exit. |
 
-`images` is an optional list of PNG, JPEG, GIF or WebP file paths, absolute or relative to Mu's working directory.
+`images` is an optional list of PNG, JPEG, GIF or WebP file paths, absolute or relative to Mu's working directory. To place images within the message, you can instead send a list of `{"path":"shot.png","offset":12}` objects. Each offset counts UTF-16 code units from the start of `text`. Each image must follow a nonblank text segment. Both forms accept up to 20 images.
 
 ## Messages from Mu
 

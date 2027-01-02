@@ -561,7 +561,11 @@ export class AgentSupervisor {
             ...(request.environment ? { environment: request.environment } : {}),
           });
           await runtime.ready;
-          await this.workerOperation(runtime, { type: "input", text: request.prompt });
+          await this.workerOperation(runtime, {
+            type: "input",
+            text: request.prompt,
+            images: request.images,
+          });
         } catch (error) {
           if (runtime && runtime.process.exitCode === null) {
             runtime.lifecycle = "stopping";

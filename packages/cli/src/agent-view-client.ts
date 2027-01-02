@@ -10,6 +10,7 @@ import {
 } from "./agent-view-protocol.ts";
 import { AGENT_VIEW_PROTOCOL_VERSION, type ManagedSessionRecord } from "./agent-view-state.ts";
 import { type AgentViewPaths, agentViewPaths } from "./agent-view-store.ts";
+import type { PositionedImages } from "./managed-images.ts";
 
 type ResponseListener = (response: AgentViewResponse) => void;
 
@@ -127,6 +128,7 @@ export class AgentViewClient {
 
   async dispatch(options: {
     prompt: string;
+    images?: PositionedImages | undefined;
     cwd: string;
     profile: string;
     model?: string;
@@ -140,6 +142,7 @@ export class AgentViewClient {
       type: "dispatch",
       id: crypto.randomUUID(),
       prompt: options.prompt,
+      images: options.images,
       cwd: options.cwd,
       profile: options.profile,
       browser: options.browser,
@@ -164,7 +167,12 @@ export class AgentViewClient {
   async sessionOp(
     sessionId: string,
     op:
-      | { type: "input" | "steer" | "follow_up" | "command"; text: string }
+      | {
+          type: "input" | "steer" | "follow_up";
+          text: string;
+          images?: PositionedImages | undefined;
+        }
+      | { type: "command"; text: string }
       | { type: "shell"; command: string }
       | { type: "remove_queued"; kind: "steer" | "follow-up"; text: string }
       | { type: "send_now"; text: string }

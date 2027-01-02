@@ -15,13 +15,14 @@ import type {
 } from "@mu-agent/agent";
 import { loadImageFile, toWireEvent, userContentWithImages } from "@mu-agent/agent";
 import { z } from "zod";
+import { type PositionedImages, positionedImages } from "./managed-images.ts";
 
 export type RpcOp =
   // `images`: PNG, JPEG, GIF or WebP files, absolute or relative to mu's cwd.
   (
-    | { type: "input"; text: string; images?: string[] | undefined }
-    | { type: "steer"; text: string; images?: string[] | undefined }
-    | { type: "follow_up"; text: string; images?: string[] | undefined }
+    | { type: "input"; text: string; images?: string[] | PositionedImages | undefined }
+    | { type: "steer"; text: string; images?: string[] | PositionedImages | undefined }
+    | { type: "follow_up"; text: string; images?: string[] | PositionedImages | undefined }
     | {
         type: "permission_reply";
         requestId: string;
@@ -113,7 +114,9 @@ export interface RpcDeps {
 const text = z.string().max(1_000_000);
 const rpcOperationId = z.string().min(1).max(128);
 // Image files by path, read by mu: base64 screenshots would not fit an RPC line.
-const imagePaths = z.array(z.string().min(1).max(4096)).max(20).optional();
+const imagePaths = z
+  .union([z.array(z.string().min(1).max(4096)).max(20), positionedImages])
+  .optional();
 const MAX_RPC_LINE_CHARS = 2_000_000;
 const RPC_LINE_TOO_LONG = "__mu_rpc_line_too_long__";
 const rpcOpSchema = z.discriminatedUnion("type", [
@@ -247,10 +250,24 @@ export async function runRpc(io: RpcIo, deps: RpcDeps): Promise<void> {
 
   const withImages = async (
     text: string,
-    paths: string[] | undefined,
+    paths: string[] | PositionedImages | undefined,
   ): Promise<string | UserContent[]> => {
     if (!paths || paths.length === 0) return text;
-    const images = await Promise.all(paths.map((path) => loadImageFile(resolve(path))));
+    if (typeof paths[0] !== "string") {
+      const content: UserContent[] = [];
+      let start = 0;
+      for (const { path, offset } of paths as PositionedImages) {
+        const part = text.slice(start, offset);
+        if (offset > text.length || !part.trim()) throw new Error("Invalid image position");
+        content.push({ type: "text", text: part }, (await loadImageFile(resolve(path))).image);
+        start = offset;
+      }
+      if (text.slice(start).trim()) content.push({ type: "text", text: text.slice(start) });
+      return content;
+    }
+    const images = await Promise.all(
+      (paths as string[]).map((path) => loadImageFile(resolve(path))),
+    );
     return userContentWithImages(text, images);
   };
 

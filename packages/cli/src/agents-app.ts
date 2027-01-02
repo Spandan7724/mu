@@ -3,6 +3,7 @@ import { resolveRipgrepExecutable } from "@mu/profile-coding";
 import {
   App,
   type ColorDepth,
+  ComposerImages,
   CTRL_C_EXIT_WINDOW_MS,
   composerBox,
   composerContentWidth,
@@ -31,10 +32,12 @@ import {
   type CheckpointActionData,
   type DiffCommandData,
   ExtensionHost,
+  type LoadedImage,
   type Profile,
   readAuthFile,
   type SubagentsCommandData,
   type UndoPointsCommandData,
+  type UserContent,
   WireEventDecoder,
 } from "@mu-agent/agent";
 import cliPackage from "../package.json";
@@ -51,11 +54,13 @@ import { loadUserConfig, resolveCliModel, saveShowThinking, showThinkingChoice }
 import { isCostReport, renderCostCommand } from "./cost-command.ts";
 import { FileMentions } from "./file-mentions.ts";
 import { MU_FATAL_LABEL, muAuthFile, muBackgroundOverride, muColorDepth } from "./identity.ts";
+import { imagePasteCallbacks } from "./image-input.ts";
 import {
   formatSubagentsOutput,
   renderCheckpointCommand,
   renderDiffCommand,
 } from "./interactive.ts";
+import { withManagedImages } from "./managed-images.ts";
 import {
   currentFirst,
   type ModelPickerItem,
@@ -68,9 +73,11 @@ import { createRendererRegistry } from "./presentation.ts";
 import { browserFlags, DEFAULT_PROFILE, resolveProfile } from "./profiles.ts";
 
 interface AgentsAppCallbacks {
-  dispatch(prompt: string, model: string | undefined): void;
+  dispatch(prompt: string, model: string | undefined, content?: UserContent[]): void;
+  onPaste?: (text: string) => boolean;
+  onPasteImage?: () => void;
   attach(sessionId: string): void;
-  reply(sessionId: string, text: string): void;
+  reply(sessionId: string, text: string, content?: UserContent[]): void;
   permission(sessionId: string, requestId: string, outcome: "allow" | "deny"): void;
   stop(sessionId: string): void;
   remove(sessionId: string): void;
@@ -133,6 +140,10 @@ function stateLabel(state: ManagedSessionState, depth: ColorDepth): string {
 
 export class AgentsApp {
   readonly editor = new Editor();
+  private readonly attachments = new ComposerImages();
+  attachImage(loaded: LoadedImage) {
+    this.attachments.attach(this.editor, loaded.image, loaded.info);
+  }
   private records: ManagedSessionRecord[] = [];
   private selected = 0;
   private peek = false;
@@ -282,11 +293,15 @@ export class AgentsApp {
     }
     if (this.handleModelPickerInput(event)) return;
     if (event.type === "paste") {
-      this.editor.insert(event.text);
+      if (!this.callbacks.onPaste?.(event.text)) this.editor.insert(event.text);
       return;
     }
     if (event.type !== "key") return;
     const key = event.key;
+    if ((key.ctrl || key.alt) && key.name === "v") {
+      this.callbacks.onPasteImage?.();
+      return;
+    }
     if (key.name === "escape" || key.name === "left") {
       if (this.help || this.peek || this.replyTarget || this.removeTarget) {
         this.help = false;
@@ -313,10 +328,14 @@ export class AgentsApp {
       }
       if (text) {
         if (this.replyTarget) {
-          this.callbacks.reply(this.replyTarget, text);
+          this.callbacks.reply(this.replyTarget, text, this.attachments.contentWithImages(text));
           this.replyTarget = undefined;
         } else {
-          this.callbacks.dispatch(text, this.dispatchModel);
+          this.callbacks.dispatch(
+            text,
+            this.dispatchModel,
+            this.attachments.contentWithImages(text),
+          );
         }
       } else if (this.selectedRecord) {
         this.callbacks.attach(this.selectedRecord.sessionId);
@@ -377,7 +396,7 @@ export class AgentsApp {
       this.editor.newline();
       return;
     }
-    if (key.name === "backspace") this.editor.backspace();
+    if (key.name === "backspace") this.attachments.backspace(this.editor);
     else if (["left", "right", "home", "end"].includes(key.name)) {
       this.editor.move(key.name as "left" | "right" | "home" | "end");
     } else if (key.name === "space") this.editor.insert(" ");
@@ -626,7 +645,9 @@ export async function runAgentView(
   const paintInput = () => renderer.renderNow(active?.app.renderFrame() ?? dashboardFrame());
 
   const showError = (error: unknown) => {
-    app.setNotice(error instanceof Error ? error.message : String(error));
+    const message = error instanceof Error ? error.message : String(error);
+    if (active) active.app.appendTranscript([`  ${message}`]);
+    else app.setNotice(message);
     paint();
   };
 
@@ -751,17 +772,29 @@ export async function runAgentView(
         showThinking: (await loadUserConfig(undefined, () => {})).showThinking !== false,
         registry,
         callbacks: {
-          onSubmit: (text) =>
-            void client.sessionOp(sessionId, { type: "input", text }).catch((error) => {
+          ...imagePasteCallbacks(
+            record.workingCwd,
+            (loaded) => conversation.attachImage(loaded.image, loaded.info),
+            (lines) => conversation.appendTranscript(lines),
+            paint,
+          ),
+          onSubmit: (text, content) =>
+            void withManagedImages(content, (images) =>
+              client.sessionOp(sessionId, { type: "input", text, images }),
+            ).catch((error) => {
               conversation.discardPendingSubmissions();
               showError(error);
             }),
-          onSteer: (text) => {
-            void client.sessionOp(sessionId, { type: "steer", text }).catch(showError);
+          onSteer: (text, content) => {
+            void withManagedImages(content, (images) =>
+              client.sessionOp(sessionId, { type: "steer", text, images }),
+            ).catch(showError);
             return true;
           },
-          onFollowUp: (text) => {
-            void client.sessionOp(sessionId, { type: "follow_up", text }).catch(showError);
+          onFollowUp: (text, content) => {
+            void withManagedImages(content, (images) =>
+              client.sessionOp(sessionId, { type: "follow_up", text, images }),
+            ).catch(showError);
             return true;
           },
           onEditQueued: (kind, text) => {
@@ -885,9 +918,16 @@ export async function runAgentView(
   };
 
   app = new AgentsApp(terminal.columns, terminal.rows, depth, {
-    dispatch: (prompt, model) =>
-      void client
-        .dispatch({
+    ...imagePasteCallbacks(
+      cwd,
+      (loaded) => app.attachImage(loaded),
+      (lines) => app.setNotice(lines.join(" ").trim()),
+      paint,
+    ),
+    dispatch: (prompt, model, content) =>
+      void withManagedImages(content, (images) =>
+        client.dispatch({
+          images,
           prompt,
           cwd,
           profile: args.profile ?? DEFAULT_PROFILE,
@@ -897,11 +937,13 @@ export async function runAgentView(
           ...(args.noInstructions ? { noInstructions: true } : {}),
           ...(args.noCheckpoints ? { noCheckpoints: true } : {}),
           environment: dispatchEnvironment(),
-        })
-        .catch(showError),
+        }),
+      ).catch(showError),
     attach: (sessionId) => void openAttachment(sessionId),
-    reply: (sessionId, text) =>
-      void client.sessionOp(sessionId, { type: "input", text }).catch(showError),
+    reply: (sessionId, text, content) =>
+      void withManagedImages(content, (images) =>
+        client.sessionOp(sessionId, { type: "input", text, images }),
+      ).catch(showError),
     permission: (sessionId, requestId, outcome) =>
       void client
         .sessionOp(sessionId, { type: "permission_reply", requestId, outcome })

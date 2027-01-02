@@ -1,3 +1,4 @@
+import { MAX_AGENT_VIEW_LINE_CHARS } from "./agent-view-protocol.ts";
 import type { ParsedArgs } from "./args.ts";
 import type { ModelCatalog } from "./model-catalog.ts";
 import { browserFlags } from "./profiles.ts";
@@ -19,6 +20,16 @@ async function* fencedWorkerLines(
     const { ownershipToken: _ownershipToken, ...op } = parsed;
     yield JSON.stringify(op);
   }
+}
+
+// Large previews cannot fit the dashboard transport. Keep originals in the worker and session.
+export function managedOutput(line: string): string {
+  if (line.length < MAX_AGENT_VIEW_LINE_CHARS - 1024) return line;
+  return JSON.stringify(JSON.parse(line), (_key, value) =>
+    value?.type === "image" && typeof value.data === "string" && typeof value.mimeType === "string"
+      ? { type: "text", text: "[image preview omitted]" }
+      : value,
+  );
 }
 
 export interface AgentWorkerIo {
@@ -70,7 +81,7 @@ export async function runAgentWorker(
       {
         write: (line) => {
           // Every RPC line is one JSON object; the token joins it without a re-parse.
-          const body = line.trimEnd();
+          const body = managedOutput(line.trimEnd());
           (io.write ?? ((output: string) => process.stdout.write(output)))(
             `${body.slice(0, -1)},"ownershipToken":${JSON.stringify(ownershipToken)}}\n`,
           );
